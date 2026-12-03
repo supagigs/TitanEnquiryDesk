@@ -11,7 +11,7 @@
       <div v-for="l in list" :key="l.name" class="wl" :class="{ sel: l.name === sel }" tabindex="0" @click="open(l.name)" @keydown.enter="open(l.name)">
         <span class="wav" :style="{ background: avatarColor(l.name) }">{{ initials(l.organization || l.lead_name) }}</span>
         <div class="wb"><div class="wr1"><span class="wn">{{ l.organization || l.lead_name }}</span><span class="wt" :class="{ g: l.last && l.last.type === 'Incoming' }">{{ ago(l.last?.creation || l.modified) }}</span></div>
-          <div class="wr2"><span class="wm">{{ l.last ? (l.last.type === 'Outgoing' ? '✓✓ ' : '') + (l.last.message || '') : l.titan_escalation_reason || 'No messages yet' }}</span>
+          <div class="wr2"><span class="wm">{{ l.last ? (l.last.type === 'Outgoing' ? (l.last.status === 'Simulated' ? 'Simulated: ' : '✓✓ ') : '') + (l.last.message || '') : l.titan_escalation_reason || 'No messages yet' }}</span>
           <span v-if="l.last && l.last.type === 'Incoming'" class="wu">1</span><span v-else-if="l.lead_temperature === 'Hot'" class="tag Hot">Hot</span></div></div>
       </div>
     </div>
@@ -24,9 +24,9 @@
         <div class="msgs" ref="msgs">
           <div class="wsys" style="background:light-dark(#fdf4c5,#2a2a1a)">Messages are saved on the CRM lead{{ boot.zoho_mode === 'Simulated' ? ' · Zoho sync simulated' : '' }}</div>
           <div v-if="!c.messages.length" class="wsys">No messages yet.</div>
-          <div v-for="(m, i) in c.messages" :key="i" class="wm2" :class="[m.out ? 'out' : 'in', m.channel === 'Email' && 'mail']">
+          <div v-for="(m, i) in c.messages" :key="i" class="wm2" :class="[m.out ? 'out' : 'in', m.channel === 'Email' && 'mail', m.status === 'Simulated' && 'sim']">
             <span v-if="m.out && m.by" class="wby">{{ m.by }}</span><b v-if="m.subject" style="display:block">{{ m.subject }}</b>{{ m.text }}<a v-if="m.attach" :href="m.attach" target="_blank" style="display:block">Attachment</a>
-            <span class="wtm">{{ m.channel === 'Email' ? 'Email · ' : '' }}{{ time(m.at) }}{{ m.out ? ' ✓✓' : '' }}</span></div>
+            <span class="wtm">{{ m.channel === 'Email' ? 'Email · ' : '' }}{{ time(m.at) }}<template v-if="m.out && m.status === 'Simulated'"> · Simulated, not sent</template><template v-else-if="m.out"> ✓✓</template></span></div>
           <div v-if="c.lead.titan_escalation_reason" class="wsys">Escalated to sales: {{ c.lead.titan_escalation_reason }} <button style="min-height:24px;font-size:12px;margin-left:6px" @click="resolve">Mark handled</button></div>
         </div>
         <div v-if="!c.in_window && channel === 'WhatsApp'" class="wsys" style="margin:6px auto">More than 24 h since the customer's last message: choose an approved template.</div>

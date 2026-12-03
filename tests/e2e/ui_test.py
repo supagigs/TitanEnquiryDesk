@@ -26,6 +26,7 @@ with sync_playwright() as p:
         pg.screenshot(path='/tmp/dbg.png');pg.locator('.wl',has_text='Vardhan').first.click(timeout=5000);pg.wait_for_timeout(1000)
         check(f'conversation shows messages ({tag})',pg.locator('.wm2').count()>=1)
         if tag=='desktop':
+            pg.fill('.wcmp input[placeholder="Simulated incoming message"]','Need 40 flanges');pg.click('text=Add');pg.wait_for_timeout(1200)
             pg.fill('.wcmp input[aria-label=Message]','Thanks! Which pressure class: 150#, 300# or 600#?');pg.click('.wsend');pg.wait_for_timeout(1200)
             check('reply appears in chat',pg.locator('.wm2.out').count()>=1)
         pg.screenshot(path=f'{OUT}/20-inbox-{tag}.png',full_page=tag=='mobile')

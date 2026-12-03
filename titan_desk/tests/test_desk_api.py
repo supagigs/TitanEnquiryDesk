@@ -136,3 +136,78 @@ class TestDeskApi(IntegrationTestCase):
 		t = desk.get_today()
 		self.assertIn("needs", t)
 		self.assertEqual(t["setup"]["total"], 8)
+
+
+class FakeMetaResponse:
+	def json(self):
+		return {"error": {"message": "(#131005) Access denied", "type": "OAuthException", "code": 131005, "fbtrace_id": "TEST123"}}
+
+
+class TestWhatsAppSend(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.manager = make_user("titan.mgr@example.com", ["Titan Sales Manager"])
+		if not frappe.db.exists("WhatsApp Account", "Titan Test"):
+			frappe.get_doc({"doctype": "WhatsApp Account", "account_name": "Titan Test", "token": "secret-token", "url": "https://graph.facebook.com",
+				"version": "v23.0", "phone_id": "PHONE123", "is_default_outgoing": 1, "is_default_incoming": 1}).insert(ignore_permissions=True)
+
+	def setUp(self):
+		s = frappe.get_single("Titan Desk Settings")
+		s.whatsapp_mode, s.whatsapp_account = "Simulated", "Titan Test"
+		s.save()
+		self.lead = frappe.get_doc({"doctype": "CRM Lead", "first_name": "Wa", "organization": "Wa Co", "mobile_no": "+917276377795"}).insert(ignore_permissions=True).name
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		s = frappe.get_single("Titan Desk Settings")
+		s.whatsapp_mode = "Simulated"
+		s.save()
+
+	def test_simulated_outgoing_is_marked_simulated_not_sent(self):
+		frappe.set_user(self.manager)
+		desk.simulate_incoming(self.lead, "Hello")
+		c = desk.send_reply(self.lead, "Hi")
+		out = [m for m in c["messages"] if m["out"]]
+		self.assertEqual(out[-1]["status"], "Simulated")
+
+	def test_live_failure_is_logged_with_meta_error_and_no_token(self):
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		frappe.set_user(self.manager)
+		desk.simulate_incoming(self.lead, "Hello")
+		frappe.set_user("Administrator")
+		s = frappe.get_single("Titan Desk Settings")
+		s.whatsapp_mode = "Live"
+		s.save()
+
+		def fake_notify(self, data):
+			frappe.flags.integration_request = FakeMetaResponse()
+			raise Exception("403 Forbidden")
+
+		orig = WhatsAppMessage.notify
+		WhatsAppMessage.notify = fake_notify
+		try:
+			frappe.set_user(self.manager)
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				desk.send_reply(self.lead, "Hi")
+		finally:
+			WhatsAppMessage.notify = orig
+			frappe.flags.integration_request = None
+		msg = str(ctx.exception)
+		self.assertIn("131005", msg)
+		self.assertIn("Titan Test", msg)
+		frappe.set_user("Administrator")
+		log = frappe.get_all("Error Log", filters={"method": "Titan Desk: WhatsApp send failed"}, fields=["error"], order_by="creation desc", limit=1)
+		self.assertTrue(log)
+		self.assertIn("PHONE123", log[0].error)
+		self.assertIn("TEST123", log[0].error)
+		self.assertNotIn("secret-token", log[0].error)
+		self.assertEqual(frappe.db.count("WhatsApp Message", {"reference_name": self.lead, "type": "Outgoing"}), 0)
+
+	def test_patch_marks_old_simulated_messages(self):
+		from titan_desk.patches.mark_simulated_whatsapp_messages import execute
+		m = frappe.get_doc({"doctype": "WhatsApp Message", "type": "Outgoing", "to": "+917276377795", "message": "x", "content_type": "text",
+			"status": "Sent", "message_id": "sim-old123", "whatsapp_account": "Titan Test"})
+		m.db_insert()
+		execute()
+		self.assertEqual(frappe.db.get_value("WhatsApp Message", m.name, "status"), "Simulated")
