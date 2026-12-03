@@ -336,14 +336,6 @@ class TestRelease100(IntegrationTestCase):
 		self.assertIn(l, names)
 		self.assertNotIn(l, [x.name for x in desk.get_inbox("All", None, "Hot")])
 
-	def test_product_knowledge_permissions(self):
-		frappe.set_user(self.sales)
-		self.assertRaises(frappe.PermissionError, desk.save_product_knowledge, "Q", "A")
-		frappe.set_user(self.manager)
-		row = desk.save_product_knowledge("Do you supply 3.1 certificates?", "Yes, EN 10204 3.1 on request.", "Flange")
-		self.assertTrue(any(r.name == row["name"] for r in desk.get_product_knowledge("Flange")))
-		self.assertTrue(desk.delete_product_knowledge(row["name"]))
-
 	def test_today_daily(self):
 		frappe.set_user(self.sales)
 		t = desk.get_today()

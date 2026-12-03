@@ -90,6 +90,7 @@ const nav = [
   { label: 'Inbox', to: '/inbox', icon: 'inbox', count: 'needs' },
   { label: 'Pipeline', to: '/pipeline', icon: 'pipe' },
   { label: 'Approvals', to: '/approvals', icon: 'check', count: 'approvals' },
+  { label: 'Knowledge', to: '/knowledge', icon: 'book' },
   { group: 'Channels' },
   { label: 'WhatsApp', to: '/whatsapp', icon: 'wa' },
 ]

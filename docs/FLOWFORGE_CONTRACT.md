@@ -16,13 +16,13 @@ The desk works without FlowForge. FlowForge plugs in through documents and funct
 
 | Need | Use |
 |---|---|
-| **Phone numbers** | Send lead and contact numbers in any format; the desk stores them with the country code (+91 when missing). Unclear values (two numbers in one field) are kept as sent and WhatsApp will refuse them |
-| **Access** | Both calls below need a user with Titan Desk Admin or Titan Sales Manager. Give FlowForge its own API user with Titan Desk Admin |
+| **Phone numbers** | Send lead and contact numbers in any format. Set CRM Lead `titan_country` (a Country name, e.g. "United Arab Emirates") when the source gives a country. The desk adds the country code from: lead Country → the lead's Organization address country → Default country in Titan Desk Settings (India). Contacts use their address country. Numbers already starting with + or 00 keep their code. Unclear values (two numbers in one field) are kept as sent and WhatsApp will refuse them |
+| **Access** | The settings, approval and knowledge calls below need a user with Titan Desk Admin or Titan Sales Manager. Give FlowForge its own API user with Titan Desk Admin |
 | Read the shared rules (business hours, cadence, supervised mode and end date, automation sources, default escalation user, Zoho owner map and fallback, WhatsApp mode) | `GET /api/method/titan_desk.api.get_automation_settings` |
 | Queue a draft for a person to approve | `POST titan_desk.desk.create_approval(lead, draft, channel="WhatsApp"\|"Email", flowforge_run_id)` — idempotent on `flowforge_run_id`; the desk sends on approve and sets status Sent or Failed (reason in `reject_reason`) |
 | Enquiry text and source reference at intake | CRM Lead fields `titan_enquiry_message`, `titan_source_ref` |
 | HOT/WARM/COLD | CRM Lead `lead_temperature` (Hot / Warm / Cold). Setting it to Hot fires the desk's "Hot lead" escalation rule |
 | Lead owner from Zoho | Apply `zoho_owner_map` from the settings API; use `zoho_fallback_user` when no match |
-| Approved answers | `titan_desk.desk.get_product_knowledge(product_line=None, active_only=1)` |
-| Phone numbers | The desk normalises `mobile_no`/`phone` to E.164 on every save; match on the normalised value |
+| Knowledge to answer customers | `GET titan_desk.knowledge.get_for_automation(item_code=None, query=None, product_line=None)` returns active entries (FAQ, Product note, Document, Policy; `customer_facing` says whether it may be quoted or sent; documents carry a private `attachment` URL readable with the API user) and, from ERPNext, matching items with specs, variants, stock (`available_qty` per warehouse) and prices. **Prices are internal** (`prices_internal: true`): any reply that contains a price must be queued with `create_approval`, never sent directly. The "Price asked" escalation rule stays on |
+| Phone numbers | The desk stores `mobile_no`/`phone` with the country code on every save; match on the stored value |
 | Who automates | When `automation_engine` = FlowForge the desk sends no follow-ups and does not pull Zoho; keyword escalation rules still run on incoming WhatsApp messages |

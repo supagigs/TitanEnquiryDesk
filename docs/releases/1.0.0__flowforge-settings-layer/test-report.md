@@ -38,3 +38,27 @@ A separate reviewer read the whole diff. Findings and what was done:
 Added after review (owner request, 3 Dec): Contact numbers get the country code on save (main fields and phone rows) and through a one-time patch; a WhatsApp send adds the code to the lead's number if missing and stops if the number is unclear. Tests: contact save and patch, send without country code.
 
 Left as is: no arrow up/down in menus; ruff's wider 0.16 default rules report the same style notes as on main plus two `dict()` notes on the new lead fields.
+
+## Added on 3 Dec (owner requests): country codes by country, knowledge base linked to ERPNext
+
+Environment change: ERPNext 16.62.0 installed on the staging site (staging only) to test the catalogue, prices and stock.
+
+### Second independent review (all changes after the first review)
+
+| Finding | Severity | Fix |
+|---|---|---|
+| Toggling or editing an entry from an item's page removed its item links | blocker | Item entries carry their links; saving without items keeps the existing links |
+| Read access to ERPNext Item for Titan roles exposed every item, including purchase rates | should-fix | Permissions removed; "Open in ERPNext" shown to managers only; the desk reads ERPNext through its own checked API |
+| Document link could hold a `javascript:` URL; saving could attach someone else's private file | should-fix | Only `/files/` and `/private/files/` accepted and shown; the attach-by-URL code removed (Frappe attaches the uploader's file) |
+| Entry could not be saved once a linked item left the knowledge base | should-fix | Only newly added items and groups are checked |
+| German-style number with the code but no "+" got the code twice | should-fix | When two readings are possible the number is left unchanged and flagged |
+| The country-code rule could be bypassed by creating a WhatsApp Message directly; "+" with too few digits passed | should-fix | Checked inside WhatsApp Message itself (every send path: desk, CRM panel, API): `+` and 8–15 digits required |
+| One bad number stopped the whole follow-up run and could resend earlier messages | should-fix | Each lead runs on its own; a failing lead is paused and shown as escalated with the reason |
+| Contact patch could fail migrate on phone rows of deleted contacts, and loaded every contact in full | should-fix | Missing contacts skipped; light queries |
+| Contact numbers were normalised after CRM copied them to deals | should-fix | Runs before validation |
+
+Also done: entries linked to a parent Item Group show on items in its sub-groups; item search limit capped.
+
+Results after the fixes: `run-tests --app titan_desk` **50/50 OK**; `http_test.py` **15/15**; `ui_test.py` **27/27**, no console errors (Knowledge page screenshots 75–77); `ruff --select E9,F` clean.
+
+Known and left for later: Customer/Supplier addresses are not yet used for contact countries; the reworked lead phone patch already ran on staging with the earlier logic (production runs the new one).

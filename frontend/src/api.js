@@ -21,6 +21,7 @@ export async function call(method, args = {}, { post = false } = {}) {
 }
 
 const D = 'titan_desk.desk.'
+const K = 'titan_desk.knowledge.'
 export const api = {
   boot: () => call('titan_desk.api.get_boot'),
   today: () => call(D + 'get_today'),
@@ -45,9 +46,12 @@ export const api = {
   whatsapp: () => call(D + 'get_whatsapp_status'),
   setup: () => call(D + 'get_setup_progress'),
   users: () => call('titan_desk.desk.get_desk_users'),
-  productKnowledge: () => call(D + 'get_product_knowledge'),
-  saveProductKnowledge: (a) => call(D + 'save_product_knowledge', a, { post: true }),
-  deleteProductKnowledge: (name) => call(D + 'delete_product_knowledge', { name }, { post: true }),
+  kbMeta: () => call(K + 'get_meta'),
+  kbItems: (txt, item_group) => call(K + 'search_items', { txt, item_group }),
+  kbItem: (item_code) => call(K + 'get_item', { item_code }),
+  kbEntries: (entry_type, search) => call(K + 'get_entries', { entry_type, search }),
+  kbSave: (a) => call(K + 'save_entry', a, { post: true }),
+  kbDelete: (name) => call(K + 'delete_entry', { name }, { post: true }),
   productLines: () => call(D + 'get_product_lines'),
   seedDemo: () => call('titan_desk.demo.seed_demo', {}, { post: true }),
 }
@@ -67,3 +71,15 @@ export const time = (dt) => dt ? new Date(String(dt).replace(' ', 'T')).toLocale
 export const initials = (n) => (n || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 const AV = ['#25a35a', '#3a76f0', '#d9822b', '#8e5bd6', '#d14a6a', '#169c8f', '#b5651d', '#5b7fa6']
 export const avatarColor = (s) => AV[[...(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length]
+
+// Upload a private file (knowledge base documents); returns its file_url.
+export async function uploadFile(file) {
+  const fd = new FormData()
+  fd.append('file', file, file.name)
+  fd.append('is_private', '1')
+  fd.append('folder', 'Home/Attachments')
+  const res = await fetch('/api/method/upload_file', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Frappe-CSRF-Token': window.csrf_token || '' } })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status === 403 ? 'You do not have permission to upload files.' : 'Upload failed.')
+  return data.message.file_url
+}

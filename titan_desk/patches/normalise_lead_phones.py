@@ -1,6 +1,7 @@
 import frappe
 
 from titan_desk.events import log_event, normalise_phone
+from titan_desk.phone import lead_country
 
 
 def execute():
@@ -9,13 +10,16 @@ def execute():
 	are left unchanged and listed as "Phone not normalised" so someone can fix them by hand."""
 	if not frappe.db.exists("DocType", "CRM Lead"):
 		return
-	for row in frappe.get_all("CRM Lead", fields=["name", "mobile_no", "phone"]):
+	has_country = frappe.db.has_column("CRM Lead", "titan_country")
+	fields = ["name", "mobile_no", "phone", "organization"] + (["titan_country"] if has_country else [])
+	for row in frappe.get_all("CRM Lead", fields=fields):
 		values, kept = {}, {}
+		country = lead_country(row)
 		for f in ("mobile_no", "phone"):
 			old = row.get(f)
 			if not old:
 				continue
-			new = normalise_phone(old)
+			new = normalise_phone(old, country)
 			if new != old:
 				values[f] = new
 			elif not str(old).startswith("+"):

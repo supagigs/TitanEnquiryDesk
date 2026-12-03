@@ -13,6 +13,7 @@
   "automation_engine",
   "automation_sources",
   "default_escalation_user",
+  "default_country",
   "cb1",
   "supervised_mode",
   "supervised_start",
@@ -37,7 +38,9 @@
   "weekly_goals_section",
   "goal_hot_calls",
   "goal_specs_complete",
-  "goal_followups_answered"
+  "goal_followups_answered",
+  "knowledge_section",
+  "knowledge_item_groups"
  ],
  "fields": [
   {
@@ -91,6 +94,14 @@
    "label": "Default escalation user",
    "options": "User",
    "description": "Gets escalations when the rule has no assignee and the lead has no owner"
+  },
+  {
+   "fieldname": "default_country",
+   "fieldtype": "Link",
+   "label": "Default country",
+   "options": "Country",
+   "default": "India",
+   "description": "Phone country code for numbers without one when the lead or contact has no country"
   },
   {
    "fieldname": "cb1",
@@ -167,7 +178,7 @@
   {
    "fieldname": "zoho_owner_map",
    "fieldtype": "Table",
-   "label": "Zoho owner \u2192 user",
+   "label": "Zoho owner → user",
    "options": "Titan Zoho Owner Map"
   },
   {
@@ -243,13 +254,26 @@
    "fieldtype": "Int",
    "label": "Follow-ups answered",
    "default": "20"
+  },
+  {
+   "fieldname": "knowledge_section",
+   "fieldtype": "Section Break",
+   "label": "Knowledge base (ERPNext)",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "knowledge_item_groups",
+   "fieldtype": "Table MultiSelect",
+   "label": "Item Groups in the knowledge base",
+   "options": "Titan Knowledge Item Group",
+   "description": "Only enabled sales Items in these groups (and their sub-groups) appear in the desk's catalogue and are given to FlowForge"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-26 21:30:00.000000",
+ "modified": "2026-12-03 17:55:20.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Settings",

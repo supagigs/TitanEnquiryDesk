@@ -1,6 +1,7 @@
 import frappe
 
 from titan_desk.events import log_event, normalise_phone
+from titan_desk.phone import contact_country
 
 
 def execute():
@@ -10,8 +11,21 @@ def execute():
 	if not frappe.db.exists("DocType", "Contact"):
 		return
 	changes, kept = [], []
+	countries = {}
+
+	def country_of(contact):
+		if contact not in countries:
+			address = frappe.db.get_value("Contact", contact, "address")
+			links = frappe.get_all("Dynamic Link", filters={"parenttype": "Contact", "parent": contact},
+				fields=["link_doctype", "link_name"])
+			countries[contact] = contact_country(frappe._dict(name=contact, address=address, links=links))
+		return countries[contact]
+
+	existing = set(frappe.get_all("Contact", pluck="name"))
 	for row in frappe.get_all("Contact Phone", filters={"parenttype": "Contact"}, fields=["name", "parent", "phone"]):
-		new = normalise_phone(row.phone)
+		if row.parent not in existing:
+			continue  # phone row of a deleted contact
+		new = normalise_phone(row.phone, country_of(row.parent))
 		if row.phone and new != row.phone:
 			frappe.db.set_value("Contact Phone", row.name, "phone", new, update_modified=False)
 			changes.append({"contact": row.parent, "field": "phone_nos", "old": row.phone, "new": new})
@@ -23,7 +37,7 @@ def execute():
 			old = c.get(f)
 			if not old:
 				continue
-			new = normalise_phone(old)
+			new = normalise_phone(old, country_of(c.name))
 			if new != old:
 				values[f] = new
 				changes.append({"contact": c.name, "field": f, "old": old, "new": new})

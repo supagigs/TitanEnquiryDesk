@@ -61,7 +61,7 @@ Hours include unit tests for each item. One developer.
 | 2.4 | I4 | Child table **Zoho owner → Frappe user** plus **fallback user** in Titan Desk Settings; included in `get_automation_settings`. Tests | Must | 3 |
 | 2.5 | I5 | Phone normalisation on CRM Lead save: digits only, `0XXXXXXXXXX` and 10-digit numbers become `+91XXXXXXXXXX`, numbers with a country code keep it; patch existing leads (old value logged). Tests for `09588625216`, `9764692533`, `+91 98…` | Must | 4 |
 | 2.6 | I6 | With Lead temperature reused: Hot / Warm / Cold filter in the Inbox and Pipeline, and as a standard filter on CRM Lead | Should | 2 |
-| 2.7 | I7 | DocType **Titan Product Knowledge** (question, approved answer, product line, active); list in the desk Settings area for sales to maintain; read API for FlowForge. Tests | Should | 6 |
+| 2.7 | I7 | DocType **Titan Product Knowledge** (question, approved answer, product line, active); list in the desk Settings area for sales to maintain; read API for FlowForge. Tests. *Superseded by the knowledge base in section 7* | Should | 6 |
 | 2.8 | I10 | Today page: 7-day per-day actuals for hot leads called, specs fully captured, follow-ups answered, under the weekly goals. Tests | Could | 5 |
 | | | **Subtotal** | | **34** |
 
@@ -109,3 +109,15 @@ By priority: Must (bugs, I1–I5, side panel, release) 48 h · Should (I6, I7) 8
 - All tests run on the local staging bench in Claude's workspace with synthetic data; the live site is never changed.
 - This workspace cannot reach Meta or Zoho, so live WhatsApp sending and FlowForge's use of the new APIs must be retested by Renocrew after each deploy.
 - Each PR lists the tests run and their observed results.
+
+## 7. Added on 3 Dec 2026 (owner requests, same PR)
+
+Decisions (asked one by one): lead country from a new Country field → Organization address → Default country setting (India), contacts from their address; ERPNext on the same site; knowledge base links Items, attributes, prices and stock; prices internal (drafts only, sent through Approvals); entry types FAQ, Product note, Document, Policy; only chosen Item Groups; managers only, live on save; delivered in 1.0.0.
+
+| WBS | Task | Hours |
+|---|---|---|
+| 5.1 | Country-aware phone numbers (Lead Country field, Default country setting, contact address, phonenumbers library), patches and send guard. Tests | 4 |
+| 5.2 | Titan Knowledge Entry (replaces Titan Product Knowledge, never released), Item Group setting, ERPNext catalogue, specs, prices, stock APIs, FlowForge API, permissions. Tests | 8 |
+| 5.3 | Knowledge page (catalogue, item detail, entry lists, editor with item picker and upload), tour step. Browser tests and screenshots | 6 |
+| 5.4 | ERPNext 16 on the staging bench, review, docs | 3 |
+| | **Subtotal** | **21** |

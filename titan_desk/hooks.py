@@ -29,6 +29,9 @@ scheduler_events = {
 
 doc_events = {
 	"WhatsApp Message": {"after_insert": "titan_desk.events.on_whatsapp_message"},
-	"Contact": {"validate": "titan_desk.events.on_contact_validate"},
+	"Contact": {"before_validate": "titan_desk.events.on_contact_validate"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update"},
 }
+
+# Every outgoing WhatsApp message (desk, CRM panel, API) gets its country code checked before it is sent.
+override_doctype_class = {"WhatsApp Message": "titan_desk.overrides.TitanWhatsAppMessage"}

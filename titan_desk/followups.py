@@ -77,13 +77,23 @@ def run():
 			continue
 		if frappe.db.exists("Titan Reply Approval", {"lead": l.name, "status": "Pending"}):
 			continue
-		text = draft_for(l.name)
-		if supervised:
-			frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "source": "Follow-up scheduler"}).insert(ignore_permissions=True)
-		else:
-			tpl = None if in_session_window(l.name) else frappe.db.get_single_value("Titan Desk Settings", "followup_template")
-			if not in_session_window(l.name) and not tpl:
-				continue
-			_insert_whatsapp(l.name, text=None if tpl else text, template=tpl)
-		frappe.db.set_value("CRM Lead", l.name, {"titan_followup_count": cint(l.titan_followup_count) + 1}, update_modified=False)
-		schedule_next(l.name, now)
+		# One lead failing (e.g. a number without a country code) must not stop or roll back the others.
+		frappe.db.savepoint("titan_followup")
+		try:
+			text = draft_for(l.name)
+			if supervised:
+				frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "source": "Follow-up scheduler"}).insert(ignore_permissions=True)
+			else:
+				tpl = None if in_session_window(l.name) else frappe.db.get_single_value("Titan Desk Settings", "followup_template")
+				if not in_session_window(l.name) and not tpl:
+					continue
+				_insert_whatsapp(l.name, text=None if tpl else text, template=tpl)
+			frappe.db.set_value("CRM Lead", l.name, {"titan_followup_count": cint(l.titan_followup_count) + 1}, update_modified=False)
+			schedule_next(l.name, now)
+		except Exception as e:  # noqa: BLE001
+			frappe.db.rollback(save_point="titan_followup")
+			frappe.local.message_log = []
+			reason = (frappe.utils.strip_html(str(e)) or "Follow-up failed")[:120]
+			frappe.db.set_value("CRM Lead", l.name, {"titan_next_followup": None, "titan_ai_status": "Paused (escalated)",
+				"titan_escalation_reason": f"Follow-up failed: {reason}"}, update_modified=False)
+			frappe.log_error(title="Titan Desk: follow-up failed", message=f"{l.name}: {reason}")

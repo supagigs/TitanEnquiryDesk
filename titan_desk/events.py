@@ -1,5 +1,4 @@
 import json
-import re
 
 import frappe
 
@@ -52,55 +51,31 @@ def on_lead_insert(doc, method=None):
 	log_event("Lead created", doc.name, {"source": doc.source})
 
 
-def normalise_phone(value):
-	"""I5: store numbers as +<country code><number>. 09588625216 / 9588625216 / 91 95886 25216 -> +919588625216;
-	numbers that start with + or 00 keep their country code. Anything that is not clearly one phone number
-	(several numbers, an extension, too short or too long) is returned unchanged."""
-	if not value:
-		return value
-	raw = str(value).strip()
-	if re.search(r"[,;/]|ext|\bx\s*\d", raw, re.IGNORECASE):
-		return raw
-	digits = re.sub(r"\D", "", raw)
-	if not digits:
-		return raw
-	if raw.startswith("+"):
-		intl = digits
-	elif digits.startswith("00"):
-		intl = digits[2:]
-	elif len(digits) == 11 and digits.startswith("0"):
-		intl = "91" + digits[1:]
-	elif len(digits) == 10 and digits[0] != "0":
-		intl = "91" + digits
-	elif len(digits) == 12 and digits.startswith("91"):
-		intl = digits
-	elif len(digits) == 13 and digits.startswith("091"):
-		intl = digits[1:]
-	else:
-		return raw
-	if intl.startswith("910") and len(intl) == 13:  # "+91 (0) 98765 43210"
-		intl = "91" + intl[3:]
-	if intl.startswith("0") or not 8 <= len(intl) <= 15:
-		return raw
-	if intl.startswith("91") and len(intl) != 12:
-		return raw
-	return "+" + intl
+def normalise_phone(value, country=None):
+	"""Number with its country code (see titan_desk.phone). Without a country, Titan Desk Settings' default is used."""
+	from titan_desk.phone import normalise
+	return normalise(value, country)
 
 
 def on_lead_validate(doc, method=None):
+	from titan_desk.phone import lead_country
+	country = lead_country(doc)
 	for field in ("mobile_no", "phone"):
 		if doc.get(field):
-			doc.set(field, normalise_phone(doc.get(field)))
+			doc.set(field, normalise_phone(doc.get(field), country))
 
 
 def on_contact_validate(doc, method=None):
-	"""WhatsApp needs the country code: add it to Contact numbers (main fields and every phone row)."""
+	"""WhatsApp needs the country code: add it to Contact numbers (main fields and every phone row),
+	using the contact's address country, else the Default country."""
+	from titan_desk.phone import contact_country
+	country = contact_country(doc)
 	for field in ("mobile_no", "phone"):
 		if doc.get(field):
-			doc.set(field, normalise_phone(doc.get(field)))
+			doc.set(field, normalise_phone(doc.get(field), country))
 	for row in doc.get("phone_nos") or []:
 		if row.phone:
-			row.phone = normalise_phone(row.phone)
+			row.phone = normalise_phone(row.phone, country)
 
 
 def mark_spec_complete(lead, old, new):

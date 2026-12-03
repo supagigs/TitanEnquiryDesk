@@ -4,7 +4,7 @@
 - Fresh install: `scripts/init.sh <bench> <site> [ref]` (backs up first).
 - Update: `scripts/update.sh <bench> <site> <tag>` (refuses to run over local changes; backs up; migrates; prints rollback).
 - Frappe Cloud: add `https://github.com/supagigs/TitanEnquiryDesk` to the bench, deploy, then install the app on a **staging** site first.
-- Requires frappe 16 and crm. WhatsApp features use `frappe_whatsapp`.
+- Requires frappe 16 and crm. WhatsApp features use `frappe_whatsapp`; the knowledge base catalogue uses ERPNext 16 on the same site (optional).
 
 ## Roles (Users & Permissions)
 | Role | Access |
@@ -12,7 +12,7 @@
 | Titan Sales User | Desk; own and unassigned leads; reply, take over, book calls, approve on own leads |
 | Titan Sales Manager | All leads; assign to others; all approvals; simulate test messages |
 | Titan Desk Admin | Settings, Zoho import, spec templates, demo data |
-The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message and WhatsApp Templates for these roles. Adjust them in Role Permission Manager.
+The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message, WhatsApp Templates and (read only) ERPNext Item and Item Group for these roles. Adjust them in Role Permission Manager.
 
 ## Titan Desk Settings (/app/titan-desk-settings)
 - **Automation engine** (new in 1.0.0, default **FlowForge**): when FlowForge, this app's own follow-up scheduler, simulated Zoho auto-pull and insert-time scheduling are off; FlowForge runs automation and reads settings through `titan_desk.api.get_automation_settings` (managers and the FlowForge API user only). Keyword escalation stays on as a safety net. Choose **Desk** only if FlowForge is not running.
@@ -30,14 +30,19 @@ The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Messa
 ## Zoho import (simulated)
 Create a **Titan Zoho Import** with a date range, or call `titan_desk.api.start_zoho_import`. Re-running a range never creates duplicates (matched on Zoho ID). Sync results are in **Titan Zoho Sync Log**.
 
-## Product knowledge (new in 1.0.0)
-**Titan Product Knowledge** holds approved question-and-answer pairs per product line. Managers maintain it from the desk's Settings page; FlowForge reads it with `titan_desk.desk.get_product_knowledge`.
+## Knowledge base (new in 1.0.0)
+The **Knowledge** page in the desk holds Titan's own reference material for sales staff and FlowForge. ERPNext on the same site is the master for products; the desk only reads it.
+- **Catalogue (ERPNext):** choose the Item Groups in Titan Desk Settings → Knowledge base. Enabled sales Items in those groups and their sub-groups appear with their attributes (specs), variants, current selling prices (Item Price, enabled selling price lists, not customer-specific) and stock per warehouse (available = in stock − reserved). With no groups chosen the catalogue is empty.
+- **Entries (Titan Knowledge Entry):** FAQ (question + approved answer), Product note, Document (an uploaded file, kept private) and Policy. Each can be linked to ERPNext Items, an Item Group and a product line. "May be shared with customers" off marks an internal note.
+- **Who edits:** Titan Sales Managers and Titan Desk Admins create, edit and delete; changes are live on save. Sales users read. The Titan roles get read access to ERPNext Item and Item Group so links open in the desk forms.
+- **Prices are internal:** sales staff see them; FlowForge may use them to draft a reply, but a reply with a price must wait in Approvals.
+- If ERPNext is not installed, the catalogue shows a notice; entries still work without item links.
 
 ## Approvals from FlowForge (new in 1.0.0)
 FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the FlowForge API user only; give that user the Titan Desk Admin role) (one per FlowForge run ID, so retries never duplicate). On approve the desk sends by WhatsApp or email per the approval's channel; a failed send is marked Failed with the reason and logged.
 
 ## Phone numbers (new in 1.0.0)
-WhatsApp needs the country code. Lead numbers and Contact numbers (main mobile and phone, and every row in the contact's phone list) are stored as `+<country code><number>` when saved: `0XXXXXXXXXX` and 10-digit numbers become `+91…`; numbers that already have a country code keep it. Values that are not clearly one number (two numbers in one field, an extension, too short or too long) are left as they are. Before a WhatsApp message is sent, the lead's number gets the country code if it is missing; if it still has none (an unclear value), the send stops with "WhatsApp needs the country code". Existing leads and contacts are converted once on migrate: each change is a Titan Desk Event **Phone normalised** with the old and new value, and each value left alone is a **Phone not normalised** event to fix by hand. These events are kept for the retention period (90 days by default).
+WhatsApp needs the country code. Lead numbers and Contact numbers (main mobile and phone, and every row in the contact's phone list) are stored as `+<country code><number>` when saved. The country comes from the lead's **Country** field, else the country on the lead's Organization address, else **Default country** in Titan Desk Settings (India); contacts use their address country, else the default. A national number such as `0501234567` for a UAE lead becomes `+971501234567`, and `09588625216` for an Indian lead `+919588625216`; numbers that already have a country code keep it. Values that are not clearly one number (two numbers in one field, an extension, too short or too long) are left as they are. Before a WhatsApp message is sent, the lead's number gets the country code if it is missing; if it still has none (an unclear value), the send stops with "WhatsApp needs the country code". Existing leads and contacts are converted once on migrate: each change is a Titan Desk Event **Phone normalised** with the old and new value, and each value left alone is a **Phone not normalised** event to fix by hand. These events are kept for the retention period (90 days by default).
 
 ## Escalation rules and spec templates
 Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply) and **Titan Spec Template** (fields per product line). Defaults are drafts for Titan to review.

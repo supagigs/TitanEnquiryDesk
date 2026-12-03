@@ -16,7 +16,7 @@ Open **/titan-desk** on the site. A short tour runs on your first visit; restart
 - Filter chats: *Needs human*, *Following up*, *All*, and by **Hot / Warm / Cold**. Search by name, company or number.
 - The requirement panel shows the original **enquiry message** and **source reference** (for example the IndiaMART ID) when FlowForge provides them.
 - In simulated mode, messages you send are marked **Simulated, not sent**.
-- WhatsApp needs the country code. Numbers get +91 automatically when it is missing; if a number is unclear (for example two numbers in one field) the desk asks you to fix it first.
+- WhatsApp needs the country code. When it is missing the desk adds the code of the lead's country (the lead's Country field, its organization's address, or the site default, India). If the number is unclear or does not fit that country, the desk asks you to fix the number or the Country first.
 - Reply on **WhatsApp** or **Email**. Anything you send pauses automatic follow-ups for that lead.
 - WhatsApp rule: within 24 hours of the customer's last message you can write freely; after that choose an approved template.
 - **Take over** makes you the owner. **Pause/Resume follow-ups** controls automation for the lead. **Mark handled** clears an escalation.
@@ -32,4 +32,9 @@ Drag a lead from **Calls to schedule** onto a time. A 30-minute call is booked, 
 While supervised mode is on (5 weeks by default; the end date shows on Today), follow-ups and drafts from FlowForge wait here. Edit the text, then **Approve & send** or **Reject** with a reason.
 
 ## Settings
-Set your own follow-up intervals (hours, comma separated), maximum follow-ups and quiet hours. Managers also maintain **Product knowledge**: approved answers to common questions per product line.
+Set your own follow-up intervals (hours, comma separated), maximum follow-ups and quiet hours.
+
+## Knowledge
+- **Catalogue:** search Titan's products from ERPNext; open one to see its specifications, current prices (marked Internal: never sent to customers without approval), stock available per warehouse and the notes, FAQs and documents linked to it.
+- **FAQs, Product notes, Documents, Policies:** approved answers and reference material the automation may use. Entries marked Internal only are for staff.
+- Sales Managers add and change entries with **Add entry** or **Add note for this item**; everyone else can read them.

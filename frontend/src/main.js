@@ -11,6 +11,7 @@ const routes = [
   { path: '/pipeline', name: 'Pipeline', component: () => import('./pages/Pipeline.vue') },
   { path: '/approvals', name: 'Approvals', component: () => import('./pages/Approvals.vue') },
   { path: '/whatsapp', name: 'WhatsApp', component: () => import('./pages/WhatsApp.vue') },
+  { path: '/knowledge', name: 'Knowledge', component: () => import('./pages/Knowledge.vue') },
   { path: '/settings', name: 'Settings', component: () => import('./pages/Settings.vue') },
   { path: '/:p(.*)*', redirect: '/today' },
 ]

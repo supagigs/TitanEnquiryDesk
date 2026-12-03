@@ -290,15 +290,12 @@ def _raise_send_error(doc, exc):
 def _insert_whatsapp(lead, text=None, template=None, incoming=False):
 	if not _has(WA):
 		frappe.throw("The WhatsApp app is not installed on this site.")
-	l = frappe.db.get_value("CRM Lead", lead, ["mobile_no", "lead_name"], as_dict=True)
+	l = frappe.db.get_value("CRM Lead", lead, ["mobile_no", "lead_name", "organization", "titan_country"], as_dict=True)
 	if not l.mobile_no:
 		frappe.throw("This lead has no mobile number.")
 	if not incoming:
-		from titan_desk.events import normalise_phone
-		number = normalise_phone(l.mobile_no)
-		if not str(number).startswith("+"):
-			frappe.throw(f"WhatsApp needs the country code. Edit this lead's mobile number ({l.mobile_no}) to the +91… form and send again.",
-				title="Country code missing")
+		from titan_desk.phone import checked_whatsapp_number, lead_country
+		number = checked_whatsapp_number(l.mobile_no, lead_country(l))
 		if number != l.mobile_no:
 			frappe.db.set_value("CRM Lead", lead, "mobile_no", number, update_modified=False)
 			l.mobile_no = number
@@ -592,37 +589,8 @@ def create_approval(lead, draft, channel="WhatsApp", flowforge_run_id=None, sour
 	return doc.as_dict()
 
 
-# ---------------------------------------------------------------- Product knowledge (I7)
+# ---------------------------------------------------------------- Product lines (knowledge base: titan_desk.knowledge)
 @frappe.whitelist()
 def get_product_lines():
 	require_desk_user()
 	return frappe.get_all("Titan Spec Template", filters={"enabled": 1}, pluck="name", order_by="name asc")
-
-
-@frappe.whitelist()
-def get_product_knowledge(product_line=None, active_only=0):
-	require_desk_user()
-	filters = {}
-	if product_line:
-		filters["product_line"] = product_line
-	if cint(active_only):
-		filters["active"] = 1
-	return frappe.get_all("Titan Product Knowledge", filters=filters, fields=["name", "question", "answer", "product_line", "active", "modified"], order_by="modified desc", limit=500)
-
-
-@frappe.whitelist(methods=["POST"])
-def save_product_knowledge(question, answer, product_line=None, active=1, name=None):
-	require_manager()
-	if not (question or "").strip() or not (answer or "").strip():
-		frappe.throw("Question and approved answer are both required.")
-	doc = frappe.get_doc("Titan Product Knowledge", name) if name else frappe.new_doc("Titan Product Knowledge")
-	doc.update({"question": question.strip(), "answer": answer.strip(), "product_line": product_line or None, "active": cint(active)})
-	doc.save(ignore_permissions=True)
-	return {k: doc.get(k) for k in ("name", "question", "answer", "product_line", "active", "modified")}
-
-
-@frappe.whitelist(methods=["POST"])
-def delete_product_knowledge(name):
-	require_manager()
-	frappe.delete_doc("Titan Product Knowledge", name, ignore_permissions=True)
-	return True

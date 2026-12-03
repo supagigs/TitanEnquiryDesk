@@ -30,6 +30,7 @@ const steps = [
   { to: '/pipeline', sel: '.board', title: 'Pipeline', body: 'Drag a lead between stages. Changes are sent back to Zoho.' },
   { to: '/calendar', sel: '.calw', title: 'Calendar', body: 'Drag a lead from Calls to schedule onto a time to book a call. Follow-ups pause until then.' },
   { to: '/approvals', sel: '.wrap', title: 'Approvals', body: 'In supervised mode, automatic follow-ups wait here until someone approves them.' },
+  { to: '/knowledge', sel: '.kb', title: 'Knowledge', body: 'The product catalogue from ERPNext with specs, prices and stock, plus FAQs, notes, documents and policies the automation may use. Managers keep it up to date.' },
   { to: '/settings', sel: '.wrap', title: 'Your follow-up timing', body: 'Set how often your leads are followed up and your quiet hours.' },
 ]
 const i = ref(0)

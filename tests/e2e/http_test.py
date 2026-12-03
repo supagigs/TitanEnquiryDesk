@@ -23,4 +23,7 @@ r=m.post(B+'/api/method/titan_desk.desk.send_reply',json={'lead':lead,'text':'Wh
 other=next(l['name'] for l in inbox if l['organization']=='Gearline Industries')
 r=s.post(B+'/api/method/titan_desk.api.assign',json={'lead':other,'user':'mirza@titan.test'},headers={'X-Frappe-CSRF-Token':tok});check('sales user cannot assign to someone else',r.status_code==403)
 g=requests.post(B+'/api/method/titan_desk.desk.get_today',headers=H);check('guest API refused',g.status_code==403)
+r=s.get(B+'/api/method/titan_desk.knowledge.get_for_automation',params={'item_code':'TKB-FL-001'});check('sales user cannot read the automation knowledge API',r.status_code==403)
+r=m.get(B+'/api/method/titan_desk.knowledge.get_for_automation',params={'item_code':'TKB-FL-001'});check('manager gets knowledge with prices marked internal',r.ok and r.json()['message']['items'][0]['prices_internal'] is True)
+r=s.post(B+'/api/method/titan_desk.knowledge.save_entry',json={'entry_type':'FAQ','title':'x','content':'y'},headers={'X-Frappe-CSRF-Token':tok});check('sales user cannot create knowledge entries',r.status_code==403)
 print(f"{sum(c for _,c in res)}/{len(res)} passed");sys.exit(0 if all(c for _,c in res) else 1)
