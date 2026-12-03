@@ -17,6 +17,8 @@ def get_boot():
 		"roles": [r for r in frappe.get_roles() if r.startswith("Titan") or r == "System Manager"],
 		"is_manager": is_manager(),
 		"supervised_mode": supervised_mode_active(s),
+		"supervised_end": str(s.supervised_end) if s.supervised_end else None,
+		"automation_engine": s.automation_engine or "FlowForge",
 		"zoho_mode": s.zoho_mode,
 		"crm_installed": bool(frappe.db.exists("DocType", "CRM Lead")),
 		"whatsapp_installed": bool(frappe.db.exists("DocType", "WhatsApp Message")),
@@ -79,3 +81,28 @@ def start_zoho_import(from_date, to_date):
 
 def _lead_state(lead):
 	return frappe.db.get_value("CRM Lead", lead, ["name", "lead_owner", "titan_ai_status", "titan_escalation_reason", "lead_temperature"], as_dict=True)
+
+
+@frappe.whitelist()
+def get_automation_settings():
+	"""I3/I4: the rules FlowForge and the desk share. Read-only; no secrets."""
+	require_desk_user()
+	s = frappe.get_single("Titan Desk Settings")
+	return {
+		"automation_engine": s.automation_engine or "FlowForge",
+		"business_hours": {"start": str(s.business_hours_start or ""), "end": str(s.business_hours_end or ""),
+			"working_days": [d.strip() for d in (s.working_days or "").split(",") if d.strip()]},
+		"followup_hours": [int(h) for h in str(s.default_followup_hours or "").split(",") if h.strip().isdigit()],
+		"max_followups": s.default_max_followups,
+		"followup_message": s.followup_message,
+		"followup_template": s.followup_template,
+		"supervised": {"enabled": bool(s.supervised_mode), "active": supervised_mode_active(s), "start": str(s.supervised_start or "") or None,
+			"weeks": s.supervised_weeks, "end": str(s.supervised_end) if s.supervised_end else None},
+		"automation_sources": [r.lead_source for r in s.automation_sources or []],
+		"default_escalation_user": s.default_escalation_user,
+		"zoho_owner_map": {r.zoho_owner: r.user for r in s.zoho_owner_map or []},
+		"zoho_fallback_user": s.zoho_fallback_user,
+		"whatsapp_mode": s.whatsapp_mode, "whatsapp_account": s.whatsapp_account,
+		"response_target_minutes": s.response_target_minutes,
+		"retention_days": s.retention_days,
+	}

@@ -10,10 +10,14 @@
   "business_hours_end",
   "working_days",
   "response_target_minutes",
+  "automation_engine",
+  "automation_sources",
+  "default_escalation_user",
   "cb1",
   "supervised_mode",
   "supervised_start",
   "supervised_weeks",
+  "supervised_end",
   "retention_days",
   "followup_section",
   "default_followup_hours",
@@ -21,6 +25,8 @@
   "zoho_section",
   "zoho_mode",
   "zoho_last_pull",
+  "zoho_owner_map",
+  "zoho_fallback_user",
   "zoho_auto_pull",
   "whatsapp_section",
   "whatsapp_mode",
@@ -65,6 +71,28 @@
    "default": "5"
   },
   {
+   "fieldname": "automation_engine",
+   "fieldtype": "Select",
+   "label": "Automation engine",
+   "options": "FlowForge\nDesk",
+   "default": "FlowForge",
+   "description": "FlowForge: the desk does not send follow-ups or pull Zoho; keyword escalation stays on"
+  },
+  {
+   "fieldname": "automation_sources",
+   "fieldtype": "Table MultiSelect",
+   "label": "Automation sources",
+   "options": "Titan Automation Source",
+   "description": "New leads from these sources start with AI status Active; others start Paused"
+  },
+  {
+   "fieldname": "default_escalation_user",
+   "fieldtype": "Link",
+   "label": "Default escalation user",
+   "options": "User",
+   "description": "Gets escalations when the rule has no assignee and the lead has no owner"
+  },
+  {
    "fieldname": "cb1",
    "fieldtype": "Column Break",
    "label": "Cb1"
@@ -86,6 +114,12 @@
    "fieldtype": "Int",
    "label": "Supervised mode length (weeks)",
    "default": "5"
+  },
+  {
+   "fieldname": "supervised_end",
+   "fieldtype": "Date",
+   "label": "Supervised mode ends",
+   "read_only": 1
   },
   {
    "fieldname": "retention_days",
@@ -129,6 +163,19 @@
    "fieldtype": "Datetime",
    "label": "Last pull",
    "read_only": 1
+  },
+  {
+   "fieldname": "zoho_owner_map",
+   "fieldtype": "Table",
+   "label": "Zoho owner \u2192 user",
+   "options": "Titan Zoho Owner Map"
+  },
+  {
+   "fieldname": "zoho_fallback_user",
+   "fieldtype": "Link",
+   "label": "Fallback owner",
+   "options": "User",
+   "description": "Used when a Zoho owner is not in the map"
   },
   {
    "fieldname": "zoho_auto_pull",

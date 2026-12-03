@@ -11,3 +11,16 @@ The desk works without FlowForge. FlowForge plugs in through documents and funct
 | Send directly (after supervised mode) | Insert an Outgoing **WhatsApp Message** linked to the CRM Lead; respect the 24 h rule (`titan_desk.desk.in_session_window(lead)`) |
 | Write AI results | CRM Lead fields `lead_temperature`, `titan_product_line`, `titan_spec_json`, `titan_spec_completeness`, `titan_ai_summary`, `titan_escalation_reason` |
 | Respect people | Only act when `titan_ai_status == "Active"`; any human reply or take over sets it to a Paused value |
+
+## Added in 1.0.0
+
+| Need | Use |
+|---|---|
+| Read the shared rules (business hours, cadence, supervised mode and end date, automation sources, default escalation user, Zoho owner map and fallback, WhatsApp mode) | `GET /api/method/titan_desk.api.get_automation_settings` |
+| Queue a draft for a person to approve | `POST titan_desk.desk.create_approval(lead, draft, channel="WhatsApp"\|"Email", flowforge_run_id)` — idempotent on `flowforge_run_id`; the desk sends on approve and sets status Sent or Failed (reason in `reject_reason`) |
+| Enquiry text and source reference at intake | CRM Lead fields `titan_enquiry_message`, `titan_source_ref` |
+| HOT/WARM/COLD | CRM Lead `lead_temperature` (Hot / Warm / Cold). Setting it to Hot fires the desk's "Hot lead" escalation rule |
+| Lead owner from Zoho | Apply `zoho_owner_map` from the settings API; use `zoho_fallback_user` when no match |
+| Approved answers | `titan_desk.desk.get_product_knowledge(product_line=None, active_only=1)` |
+| Phone numbers | The desk normalises `mobile_no`/`phone` to E.164 on every save; match on the normalised value |
+| Who automates | When `automation_engine` = FlowForge the desk sends no follow-ups and does not pull Zoho; keyword escalation rules still run on incoming WhatsApp messages |

@@ -1,4 +1,5 @@
 import json
+import re
 
 import frappe
 
@@ -23,15 +24,48 @@ def on_whatsapp_message(doc, method=None):
 		evaluate_message(doc.reference_name, doc.message or "", has_attachment=bool(doc.attach))
 	else:
 		log_event("Message out", doc.reference_name, {"message": doc.name})
-		from titan_desk.followups import schedule_next
-		if frappe.db.get_value("CRM Lead", doc.reference_name, "titan_ai_status") == "Active":
+		from titan_desk.followups import automation_by_desk, schedule_next
+		if automation_by_desk() and frappe.db.get_value("CRM Lead", doc.reference_name, "titan_ai_status") == "Active" and not frappe.db.get_value("CRM Lead", doc.reference_name, "titan_next_followup"):
 			schedule_next(doc.reference_name)
 
 
+def automation_sources():
+	return [r.lead_source for r in frappe.get_single("Titan Desk Settings").get("automation_sources") or []]
+
+
 def on_lead_insert(doc, method=None):
+	"""B1: no follow-up at insert. The first follow-up is scheduled after the first outbound message.
+	AI status is Active only for sources selected in Titan Desk Settings."""
 	log_event("Lead created", doc.name, {"source": doc.source})
 	if doc.get("titan_ai_status") in (None, "", "Active"):
-		frappe.db.set_value("CRM Lead", doc.name, {"titan_ai_status": "Active", "titan_next_followup": frappe.utils.now_datetime()}, update_modified=False)
+		status = "Active" if doc.source and doc.source in automation_sources() else "Paused"
+		frappe.db.set_value("CRM Lead", doc.name, {"titan_ai_status": status, "titan_next_followup": None}, update_modified=False)
+
+
+def normalise_phone(value):
+	"""I5: E.164 for Indian numbers. 09588625216 / 9588625216 / 91 95886 25216 -> +919588625216; other country codes kept."""
+	if not value:
+		return value
+	raw = str(value).strip()
+	digits = re.sub(r"\D", "", raw)
+	if not digits:
+		return raw
+	if raw.startswith("+") or raw.startswith("00"):
+		digits = digits[2:] if raw.startswith("00") else digits
+		return "+" + digits
+	if len(digits) == 11 and digits.startswith("0"):
+		return "+91" + digits[1:]
+	if len(digits) == 10:
+		return "+91" + digits
+	if len(digits) == 12 and digits.startswith("91"):
+		return "+" + digits
+	return "+" + digits
+
+
+def on_lead_validate(doc, method=None):
+	for field in ("mobile_no", "phone"):
+		if doc.get(field):
+			doc.set(field, normalise_phone(doc.get(field)))
 
 
 def on_lead_update(doc, method=None):

@@ -65,6 +65,7 @@ class TestTitanDesk(IntegrationTestCase):
 
 	def test_toggle_ai(self):
 		l = self.lead()
+		frappe.db.set_value("CRM Lead", l, "titan_ai_status", "Active")
 		frappe.set_user(self.manager)
 		self.assertEqual(api.toggle_ai(l).titan_ai_status, "Paused")
 		self.assertEqual(api.toggle_ai(l).titan_ai_status, "Active")

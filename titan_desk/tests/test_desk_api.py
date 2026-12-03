@@ -16,7 +16,7 @@ class TestDeskApi(IntegrationTestCase):
 		cls.sales2 = make_user("titan.sales2@example.com", ["Titan Sales User"])
 		cls.manager = make_user("titan.mgr@example.com", ["Titan Sales Manager"])
 		s = frappe.get_single("Titan Desk Settings")
-		s.whatsapp_mode, s.zoho_mode, s.supervised_mode = "Simulated", "Simulated", 1
+		s.whatsapp_mode, s.zoho_mode, s.supervised_mode, s.automation_engine = "Simulated", "Simulated", 1, "Desk"
 		s.supervised_start, s.supervised_weeks = frappe.utils.today(), 5
 		s.business_hours_start, s.business_hours_end, s.working_days = "00:00:00", "23:59:59", "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
 		s.save()
@@ -25,15 +25,24 @@ class TestDeskApi(IntegrationTestCase):
 		frappe.set_user("Administrator")
 
 	def lead(self, owner=None, mobile="+919800000001", **kw):
+		kw.setdefault("source", "IndiaMART") if frappe.db.exists("CRM Lead Source", "IndiaMART") else None
 		d = frappe.get_doc({"doctype": "CRM Lead", "first_name": "Asha", "organization": "Test Forge", "mobile_no": mobile, "email": "asha@example.com", "lead_owner": owner, **kw})
 		d.insert(ignore_permissions=True)
 		return d.name
 
-	def test_new_lead_is_active_and_due(self):
-		l = self.lead()
-		v = frappe.db.get_value("CRM Lead", l, ["titan_ai_status", "titan_next_followup"], as_dict=True)
-		self.assertEqual(v.titan_ai_status, "Active")
-		self.assertIsNotNone(v.titan_next_followup)
+	def test_new_lead_status_follows_automation_sources_and_has_no_followup(self):
+		for src in ("IndiaMART", "Website"):
+			if not frappe.db.exists("CRM Lead Source", src):
+				frappe.get_doc({"doctype": "CRM Lead Source", "source_name": src}).insert(ignore_permissions=True)
+		s = frappe.get_single("Titan Desk Settings")
+		s.set("automation_sources", [{"lead_source": "IndiaMART"}])
+		s.save()
+		a = self.lead(source="IndiaMART")
+		b = self.lead(source="Website")
+		va = frappe.db.get_value("CRM Lead", a, ["titan_ai_status", "titan_next_followup"], as_dict=True)
+		self.assertEqual(va.titan_ai_status, "Active")
+		self.assertIsNone(va.titan_next_followup)
+		self.assertEqual(frappe.db.get_value("CRM Lead", b, "titan_ai_status"), "Paused")
 
 	def test_reply_requires_24h_window(self):
 		l = self.lead()
@@ -211,3 +220,116 @@ class TestWhatsAppSend(IntegrationTestCase):
 		m.db_insert()
 		execute()
 		self.assertEqual(frappe.db.get_value("WhatsApp Message", m.name, "status"), "Simulated")
+
+
+
+class TestRelease100(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.sales = make_user("titan.sales@example.com", ["Titan Sales User"])
+		cls.manager = make_user("titan.mgr@example.com", ["Titan Sales Manager"])
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def settings(self, **kw):
+		s = frappe.get_single("Titan Desk Settings")
+		s.update(kw)
+		s.save()
+		return s
+
+	def lead(self, **kw):
+		return frappe.get_doc({"doctype": "CRM Lead", "first_name": "R", "organization": "Rel Co", **kw}).insert(ignore_permissions=True).name
+
+	def test_phone_normalisation(self):
+		from titan_desk.events import normalise_phone
+		self.assertEqual(normalise_phone("09588625216"), "+919588625216")
+		self.assertEqual(normalise_phone("9764692533"), "+919764692533")
+		self.assertEqual(normalise_phone("+91 98765 43210"), "+919876543210")
+		self.assertEqual(normalise_phone("919876543210"), "+919876543210")
+		self.assertEqual(normalise_phone("+1 (415) 555-0100"), "+14155550100")
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.lead(mobile_no="09588625216"), "mobile_no"), "+919588625216")
+
+	def test_engine_flowforge_stops_desk_followups_but_keeps_escalation(self):
+		from titan_desk import followups
+		from titan_desk.escalation import evaluate_message
+		self.settings(automation_engine="FlowForge", business_hours_start="00:00:00", business_hours_end="23:59:59", working_days="Mon,Tue,Wed,Thu,Fri,Sat,Sun")
+		l = self.lead()
+		frappe.db.set_value("CRM Lead", l, {"titan_ai_status": "Active", "titan_next_followup": add_to_date(now_datetime(), minutes=-5)})
+		followups.run()
+		self.assertEqual(frappe.db.count("Titan Reply Approval", {"lead": l}), 0)
+		self.assertEqual(evaluate_message(self.lead(), "what is the price"), "Price asked")
+		self.settings(automation_engine="Desk")
+		followups.run()
+		self.assertEqual(frappe.db.count("Titan Reply Approval", {"lead": l}), 1)
+
+	def test_escalation_assignee_fallback(self):
+		self.settings(default_escalation_user=self.manager)
+		from titan_desk.escalation import evaluate_message
+		l = self.lead()
+		evaluate_message(l, "what is your rate")
+		self.assertTrue(frappe.db.exists("ToDo", {"reference_type": "CRM Lead", "reference_name": l, "allocated_to": self.manager, "status": "Open"}))
+		owned = self.lead(lead_owner=self.sales)
+		evaluate_message(owned, "what is your rate")
+		self.assertTrue(frappe.db.exists("ToDo", {"reference_type": "CRM Lead", "reference_name": owned, "allocated_to": self.sales, "status": "Open"}))
+
+	def test_hot_temperature_escalates(self):
+		self.settings(default_escalation_user=self.manager)
+		d = frappe.get_doc("CRM Lead", self.lead())
+		d.lead_temperature = "Hot"
+		d.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value("CRM Lead", d.name, "titan_escalation_reason"), "Hot lead")
+
+	def test_automation_settings_api(self):
+		from titan_desk.api import get_automation_settings
+		s = self.settings(supervised_mode=1, supervised_start="2026-12-01", supervised_weeks=5, default_followup_hours="4,24,72,168", default_max_followups=4, zoho_fallback_user=self.manager)
+		s.set("zoho_owner_map", [{"zoho_owner": "Mirza", "user": self.sales}])
+		s.save()
+		frappe.set_user(self.sales)
+		a = get_automation_settings()
+		self.assertEqual(a["supervised"]["end"], "2027-01-05")
+		self.assertEqual(a["followup_hours"], [4, 24, 72, 168])
+		self.assertEqual(a["zoho_owner_map"], {"Mirza": self.sales})
+		self.assertEqual(a["zoho_fallback_user"], self.manager)
+		frappe.set_user("Administrator")
+		s.append("zoho_owner_map", {"zoho_owner": "mirza", "user": self.manager})
+		self.assertRaises(frappe.ValidationError, s.save)
+
+	def test_create_approval_idempotent_and_failed_send_recorded(self):
+		self.settings(whatsapp_mode="Simulated")
+		l = self.lead(mobile_no="9800000002")
+		frappe.set_user(self.manager)
+		a1 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
+		a2 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
+		self.assertEqual(a1["name"], a2["name"])
+		r = desk.decide_approval(a1["name"], "Approved")
+		self.assertEqual(r["status"], "Failed")
+		self.assertIn("24-hour", r["reject_reason"])
+		desk.simulate_incoming(l, "hi")
+		a3 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-2")
+		self.assertEqual(desk.decide_approval(a3["name"], "Approved")["status"], "Sent")
+
+	def test_enquiry_fields_and_temperature_filter(self):
+		l = self.lead(titan_enquiry_message="Need 40 flanges", titan_source_ref="IM-123", lead_temperature="Warm", mobile_no="9800000003")
+		frappe.set_user(self.manager)
+		c = desk.get_conversation(l)
+		self.assertEqual(c["lead"]["titan_enquiry_message"], "Need 40 flanges")
+		self.assertEqual(c["lead"]["titan_source_ref"], "IM-123")
+		names = [x.name for x in desk.get_inbox("All", None, "Warm")]
+		self.assertIn(l, names)
+		self.assertNotIn(l, [x.name for x in desk.get_inbox("All", None, "Hot")])
+
+	def test_product_knowledge_permissions(self):
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, desk.save_product_knowledge, "Q", "A")
+		frappe.set_user(self.manager)
+		row = desk.save_product_knowledge("Do you supply 3.1 certificates?", "Yes, EN 10204 3.1 on request.", "Flange")
+		self.assertTrue(any(r.name == row["name"] for r in desk.get_product_knowledge("Flange")))
+		self.assertTrue(desk.delete_product_knowledge(row["name"]))
+
+	def test_today_daily(self):
+		frappe.set_user(self.sales)
+		t = desk.get_today()
+		self.assertEqual(len(t["daily"]), 7)
+		self.assertIn("hot_calls", t["daily"][0])

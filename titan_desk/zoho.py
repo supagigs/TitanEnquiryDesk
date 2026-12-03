@@ -118,7 +118,7 @@ def run_import(import_name):
 
 def scheduled_pull():
 	s = frappe.get_single("Titan Desk Settings")
-	if s.zoho_mode != "Simulated" or not s.zoho_auto_pull:
+	if s.zoho_mode != "Simulated" or not s.zoho_auto_pull or (s.automation_engine or "FlowForge") != "Desk":
 		return
 	since = s.zoho_last_pull or add_to_date(now_datetime(), days=-1)
 	for z in get_client().list_modified_since(since):

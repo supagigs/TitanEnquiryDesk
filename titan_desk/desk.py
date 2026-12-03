@@ -73,7 +73,7 @@ def _last_messages(lead_names):
 
 
 def _settings():
-	return frappe.get_cached_doc("Titan Desk Settings")
+	return frappe.get_single("Titan Desk Settings")
 
 
 def in_session_window(lead):
@@ -113,7 +113,19 @@ def get_today():
 	def card(l):
 		spec = _spec(l)
 		return {**l, "spec": spec, "missing": missing_fields(l.titan_product_line, spec), "last": last.get(l.name)}
+	daily = []
+	for i in range(7):
+		d = getdate(add_days(week_start, i))
+		if d > getdate():
+			daily.append({"date": str(d), "hot_calls": None, "specs_complete": None, "followups_answered": None})
+			continue
+		rng = ["between", [f"{d} 00:00:00", f"{d} 23:59:59"]]
+		daily.append({"date": str(d),
+			"hot_calls": frappe.db.count("Event", {"starts_on": rng, "subject": ["like", "Call%"], "status": ["!=", "Cancelled"]}),
+			"specs_complete": frappe.db.count("CRM Lead", {"titan_spec_completeness": [">=", 100], "modified": rng}),
+			"followups_answered": frappe.db.count("Titan Desk Event", {"event": "Message in", "creation": rng})})
 	return {
+		"daily": daily, "automation_engine": s.automation_engine or "FlowForge",
 		"date": nowdate(), "user": frappe.utils.get_fullname(), "needs": [card(l) for l in needs[:20]],
 		"ai_active": [card(l) for l in ai_active[:20]], "open_count": len(leads), "hot_count": len([l for l in leads if l.lead_temperature == "Hot"]),
 		"pending_approvals": pending, "week": week, "sources": sources, "lines": lines, "goals": goals,
@@ -137,9 +149,11 @@ def _response_stats():
 
 # ---------------------------------------------------------------- Inbox
 @frappe.whitelist()
-def get_inbox(view="Needs human", search=None):
+def get_inbox(view="Needs human", search=None, temperature=None):
 	require_desk_user()
 	filters = {}
+	if temperature in ("Hot", "Warm", "Cold"):
+		filters["lead_temperature"] = temperature
 	if view == "Needs human":
 		filters["titan_escalation_reason"] = ["is", "set"]
 	elif view == "AI active":
@@ -173,7 +187,8 @@ def get_conversation(lead):
 	tmpl = _template_fields(l.titan_product_line)
 	return {
 		"lead": {k: l.get(k) for k in ["name", "lead_name", "organization", "mobile_no", "email", "source", "status", "lead_owner", "lead_temperature",
-			"titan_ai_status", "titan_product_line", "titan_escalation_reason", "titan_ai_summary", "titan_next_followup", "titan_zoho_id"]},
+			"titan_ai_status", "titan_product_line", "titan_escalation_reason", "titan_ai_summary", "titan_next_followup", "titan_zoho_id",
+			"titan_enquiry_message", "titan_source_ref"]},
 		"spec": [{"fieldname": f.fieldname, "label": f.label, "required": f.required, "value": spec.get(f.fieldname)} for f in tmpl],
 		"completeness": completeness(l.titan_product_line, spec),
 		"messages": msgs, "in_window": in_session_window(lead),
@@ -417,11 +432,10 @@ def decide_approval(name, decision, reason=None, text=None):
 				email = frappe.db.get_value("CRM Lead", doc.lead, "email")
 				frappe.sendmail(recipients=[email], subject="Your enquiry with Titan Steel & Engineers", content=doc.draft, reference_doctype="CRM Lead", reference_name=doc.lead)
 			doc.status = "Sent"
-		except frappe.ValidationError:
-			raise
 		except Exception as e:
+			frappe.local.message_log = []
 			doc.status = "Failed"
-			doc.reject_reason = str(e)[:300]
+			doc.reject_reason = (frappe.utils.strip_html(str(e)) or "Send failed")[:300]
 	else:
 		frappe.db.set_value("CRM Lead", doc.lead, {"titan_escalation_reason": "Reply rejected: " + reason[:100]})
 	doc.save(ignore_permissions=True)
@@ -496,3 +510,60 @@ def get_desk_users():
 	require_desk_user()
 	users = frappe.get_all("Has Role", filters={"role": ["in", ["Titan Sales User", "Titan Sales Manager"]], "parenttype": "User"}, pluck="parent", distinct=True)
 	return frappe.get_all("User", filters={"name": ["in", users], "enabled": 1}, fields=["name", "full_name"]) if users else []
+
+
+
+# ---------------------------------------------------------------- FlowForge approval queue (I2)
+@frappe.whitelist(methods=["POST"])
+def create_approval(lead, draft, channel="WhatsApp", flowforge_run_id=None, source="FlowForge"):
+	"""FlowForge proposes a reply; the desk sends it when a person approves. Idempotent on flowforge_run_id."""
+	require_desk_user()
+	if channel not in ("WhatsApp", "Email"):
+		frappe.throw("Channel must be WhatsApp or Email.")
+	if not frappe.db.exists("CRM Lead", lead):
+		frappe.throw("Lead not found.", frappe.DoesNotExistError)
+	if not (draft or "").strip():
+		frappe.throw("Draft is empty.")
+	if flowforge_run_id:
+		existing = frappe.db.get_value("Titan Reply Approval", {"flowforge_run_id": flowforge_run_id}, "name")
+		if existing:
+			return frappe.get_doc("Titan Reply Approval", existing).as_dict()
+	doc = frappe.get_doc({"doctype": "Titan Reply Approval", "lead": lead, "draft": draft, "channel": channel,
+		"source": source, "flowforge_run_id": flowforge_run_id}).insert(ignore_permissions=True)
+	return doc.as_dict()
+
+
+# ---------------------------------------------------------------- Product knowledge (I7)
+@frappe.whitelist()
+def get_product_lines():
+	require_desk_user()
+	return frappe.get_all("Titan Spec Template", filters={"enabled": 1}, pluck="name", order_by="name asc")
+
+
+@frappe.whitelist()
+def get_product_knowledge(product_line=None, active_only=0):
+	require_desk_user()
+	filters = {}
+	if product_line:
+		filters["product_line"] = product_line
+	if cint(active_only):
+		filters["active"] = 1
+	return frappe.get_all("Titan Product Knowledge", filters=filters, fields=["name", "question", "answer", "product_line", "active", "modified"], order_by="modified desc", limit=500)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_product_knowledge(question, answer, product_line=None, active=1, name=None):
+	require_manager()
+	if not (question or "").strip() or not (answer or "").strip():
+		frappe.throw("Question and approved answer are both required.")
+	doc = frappe.get_doc("Titan Product Knowledge", name) if name else frappe.new_doc("Titan Product Knowledge")
+	doc.update({"question": question.strip(), "answer": answer.strip(), "product_line": product_line or None, "active": cint(active)})
+	doc.save(ignore_permissions=True)
+	return {k: doc.get(k) for k in ("name", "question", "answer", "product_line", "active", "modified")}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_product_knowledge(name):
+	require_manager()
+	frappe.delete_doc("Titan Product Knowledge", name, ignore_permissions=True)
+	return True

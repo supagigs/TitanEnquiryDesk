@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0 — unreleased
+- FlowForge settings layer: Automation engine setting (FlowForge stops the desk's follow-ups and Zoho pull; keyword escalation stays), automation sources, default escalation user, supervised end date, Zoho owner map + fallback, `titan_desk.api.get_automation_settings`, `titan_desk.desk.create_approval`.
+- Fixes: no follow-up at lead insert (B1); Hot lead rule fires from Lead temperature (B2); escalation assignee fallback (B3); Enquiry message and Source reference ID fields (B4).
+- Phone numbers stored as E.164 (+91…) with a patch for existing leads.
+- Hot/Warm/Cold filters (Inbox, Pipeline), Titan Product Knowledge, 7-day actuals on Today.
+- Side panel: Apps submenu from installed apps; footer Open in CRM · Settings · Get started · Collapse.
+- Approvals that fail to send are marked Failed with the reason.
+
+## 1.0.0rc1
+- First build (sections 1–10) and WhatsApp fix (PR #2).

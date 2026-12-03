@@ -24,7 +24,7 @@ const D = 'titan_desk.desk.'
 export const api = {
   boot: () => call('titan_desk.api.get_boot'),
   today: () => call(D + 'get_today'),
-  inbox: (view, search) => call(D + 'get_inbox', { view, search }),
+  inbox: (view, search, temperature) => call(D + 'get_inbox', { view, search, temperature: temperature || null }),
   conversation: (lead) => call(D + 'get_conversation', { lead }),
   sendReply: (a) => call(D + 'send_reply', a, { post: true }),
   updateSpec: (lead, product_line, values) => call(D + 'update_spec', { lead, product_line, values }, { post: true }),
@@ -45,6 +45,10 @@ export const api = {
   whatsapp: () => call(D + 'get_whatsapp_status'),
   setup: () => call(D + 'get_setup_progress'),
   users: () => call('titan_desk.desk.get_desk_users'),
+  productKnowledge: () => call(D + 'get_product_knowledge'),
+  saveProductKnowledge: (a) => call(D + 'save_product_knowledge', a, { post: true }),
+  deleteProductKnowledge: (name) => call(D + 'delete_product_knowledge', { name }, { post: true }),
+  productLines: () => call(D + 'get_product_lines'),
   seedDemo: () => call('titan_desk.demo.seed_demo', {}, { post: true }),
 }
 

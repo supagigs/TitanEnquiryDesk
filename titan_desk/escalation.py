@@ -46,8 +46,11 @@ def escalate(lead, rule):
 	if rule.action_pause_ai:
 		values["titan_ai_status"] = "Paused (escalated)"
 	frappe.db.set_value("CRM Lead", lead, values)
-	if rule.action_assign and rule.assign_to:
-		if not frappe.db.exists("ToDo", {"reference_type": "CRM Lead", "reference_name": lead, "allocated_to": rule.assign_to, "status": "Open"}):
-			assign_internal({"doctype": "CRM Lead", "name": lead, "assign_to": [rule.assign_to], "description": rule.reason_label})
+	assignee = rule.assign_to or frappe.db.get_value("CRM Lead", lead, "lead_owner") or frappe.db.get_single_value("Titan Desk Settings", "default_escalation_user")
+	if rule.action_assign and not assignee:
+		frappe.log_error(title="Titan Desk: escalation not assigned", message=f"Rule {rule.name} on {lead}: no rule assignee, lead owner or default escalation user.")
+	if rule.action_assign and assignee:
+		if not frappe.db.exists("ToDo", {"reference_type": "CRM Lead", "reference_name": lead, "allocated_to": assignee, "status": "Open"}):
+			assign_internal({"doctype": "CRM Lead", "name": lead, "assign_to": [assignee], "description": rule.reason_label})
 	log_event("Escalated", lead, {"rule": rule.name, "reason": rule.reason_label})
 	return rule.name
