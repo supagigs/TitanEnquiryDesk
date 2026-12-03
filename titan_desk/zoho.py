@@ -11,7 +11,6 @@ import re
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
-
 PUSHED_FIELDS = ["status", "lead_owner", "lead_temperature", "titan_ai_status", "titan_escalation_reason", "titan_ai_summary", "titan_spec_completeness"]
 
 

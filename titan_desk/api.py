@@ -85,8 +85,9 @@ def _lead_state(lead):
 
 @frappe.whitelist()
 def get_automation_settings():
-	"""I3/I4: the rules FlowForge and the desk share. Read-only; no secrets."""
-	require_desk_user()
+	"""I3/I4: the rules FlowForge and the desk share. Read-only; no secrets.
+	Managers and the FlowForge API user (Titan Desk Admin) only: it includes the Zoho owner map."""
+	require_manager()
 	s = frappe.get_single("Titan Desk Settings")
 	return {
 		"automation_engine": s.automation_engine or "FlowForge",

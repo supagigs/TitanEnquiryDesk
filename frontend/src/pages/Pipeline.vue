@@ -29,7 +29,7 @@ async function move(lead, status) { const l = d.value.leads.find((x) => x.name =
 function drop(st) { over.value = null; if (drag.value) move(drag.value, st); drag.value = null }
 </script>
 
-<style>
+<style scoped>
 .tempf{display:flex;gap:6px;align-items:center;margin:-6px 0 14px;flex-wrap:wrap}.tempf button{border-radius:99px;min-height:30px;font-size:13px}
 .tempf button.on.Hot{background:var(--hot);color:#fff}.tempf button.on.Warm{background:var(--warm);color:#fff}.tempf button.on.Cold{background:var(--cold);color:#fff}
 </style>

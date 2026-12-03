@@ -1,21 +1,27 @@
 import frappe
 
-from titan_desk.events import normalise_phone
+from titan_desk.events import log_event, normalise_phone
 
 
 def execute():
-	"""I5: store mobile numbers in E.164 (+91…). Old values are kept in the Error Log for reference."""
+	"""I5: store lead numbers as +<country code><number>. Each change is kept as a Titan Desk Event
+	("Phone normalised", with the old and new value); values that are not clearly one phone number
+	are left unchanged and listed as "Phone not normalised" so someone can fix them by hand."""
 	if not frappe.db.exists("DocType", "CRM Lead"):
 		return
-	changed = []
 	for row in frappe.get_all("CRM Lead", fields=["name", "mobile_no", "phone"]):
-		values = {}
+		values, kept = {}, {}
 		for f in ("mobile_no", "phone"):
-			new = normalise_phone(row.get(f))
-			if row.get(f) and new != row.get(f):
+			old = row.get(f)
+			if not old:
+				continue
+			new = normalise_phone(old)
+			if new != old:
 				values[f] = new
-				changed.append(f"{row.name}.{f}: {row.get(f)} -> {new}")
+			elif not str(old).startswith("+"):
+				kept[f] = old
 		if values:
 			frappe.db.set_value("CRM Lead", row.name, values, update_modified=False)
-	if changed:
-		frappe.log_error(title="Titan Desk: phone numbers normalised", message="\n".join(changed))
+			log_event("Phone normalised", row.name, {f: {"old": row.get(f), "new": v} for f, v in values.items()}, user="Administrator")
+		if kept:
+			log_event("Phone not normalised", row.name, kept, user="Administrator")

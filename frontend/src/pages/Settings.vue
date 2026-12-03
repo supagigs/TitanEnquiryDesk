@@ -1,5 +1,6 @@
 <template>
   <h2 class="hello" style="margin-top:0">Settings</h2><p class="lede">Your follow-up timing. Site-wide settings are in <a href="/app/titan-desk-settings">Titan Desk Settings</a>; roles in <a href="/app/user">Users &amp; Permissions</a>.</p>
+  <div v-if="boot.automation_engine === 'FlowForge'" class="note" style="max-width:560px;margin-bottom:12px"><span>ⓘ</span><span>Automation runs in FlowForge. The desk's own follow-ups and Zoho pull are off; keyword escalation stays on as a safety net.</span></div>
   <div v-if="error" class="err">{{ error }}</div>
   <form v-if="p" class="card pad" style="max-width:560px;display:grid;gap:12px" @submit.prevent="save">
     <label>Follow-up intervals (hours) <input v-model="p.followup_hours" :placeholder="`Site default: ${p.default_hours}`" style="width:100%" /></label>

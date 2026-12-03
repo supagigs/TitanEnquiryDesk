@@ -101,7 +101,7 @@ onMounted(async () => { loadList(); if (sel.value) open(sel.value, true); try { 
 watch(() => route.params.lead, (v) => v && v !== sel.value && open(v, true))
 </script>
 
-<style>
+<style scoped>
 .tempf button{background:var(--soft)}
 .tempf button.on.Hot{background:var(--hot);color:#fff}.tempf button.on.Warm{background:var(--warm);color:#fff}.tempf button.on.Cold{background:var(--cold);color:#fff}
 .enq{margin:0;white-space:pre-wrap;font-size:13.5px;background:var(--soft);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto}

@@ -249,6 +249,12 @@ class TestRelease100(IntegrationTestCase):
 		self.assertEqual(normalise_phone("+91 98765 43210"), "+919876543210")
 		self.assertEqual(normalise_phone("919876543210"), "+919876543210")
 		self.assertEqual(normalise_phone("+1 (415) 555-0100"), "+14155550100")
+		self.assertEqual(normalise_phone("0091 98765 43210"), "+919876543210")
+		self.assertEqual(normalise_phone("+91 (0) 98765 43210"), "+919876543210")
+		self.assertEqual(normalise_phone("091 98765 43210"), "+919876543210")
+		# Not clearly one number: left exactly as it was (review finding).
+		for bad in ("9876543210, 9123456789", "98765 43210 ext 12", "12345", "0", "022 2345 6789 x 12", "+91 98765"):
+			self.assertEqual(normalise_phone(bad), bad)
 		self.assertEqual(frappe.db.get_value("CRM Lead", self.lead(mobile_no="09588625216"), "mobile_no"), "+919588625216")
 
 	def test_engine_flowforge_stops_desk_followups_but_keeps_escalation(self):
@@ -287,6 +293,8 @@ class TestRelease100(IntegrationTestCase):
 		s.set("zoho_owner_map", [{"zoho_owner": "Mirza", "user": self.sales}])
 		s.save()
 		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, get_automation_settings)
+		frappe.set_user(self.manager)
 		a = get_automation_settings()
 		self.assertEqual(a["supervised"]["end"], "2027-01-05")
 		self.assertEqual(a["followup_hours"], [4, 24, 72, 168])
@@ -299,6 +307,8 @@ class TestRelease100(IntegrationTestCase):
 	def test_create_approval_idempotent_and_failed_send_recorded(self):
 		self.settings(whatsapp_mode="Simulated")
 		l = self.lead(mobile_no="9800000002")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, desk.create_approval, l, "Which grade?", "WhatsApp", "FF-RUN-0")
 		frappe.set_user(self.manager)
 		a1 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
 		a2 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
@@ -309,6 +319,11 @@ class TestRelease100(IntegrationTestCase):
 		desk.simulate_incoming(l, "hi")
 		a3 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-2")
 		self.assertEqual(desk.decide_approval(a3["name"], "Approved")["status"], "Sent")
+		# Email approval for a lead with no email address must not show as Sent (review finding).
+		a4 = desk.create_approval(l, "Details attached", "Email", "FF-RUN-3")
+		r4 = desk.decide_approval(a4["name"], "Approved")
+		self.assertEqual(r4["status"], "Failed")
+		self.assertIn("no email", r4["reject_reason"])
 
 	def test_enquiry_fields_and_temperature_filter(self):
 		l = self.lead(titan_enquiry_message="Need 40 flanges", titan_source_ref="IM-123", lead_temperature="Warm", mobile_no="9800000003")
@@ -333,3 +348,43 @@ class TestRelease100(IntegrationTestCase):
 		t = desk.get_today()
 		self.assertEqual(len(t["daily"]), 7)
 		self.assertIn("hot_calls", t["daily"][0])
+
+	def test_today_daily_matches_weekly_goals(self):
+		"""I10: each metric has one definition; the days add up to the weekly goal."""
+		self.settings(whatsapp_mode="Simulated")
+		frappe.set_user(self.manager)
+		before = {g["label"]: g["done"] for g in desk.get_today()["goals"]}
+		l = self.lead(mobile_no="9800000011", lead_temperature="Hot")
+		desk.simulate_incoming(l, "need flanges")          # first message: not an answer to a follow-up
+		desk.send_reply(l, "Which size?", "WhatsApp")
+		desk.simulate_incoming(l, "DN 50")                 # answers our message
+		desk.simulate_incoming(l, "and PN16")              # second reply in a row: not counted again
+		tpl = frappe.get_all("Titan Spec Template", filters={"enabled": 1}, pluck="name")[0]
+		fields = frappe.get_all("Titan Spec Field", filters={"parent": tpl}, fields=["fieldname"], pluck="fieldname")
+		desk.update_spec(l, tpl, {f: "x" for f in fields})
+		desk.update_spec(l, tpl, {fields[0]: "y"})         # still complete: no second event
+		self.assertEqual(frappe.db.count("Titan Desk Event", {"lead": l, "event": "Follow-up answered"}), 1)
+		self.assertEqual(frappe.db.count("Titan Desk Event", {"lead": l, "event": "Spec complete"}), 1)
+		t = desk.get_today()
+		after = {g["label"]: g["done"] for g in t["goals"]}
+		self.assertEqual(after["Specs fully captured"] - before["Specs fully captured"], 1)
+		self.assertEqual(after["Follow-ups answered"] - before["Follow-ups answered"], 1)
+		days = [d for d in t["daily"] if d["hot_calls"] is not None]
+		self.assertEqual(sum(d["specs_complete"] for d in days), after["Specs fully captured"])
+		self.assertEqual(sum(d["followups_answered"] for d in days), after["Follow-ups answered"])
+		self.assertEqual(sum(d["hot_calls"] for d in days), after["Hot leads called"])
+
+	def test_new_lead_status_set_before_insert_and_sources_not_refilled(self):
+		from titan_desk.install import ensure_defaults
+		doc = frappe.get_doc({"doctype": "CRM Lead", "first_name": "S", "source": None}).insert(ignore_permissions=True)
+		self.assertEqual(doc.titan_ai_status, "Paused")  # already right in the insert response
+		s = self.settings()
+		saved = [r.lead_source for r in s.automation_sources]
+		s.set("automation_sources", [])
+		s.save()
+		ensure_defaults()
+		self.assertEqual(frappe.get_single("Titan Desk Settings").automation_sources, [])
+		s = frappe.get_single("Titan Desk Settings")
+		for src in saved:
+			s.append("automation_sources", {"lead_source": src})
+		s.save()

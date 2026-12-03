@@ -16,6 +16,7 @@ The desk works without FlowForge. FlowForge plugs in through documents and funct
 
 | Need | Use |
 |---|---|
+| **Access** | Both calls below need a user with Titan Desk Admin or Titan Sales Manager. Give FlowForge its own API user with Titan Desk Admin |
 | Read the shared rules (business hours, cadence, supervised mode and end date, automation sources, default escalation user, Zoho owner map and fallback, WhatsApp mode) | `GET /api/method/titan_desk.api.get_automation_settings` |
 | Queue a draft for a person to approve | `POST titan_desk.desk.create_approval(lead, draft, channel="WhatsApp"\|"Email", flowforge_run_id)` — idempotent on `flowforge_run_id`; the desk sends on approve and sets status Sent or Failed (reason in `reject_reason`) |
 | Enquiry text and source reference at intake | CRM Lead fields `titan_enquiry_message`, `titan_source_ref` |

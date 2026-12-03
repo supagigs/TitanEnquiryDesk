@@ -7,12 +7,27 @@ lead-level actions, whether the user may act on that lead.
 import json
 
 import frappe
-from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate, now_datetime, nowdate, time_diff_in_hours
+from frappe.utils import (
+	add_days,
+	add_to_date,
+	cint,
+	get_datetime,
+	getdate,
+	now_datetime,
+	nowdate,
+	time_diff_in_hours,
+)
 
 from titan_desk import zoho
 from titan_desk.api import supervised_mode_active
 from titan_desk.events import log_event
-from titan_desk.permissions import can_act_on_lead, is_manager, require_desk_user, require_lead_access, require_manager
+from titan_desk.permissions import (
+	can_act_on_lead,
+	is_manager,
+	require_desk_user,
+	require_lead_access,
+	require_manager,
+)
 
 OPEN = ["New", "Contacted", "Nurture", "Qualified"]
 WA = "WhatsApp Message"
@@ -82,6 +97,22 @@ def in_session_window(lead):
 
 
 # ---------------------------------------------------------------- Today
+def _hot_calls(start, end):
+	"""I10: calls with Hot leads whose time fell in the range and has passed (not cancelled)."""
+	upto = min(str(end), str(now_datetime()))
+	return frappe.db.sql("""select count(distinct e.name) from `tabEvent` e
+		join `tabEvent Participants` p on p.parent = e.name and p.parenttype = 'Event' and p.reference_doctype = 'CRM Lead'
+		join `tabCRM Lead` l on l.name = p.reference_docname
+		where e.status != 'Cancelled' and e.subject like 'Call%%' and l.lead_temperature = 'Hot'
+		and e.starts_on between %s and %s""", (start, upto))[0][0]
+
+
+def _leads_with_event(event, start, end):
+	"""I10: number of distinct leads with this desk event in the range."""
+	return frappe.db.sql("""select count(distinct lead) from `tabTitan Desk Event`
+		where event = %s and creation between %s and %s""", (event, start, end))[0][0]
+
+
 @frappe.whitelist()
 def get_today():
 	require_desk_user()
@@ -103,10 +134,11 @@ def get_today():
 		if l.titan_product_line:
 			lines[l.titan_product_line] = lines.get(l.titan_product_line, 0) + 1
 	week_from = f"{week_start} 00:00:00"
+	week_to = f"{add_days(week_start, 6)} 23:59:59"
 	goals = [
-		{"label": "Hot leads called", "done": frappe.db.count("Event", {"creation": [">=", week_from], "subject": ["like", "Call%"]}), "target": s.goal_hot_calls},
-		{"label": "Specs fully captured", "done": len([l for l in leads if (l.titan_spec_completeness or 0) >= 100]), "target": s.goal_specs_complete},
-		{"label": "Follow-ups answered", "done": frappe.db.count("Titan Desk Event", {"event": "Message in", "creation": [">=", week_from]}), "target": s.goal_followups_answered},
+		{"label": "Hot leads called", "done": _hot_calls(week_from, week_to), "target": s.goal_hot_calls},
+		{"label": "Specs fully captured", "done": _leads_with_event("Spec complete", week_from, week_to), "target": s.goal_specs_complete},
+		{"label": "Follow-ups answered", "done": _leads_with_event("Follow-up answered", week_from, week_to), "target": s.goal_followups_answered},
 	]
 	pending = frappe.db.count("Titan Reply Approval", {"status": "Pending"})
 	last = _last_messages([l.name for l in needs + ai_active])
@@ -119,11 +151,11 @@ def get_today():
 		if d > getdate():
 			daily.append({"date": str(d), "hot_calls": None, "specs_complete": None, "followups_answered": None})
 			continue
-		rng = ["between", [f"{d} 00:00:00", f"{d} 23:59:59"]]
+		start, end = f"{d} 00:00:00", f"{d} 23:59:59"
 		daily.append({"date": str(d),
-			"hot_calls": frappe.db.count("Event", {"starts_on": rng, "subject": ["like", "Call%"], "status": ["!=", "Cancelled"]}),
-			"specs_complete": frappe.db.count("CRM Lead", {"titan_spec_completeness": [">=", 100], "modified": rng}),
-			"followups_answered": frappe.db.count("Titan Desk Event", {"event": "Message in", "creation": rng})})
+			"hot_calls": _hot_calls(start, end),
+			"specs_complete": _leads_with_event("Spec complete", start, end),
+			"followups_answered": _leads_with_event("Follow-up answered", start, end)})
 	return {
 		"daily": daily, "automation_engine": s.automation_engine or "FlowForge",
 		"date": nowdate(), "user": frappe.utils.get_fullname(), "needs": [card(l) for l in needs[:20]],
@@ -208,8 +240,12 @@ def update_spec(lead, product_line=None, values=None):
 	product_line = product_line or frappe.db.get_value("CRM Lead", lead, "titan_product_line")
 	if product_line and not frappe.db.exists("Titan Spec Template", product_line):
 		frappe.throw("Unknown product line.")
+	old_pct = frappe.db.get_value("CRM Lead", lead, "titan_spec_completeness")
+	new_pct = completeness(product_line, spec)
 	frappe.db.set_value("CRM Lead", lead, {"titan_product_line": product_line, "titan_spec_json": json.dumps(spec),
-		"titan_spec_completeness": completeness(product_line, spec)})
+		"titan_spec_completeness": new_pct})
+	from titan_desk.events import mark_spec_complete
+	mark_spec_complete(lead, old_pct, new_pct)
 	zoho.push_lead(lead)
 	return get_conversation(lead)
 
@@ -419,6 +455,7 @@ def decide_approval(name, decision, reason=None, text=None):
 	if text:
 		doc.draft = text
 	if decision == "Approved":
+		frappe.db.savepoint("titan_approval_send")
 		try:
 			if doc.channel == "WhatsApp":
 				if in_session_window(doc.lead):
@@ -430,9 +467,13 @@ def decide_approval(name, decision, reason=None, text=None):
 					doc.sent_message = _insert_whatsapp(doc.lead, template=tpl)
 			else:
 				email = frappe.db.get_value("CRM Lead", doc.lead, "email")
+				if not email:
+					frappe.throw("This lead has no email address.")
 				frappe.sendmail(recipients=[email], subject="Your enquiry with Titan Steel & Engineers", content=doc.draft, reference_doctype="CRM Lead", reference_name=doc.lead)
 			doc.status = "Sent"
 		except Exception as e:
+			# Undo any partial writes from the failed send so the approval record tells the truth.
+			frappe.db.rollback(save_point="titan_approval_send")
 			frappe.local.message_log = []
 			doc.status = "Failed"
 			doc.reject_reason = (frappe.utils.strip_html(str(e)) or "Send failed")[:300]
@@ -516,8 +557,9 @@ def get_desk_users():
 # ---------------------------------------------------------------- FlowForge approval queue (I2)
 @frappe.whitelist(methods=["POST"])
 def create_approval(lead, draft, channel="WhatsApp", flowforge_run_id=None, source="FlowForge"):
-	"""FlowForge proposes a reply; the desk sends it when a person approves. Idempotent on flowforge_run_id."""
-	require_desk_user()
+	"""FlowForge proposes a reply; the desk sends it when a person approves. Idempotent on flowforge_run_id.
+	Only managers (and the FlowForge API user, which should hold Titan Desk Admin) may add drafts."""
+	require_manager()
 	if channel not in ("WhatsApp", "Email"):
 		frappe.throw("Channel must be WhatsApp or Email.")
 	if not frappe.db.exists("CRM Lead", lead):
@@ -528,8 +570,16 @@ def create_approval(lead, draft, channel="WhatsApp", flowforge_run_id=None, sour
 		existing = frappe.db.get_value("Titan Reply Approval", {"flowforge_run_id": flowforge_run_id}, "name")
 		if existing:
 			return frappe.get_doc("Titan Reply Approval", existing).as_dict()
-	doc = frappe.get_doc({"doctype": "Titan Reply Approval", "lead": lead, "draft": draft, "channel": channel,
-		"source": source, "flowforge_run_id": flowforge_run_id}).insert(ignore_permissions=True)
+	try:
+		doc = frappe.get_doc({"doctype": "Titan Reply Approval", "lead": lead, "draft": draft, "channel": channel,
+			"source": source, "flowforge_run_id": flowforge_run_id}).insert(ignore_permissions=True)
+	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+		# Two calls with the same run ID at the same moment: return the one that won.
+		frappe.local.message_log = []
+		existing = frappe.db.get_value("Titan Reply Approval", {"flowforge_run_id": flowforge_run_id}, "name")
+		if not existing:
+			raise
+		return frappe.get_doc("Titan Reply Approval", existing).as_dict()
 	return doc.as_dict()
 
 

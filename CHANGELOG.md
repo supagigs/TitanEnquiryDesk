@@ -7,6 +7,7 @@
 - Hot/Warm/Cold filters (Inbox, Pipeline), Titan Product Knowledge, 7-day actuals on Today.
 - Side panel: Apps submenu from installed apps; footer Open in CRM · Settings · Get started · Collapse.
 - Approvals that fail to send are marked Failed with the reason.
+- After independent review: unclear phone values left unchanged and flagged; settings and approval APIs limited to managers and the FlowForge user; day-by-day chart and weekly goals share one definition; mobile footer; see the release test report.
 
 ## 1.0.0rc1
 - First build (sections 1–10) and WhatsApp fix (PR #2).

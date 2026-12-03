@@ -29,5 +29,5 @@ scheduler_events = {
 
 doc_events = {
 	"WhatsApp Message": {"after_insert": "titan_desk.events.on_whatsapp_message"},
-	"CRM Lead": {"validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update"},
+	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update"},
 }

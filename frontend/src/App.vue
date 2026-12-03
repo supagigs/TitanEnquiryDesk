@@ -17,7 +17,7 @@
         <a class="nv" href="/crm" title="Open in CRM"><Icon name="ext" /><span class="lb">Open in CRM</span></a>
         <router-link class="nv" to="/settings" title="Settings"><Icon name="gear" /><span class="lb">Settings</span></router-link>
         <button class="nv" type="button" @click="store.gsOpen = !store.gsOpen" :title="`Get started ${setup.done}/${setup.total}`"><Icon name="rocket" /><span class="lb">Get started</span><kbd class="lb">{{ setup.done }}/{{ setup.total }}</kbd></button>
-        <button class="nv" type="button" @click="toggleCollapse" :title="store.collapsed ? 'Expand' : 'Collapse'"><Icon name="side" /><span class="lb">{{ store.collapsed ? 'Expand' : 'Collapse' }}</span></button>
+        <button class="nv collapse-btn" type="button" @click="toggleCollapse" :title="store.collapsed ? 'Expand' : 'Collapse'"><Icon name="side" /><span class="lb">{{ store.collapsed ? 'Expand' : 'Collapse' }}</span></button>
       </div>
     </aside>
     <div>
@@ -33,7 +33,7 @@
       <button class="opt" role="menuitem" @mouseenter="appsOpen = false" @click="toggleTheme"><Icon name="moon" /><span>Toggle theme</span></button>
       <a class="opt" role="menuitem" href="/?cmd=web_logout" @mouseenter="appsOpen = false"><Icon name="logout" /><span>Log out</span></a>
     </div>
-    <div v-if="menuOpen && appsOpen" ref="appsMenu" class="pop appsmenu" :style="appsPos" role="menu" aria-label="Apps" @click.stop @keydown.esc.prevent="appsOpen = false; $refs.appsBtn?.focus()" @keydown.left.prevent="appsOpen = false; $refs.appsBtn?.focus()">
+    <div v-if="menuOpen && appsOpen" ref="appsMenu" class="pop appsmenu" :style="appsPos" role="menu" aria-label="Apps" @click.stop @keydown.esc.stop.prevent="appsOpen = false; $refs.appsBtn?.focus()" @keydown.left.prevent="appsOpen = false; $refs.appsBtn?.focus()">
       <div v-if="appsState === 'loading'" class="mut sm" style="padding:8px 10px">Loading apps…</div>
       <div v-else-if="appsState === 'error'" class="mut sm" style="padding:8px 10px">Could not load apps</div>
       <div v-else-if="!appList.length" class="mut sm" style="padding:8px 10px">No apps</div>

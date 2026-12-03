@@ -111,9 +111,12 @@ def ensure_defaults():
 		frappe.get_doc({"doctype": "CRM Lead Source", "source_name": "IndiaMART"}).insert(ignore_permissions=True)
 	s = frappe.get_single("Titan Desk Settings")
 	changed = False
-	if not s.get("automation_sources") and frappe.db.exists("CRM Lead Source", "IndiaMART"):
-		s.append("automation_sources", {"lead_source": "IndiaMART"})
-		changed = True
+	# Seed IndiaMART once. If an admin later empties the list (to pause automation), migrate must not refill it.
+	if not frappe.db.get_default("titan_desk_sources_seeded"):
+		if not s.get("automation_sources") and frappe.db.exists("CRM Lead Source", "IndiaMART"):
+			s.append("automation_sources", {"lead_source": "IndiaMART"})
+			changed = True
+		frappe.db.set_default("titan_desk_sources_seeded", "1")
 	for field, value in {"supervised_start": frappe.utils.today(), "zoho_mode": "Simulated", "whatsapp_mode": "Simulated", "automation_engine": "FlowForge"}.items():
 		if not s.get(field):
 			s.set(field, value)
