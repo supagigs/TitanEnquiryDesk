@@ -1,6 +1,6 @@
 # Titan Desk 1.0.0: code fixes, FlowForge settings layer and side panel
 
-Status: not released (owner review) · Branch `release/1.0.0`
+Status: merged to main 3 Dec 2026 (PR #3); not deployed
 Also known as: "Titan Desk app bugs, fixes and improvements", "Titan side panel".
 
 | File | What |

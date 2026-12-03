@@ -22,6 +22,10 @@ def get_boot():
 		"zoho_mode": s.zoho_mode,
 		"crm_installed": bool(frappe.db.exists("DocType", "CRM Lead")),
 		"whatsapp_installed": bool(frappe.db.exists("DocType", "WhatsApp Message")),
+		# Live updates: connect to the site's realtime server (same rules as Frappe's desk)
+		"sitename": frappe.local.site,
+		"socketio_port": frappe.conf.socketio_port,
+		"dev_server": bool(getattr(frappe, "_dev_server", 0)),
 	}
 
 

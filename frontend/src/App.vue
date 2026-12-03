@@ -69,6 +69,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, avatarColor } from './api'
 import { store } from './store'
+import { onRealtime } from './realtime'
 import Icon from './components/Icon.vue'
 import Tour from './components/Tour.vue'
 
@@ -95,6 +96,8 @@ const nav = [
   { label: 'WhatsApp', to: '/whatsapp', icon: 'wa' },
 ]
 
+let sideT
+function liveSide() { clearTimeout(sideT); sideT = setTimeout(refreshSide, 500) }
 async function refreshSide() {
   try {
     const t = await api.today()
@@ -134,6 +137,7 @@ function openApps(focus) {
 }
 function toggleTheme() { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('titan.theme', d.dataset.theme); closeMenu() }
 function startTour() { store.gsOpen = false; store.tour = 0 }
+onRealtime(['titan_desk_update', 'whatsapp_message'], liveSide) // Inbox / Approvals counts stay current
 onMounted(async () => {
   const th = localStorage.getItem('titan.theme'); if (th) document.documentElement.dataset.theme = th
   document.addEventListener('click', () => closeMenu())

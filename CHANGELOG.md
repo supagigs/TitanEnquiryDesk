@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.0.0 — unreleased
+## 1.0.1 — unreleased
+- Inbox updates live: a WhatsApp message received (or a status change) shows in the open chat and the list without refreshing the page, through the site's realtime server; the sidebar counts update too. If the realtime connection is down, the Inbox checks every 20 seconds and when the tab becomes visible again.
+
+## 1.0.0 — merged 3 Dec 2026 (PR #3)
 - FlowForge settings layer: Automation engine setting (FlowForge stops the desk's follow-ups and Zoho pull; keyword escalation stays), automation sources, default escalation user, supervised end date, Zoho owner map + fallback, `titan_desk.api.get_automation_settings`, `titan_desk.desk.create_approval`.
 - Fixes: no follow-up at lead insert (B1); Hot lead rule fires from Lead temperature (B2); escalation assignee fallback (B3); Enquiry message and Source reference ID fields (B4).
 - Phone numbers stored with the country code on leads and contacts, taken from the lead's Country, its organization's address, the contact's address or the Default country setting; patches for existing records; WhatsApp sends never go to a number without a country code.
