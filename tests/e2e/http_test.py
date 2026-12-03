@@ -18,6 +18,7 @@ tok=s.get(B+'/titan-desk').text.split("window.csrf_token = '")[1].split("'")[0]
 r=s.post(B+'/api/method/titan_desk.api.take_over',json={'lead':lead});check('take over without CSRF token refused',r.status_code in (400,403))
 r=s.post(B+'/api/method/titan_desk.api.take_over',json={'lead':lead},headers={'X-Frappe-CSRF-Token':tok});check('sales user takes over lead',r.ok and r.json()['message']['lead_owner']=='sales@titan.test')
 mt=m.get(B+'/titan-desk').text.split("window.csrf_token = '")[1].split("'")[0]
+m.post(B+'/api/method/titan_desk.desk.simulate_incoming',json={'lead':lead,'text':'Need 40 flanges'},headers={'X-Frappe-CSRF-Token':mt})
 r=m.post(B+'/api/method/titan_desk.desk.send_reply',json={'lead':lead,'text':'Which pressure class do you need?'},headers={'X-Frappe-CSRF-Token':mt});check('manager replies on WhatsApp (simulated, within 24h)',r.ok)
 other=next(l['name'] for l in inbox if l['organization']=='Gearline Industries')
 r=s.post(B+'/api/method/titan_desk.api.assign',json={'lead':other,'user':'mirza@titan.test'},headers={'X-Frappe-CSRF-Token':tok});check('sales user cannot assign to someone else',r.status_code==403)

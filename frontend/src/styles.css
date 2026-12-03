@@ -59,6 +59,7 @@ input,textarea{border:1px solid var(--line);border-radius:8px;background:var(--b
 .wsys{align-self:center;max-width:85%;text-align:center;background:light-dark(#fff,#182229);color:var(--mut);font-size:12.5px;padding:6px 12px;border-radius:8px;box-shadow:0 1px .5px #0000001a;margin:8px 0}
 .wm2{position:relative;max-width:min(72%,520px);padding:6px 9px 8px;border-radius:8px;font-size:14.2px;line-height:1.4;box-shadow:0 1px .5px #00000021;margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap}
 .wm2.in{align-self:flex-start;background:light-dark(#fff,#202c33)}.wm2.out{align-self:flex-end;background:light-dark(#d9fdd3,#005c4b)}.wm2.mail{border-left:3px solid var(--blue)}
+.wm2.sim{background:light-dark(#eceff1,#2a2f32);border:1px dashed var(--mut)}
 .wby{display:block;font-size:12.5px;font-weight:600;color:#1f8f5f}.wtm{float:right;font-size:11px;color:var(--mut);margin:6px 0 -4px 10px}
 .wcmp{display:flex;gap:6px;align-items:center;padding:8px 10px;background:light-dark(#f0f2f5,#202c33)}.wcmp input{flex:1;border:0;min-height:40px}
 .wsend{width:44px;height:44px;min-height:44px;border-radius:50%;background:#00a884;padding:0;display:grid;place-items:center;flex:none}.wsend svg{width:20px;height:20px;fill:#fff}.wsend:hover{background:#008f6f}

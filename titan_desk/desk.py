@@ -67,7 +67,7 @@ def _last_messages(lead_names):
 	if not lead_names or not _has(WA):
 		return out
 	for m in frappe.get_all(WA, filters={"reference_doctype": "CRM Lead", "reference_name": ["in", lead_names]},
-			fields=["reference_name", "type", "message", "creation", "owner"], order_by="creation desc", limit=len(lead_names) * 20):
+			fields=["reference_name", "type", "message", "status", "creation", "owner"], order_by="creation desc", limit=len(lead_names) * 20):
 		out.setdefault(m.reference_name, m)
 	return out
 
@@ -203,6 +203,39 @@ def _wa_mode():
 	return _settings().whatsapp_mode or "Simulated"
 
 
+SIMULATED = "Simulated"
+
+
+def _meta_error():
+	"""Meta's error JSON from the last integration request frappe_whatsapp made, if any."""
+	req = getattr(frappe.flags, "integration_request", None)
+	try:
+		return (req.json() or {}).get("error") or {}
+	except Exception:
+		return {}
+
+
+def _raise_send_error(doc, exc):
+	"""Log a failed Live send with Meta's details (never the token) and show a clear message."""
+	err = _meta_error()
+	account = doc.get("whatsapp_account")
+	phone_id = frappe.db.get_value("WhatsApp Account", account, "phone_id") if account else None
+	details = {
+		"lead": doc.reference_name, "to": doc.to, "whatsapp_account": account, "phone_id": phone_id,
+		"content_type": doc.content_type, "template": doc.template, "user": frappe.session.user,
+		"meta_code": err.get("code"), "meta_subcode": err.get("error_subcode"), "meta_type": err.get("type"),
+		"meta_message": err.get("message"), "meta_user_message": err.get("error_user_msg"), "fbtrace_id": err.get("fbtrace_id"),
+		"exception": str(exc)[:500],
+	}
+	log = frappe.log_error(title="Titan Desk: WhatsApp send failed", message=json.dumps(details, indent=1, default=str),
+		reference_doctype="CRM Lead", reference_name=doc.reference_name)
+	log_event("Message out", doc.reference_name, {"failed": True, "error_log": log.name, "meta_code": err.get("code")})
+	code = f" (Meta error {err['code']})" if err.get("code") else ""
+	reason = err.get("message") or str(exc)
+	frappe.throw(f"WhatsApp did not send{code}: {reason}. Account: {account or 'default'}. Details saved in Error Log {log.name}.",
+		title="WhatsApp send failed")
+
+
 def _insert_whatsapp(lead, text=None, template=None, incoming=False):
 	if not _has(WA):
 		frappe.throw("The WhatsApp app is not installed on this site.")
@@ -217,10 +250,14 @@ def _insert_whatsapp(lead, text=None, template=None, incoming=False):
 	if not incoming and s.whatsapp_account:
 		doc.whatsapp_account = s.whatsapp_account
 	if _wa_mode() == "Live":
-		doc.insert(ignore_permissions=True)
+		try:
+			doc.insert(ignore_permissions=True)
+		except Exception as e:
+			_raise_send_error(doc, e)
 	else:
-		# Simulated: store the message exactly as frappe_whatsapp would, without calling Meta.
-		doc.status = "received" if incoming else "Sent"
+		# Simulated: store the message like frappe_whatsapp would, without calling Meta.
+		# Outgoing messages are marked "Simulated" so they are never mistaken for delivered ones.
+		doc.status = "received" if incoming else SIMULATED
 		doc.message_id = f"sim-{frappe.generate_hash(length=10)}"
 		doc.db_insert()
 		from titan_desk.events import on_whatsapp_message
