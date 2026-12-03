@@ -16,6 +16,7 @@ Open **/titan-desk** on the site. A short tour runs on your first visit; restart
 - Filter chats: *Needs human*, *Following up*, *All*, and by **Hot / Warm / Cold**. Search by name, company or number.
 - The requirement panel shows the original **enquiry message** and **source reference** (for example the IndiaMART ID) when FlowForge provides them.
 - In simulated mode, messages you send are marked **Simulated, not sent**.
+- WhatsApp needs the country code. Numbers get +91 automatically when it is missing; if a number is unclear (for example two numbers in one field) the desk asks you to fix it first.
 - Reply on **WhatsApp** or **Email**. Anything you send pauses automatic follow-ups for that lead.
 - WhatsApp rule: within 24 hours of the customer's last message you can write freely; after that choose an approved template.
 - **Take over** makes you the owner. **Pause/Resume follow-ups** controls automation for the lead. **Mark handled** clears an escalation.

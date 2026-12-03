@@ -4,7 +4,7 @@ Environment: local staging bench `titan-staging.localhost` (frappe 16.61.0, crm 
 
 | Suite | Result |
 |---|---|
-| `bench --site titan-staging.localhost run-tests --app titan_desk` | **37/37 OK** (11 new for this release) |
+| `bench --site titan-staging.localhost run-tests --app titan_desk` | **39/39 OK** (13 new for this release) |
 | `tests/e2e/http_test.py` | **12/12** |
 | `tests/e2e/ui_test.py` | **20/20**, no console errors |
 | Side panel browser check (Apps flyout, footer order, keyboard, collapsed, mobile, dark) | passed; screenshots 10, 80–81, 90–92 |
@@ -35,4 +35,6 @@ A separate reviewer read the whole diff. Findings and what was done:
 | Same run ID sent twice at once could error; AI status set after insert | nit | Duplicate returns the existing approval; status set before insert |
 | Temperature filter styles leaked between pages | nit | Scoped styles |
 
-Left as is: Contact phone numbers are not normalised (CRM may create a duplicate contact when a lead is converted, if the contact was saved in another format); no arrow up/down in menus; ruff's wider 0.16 default rules report the same style notes as on main plus two `dict()` notes on the new lead fields.
+Added after review (owner request, 3 Dec): Contact numbers get the country code on save (main fields and phone rows) and through a one-time patch; a WhatsApp send adds the code to the lead's number if missing and stops if the number is unclear. Tests: contact save and patch, send without country code.
+
+Left as is: no arrow up/down in menus; ruff's wider 0.16 default rules report the same style notes as on main plus two `dict()` notes on the new lead fields.

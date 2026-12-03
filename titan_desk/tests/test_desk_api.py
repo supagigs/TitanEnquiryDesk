@@ -253,6 +253,7 @@ class TestRelease100(IntegrationTestCase):
 		self.assertEqual(normalise_phone("+91 (0) 98765 43210"), "+919876543210")
 		self.assertEqual(normalise_phone("091 98765 43210"), "+919876543210")
 		# Not clearly one number: left exactly as it was (review finding).
+		self.assertEqual(normalise_phone("2223456789"), "+912223456789")  # 10 digits, no country code
 		for bad in ("9876543210, 9123456789", "98765 43210 ext 12", "12345", "0", "022 2345 6789 x 12", "+91 98765"):
 			self.assertEqual(normalise_phone(bad), bad)
 		self.assertEqual(frappe.db.get_value("CRM Lead", self.lead(mobile_no="09588625216"), "mobile_no"), "+919588625216")
@@ -373,6 +374,30 @@ class TestRelease100(IntegrationTestCase):
 		self.assertEqual(sum(d["specs_complete"] for d in days), after["Specs fully captured"])
 		self.assertEqual(sum(d["followups_answered"] for d in days), after["Follow-ups answered"])
 		self.assertEqual(sum(d["hot_calls"] for d in days), after["Hot leads called"])
+
+	def test_contact_numbers_get_country_code(self):
+		c = frappe.get_doc({"doctype": "Contact", "first_name": "Phone Check",
+			"phone_nos": [{"phone": "09588625216", "is_primary_mobile_no": 1}, {"phone": "+1 415 555 0100", "is_primary_phone": 1}]}).insert(ignore_permissions=True)
+		self.assertEqual([r.phone for r in c.phone_nos], ["+919588625216", "+14155550100"])
+		self.assertEqual(c.mobile_no, "+919588625216")
+		# Existing contacts saved before this release are fixed by the patch.
+		frappe.db.set_value("Contact Phone", c.phone_nos[0].name, "phone", "9764692533")
+		frappe.db.set_value("Contact", c.name, "mobile_no", "9764692533")
+		from titan_desk.patches import normalise_contact_phones
+		normalise_contact_phones.execute()
+		self.assertEqual(frappe.db.get_value("Contact Phone", c.phone_nos[0].name, "phone"), "+919764692533")
+		self.assertEqual(frappe.db.get_value("Contact", c.name, "mobile_no"), "+919764692533")
+
+	def test_whatsapp_send_needs_country_code(self):
+		self.settings(whatsapp_mode="Simulated")
+		l = self.lead(mobile_no="9800000021")
+		desk.simulate_incoming(l, "hi")
+		frappe.db.set_value("CRM Lead", l, "mobile_no", "9800000021")  # old data without country code
+		desk.send_reply(l, "Thanks", "WhatsApp")
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "mobile_no"), "+919800000021")
+		self.assertEqual(frappe.get_all("WhatsApp Message", filters={"reference_name": l, "type": "Outgoing"}, pluck="to"), ["+919800000021"])
+		frappe.db.set_value("CRM Lead", l, "mobile_no", "12345")
+		self.assertRaises(frappe.ValidationError, desk.send_reply, l, "Thanks", "WhatsApp")
 
 	def test_new_lead_status_set_before_insert_and_sources_not_refilled(self):
 		from titan_desk.install import ensure_defaults

@@ -293,6 +293,15 @@ def _insert_whatsapp(lead, text=None, template=None, incoming=False):
 	l = frappe.db.get_value("CRM Lead", lead, ["mobile_no", "lead_name"], as_dict=True)
 	if not l.mobile_no:
 		frappe.throw("This lead has no mobile number.")
+	if not incoming:
+		from titan_desk.events import normalise_phone
+		number = normalise_phone(l.mobile_no)
+		if not str(number).startswith("+"):
+			frappe.throw(f"WhatsApp needs the country code. Edit this lead's mobile number ({l.mobile_no}) to the +91… form and send again.",
+				title="Country code missing")
+		if number != l.mobile_no:
+			frappe.db.set_value("CRM Lead", lead, "mobile_no", number, update_modified=False)
+			l.mobile_no = number
 	doc = frappe.get_doc({"doctype": WA, "type": "Incoming" if incoming else "Outgoing", "to": None if incoming else l.mobile_no,
 		"from": l.mobile_no if incoming else None, "message": text, "content_type": "text",
 		"reference_doctype": "CRM Lead", "reference_name": lead, "message_type": "Template" if template else "Manual",

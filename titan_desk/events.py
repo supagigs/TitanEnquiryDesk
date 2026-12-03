@@ -70,7 +70,7 @@ def normalise_phone(value):
 		intl = digits[2:]
 	elif len(digits) == 11 and digits.startswith("0"):
 		intl = "91" + digits[1:]
-	elif len(digits) == 10 and digits[0] in "6789":
+	elif len(digits) == 10 and digits[0] != "0":
 		intl = "91" + digits
 	elif len(digits) == 12 and digits.startswith("91"):
 		intl = digits
@@ -91,6 +91,16 @@ def on_lead_validate(doc, method=None):
 	for field in ("mobile_no", "phone"):
 		if doc.get(field):
 			doc.set(field, normalise_phone(doc.get(field)))
+
+
+def on_contact_validate(doc, method=None):
+	"""WhatsApp needs the country code: add it to Contact numbers (main fields and every phone row)."""
+	for field in ("mobile_no", "phone"):
+		if doc.get(field):
+			doc.set(field, normalise_phone(doc.get(field)))
+	for row in doc.get("phone_nos") or []:
+		if row.phone:
+			row.phone = normalise_phone(row.phone)
 
 
 def mark_spec_complete(lead, old, new):
