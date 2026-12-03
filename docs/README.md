@@ -6,7 +6,8 @@ Rules: the docs-keeper skill is the single source. Summary: one folder per relea
 
 | Version | Topic | Status | Where |
 |---|---|---|---|
-| 1.0.0 | Code fixes, FlowForge settings layer, side panel | not released (owner review) | [releases/1.0.0__flowforge-settings-layer/](releases/1.0.0__flowforge-settings-layer/) |
+| 1.0.1 | Inbox live updates (no refresh needed for new WhatsApp messages) | not released (owner review, PR #4) | [releases/1.0.1__inbox-live-updates/](releases/1.0.1__inbox-live-updates/) |
+| 1.0.0 | Code fixes, FlowForge settings layer, side panel | merged 3 Dec 2026 (PR #3), not deployed | [releases/1.0.0__flowforge-settings-layer/](releases/1.0.0__flowforge-settings-layer/) |
 | 1.0.0rc1 | First build (sections 1–10) + WhatsApp fix (PR #2) | merged to `main`; not released | Files still at `docs/` top level (see below) |
 
 ## Upcoming

@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { connect } from './realtime'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import './styles.css'
@@ -16,4 +17,5 @@ const routes = [
   { path: '/:p(.*)*', redirect: '/today' },
 ]
 const router = createRouter({ history: createWebHistory('/titan-desk'), routes })
+connect(window.titan_boot) // live updates (realtime server)
 createApp(App).use(router).mount('#app')

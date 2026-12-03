@@ -61,7 +61,8 @@
   </div>
 </template>
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { connected, leadOf, onRealtime } from '../realtime'
 import { useRoute, useRouter } from 'vue-router'
 import { ago, api, avatarColor, initials, time } from '../api'
 import { store, toast } from '../store'
@@ -98,6 +99,24 @@ async function takeOver() { await act(api.takeOver(sel.value), 'You own this lea
 async function resolve() { setConv(await act(api.resolve(sel.value), 'Marked as handled')); loadList() }
 async function simIn() { if (!simText.value) return; setConv(await act(api.simulateIncoming(sel.value, simText.value))); simText.value = ''; loadList() }
 onMounted(async () => { loadList(); if (sel.value) open(sel.value, true); try { waSim.value = (await api.whatsapp()).mode === 'Simulated' } catch {} })
+
+// Live updates: a new or updated WhatsApp message reloads the open chat and the list without a page refresh.
+let liveT, pollT
+function onLive(msg) {
+  const lead = leadOf(msg)
+  clearTimeout(liveT)
+  liveT = setTimeout(() => {
+    if (document.hidden) return
+    loadList()
+    if (sel.value && (!lead || lead === sel.value)) open(sel.value, true)
+  }, 300)
+}
+const stopLive = onRealtime(['titan_desk_update', 'whatsapp_message'], onLive)
+// Safety net if the realtime connection is down (blocked proxy, server restart): check every 20 seconds.
+pollT = setInterval(() => { if (!connected.value && !document.hidden) onLive(null) }, 20000)
+function onVisible() { if (!document.hidden) onLive(null) }
+document.addEventListener('visibilitychange', onVisible)
+onUnmounted(() => { stopLive(); clearInterval(pollT); clearTimeout(liveT); document.removeEventListener('visibilitychange', onVisible) })
 watch(() => route.params.lead, (v) => v && v !== sel.value && open(v, true))
 </script>
 
