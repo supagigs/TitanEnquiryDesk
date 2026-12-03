@@ -1,7 +1,7 @@
 <template>
   <div class="app" :class="{ collapsed: store.collapsed }">
     <aside class="side" aria-label="Main navigation">
-      <button class="orgsw" type="button" @click.stop="menuOpen = !menuOpen" aria-haspopup="menu">
+      <button ref="orgBtn" class="orgsw" type="button" @click.stop="toggleMenu" aria-haspopup="menu" :aria-expanded="menuOpen" :title="store.collapsed ? 'Titan Steel & Engineers' : ''">
         <span class="tile" role="img" aria-label="Titan Steel & Engineers"></span>
         <span class="lb ot"><b>Titan Steel &amp; Engineers</b><span>{{ boot.full_name || 'Sales' }}</span></span>
         <Icon class="lb" name="down" />
@@ -13,11 +13,11 @@
           <em v-if="n.count && counts[n.count]" class="lb">{{ counts[n.count] }}</em>
         </router-link>
       </template>
-      <a class="nv" href="/crm/leads" title="Open in CRM"><Icon name="lead" /><span class="lb">Leads in CRM</span></a>
       <div class="sfoot">
-        <button class="nv" type="button" @click="store.gsOpen = !store.gsOpen" title="Getting started"><Icon name="rocket" /><span class="lb">Getting started</span><kbd class="lb">{{ setup.done }}/{{ setup.total }}</kbd></button>
-        <button class="nv" type="button" @click="startTour" title="Take the tour"><Icon name="map" /><span class="lb">Take the tour</span></button>
-        <button class="nv" type="button" @click="toggleCollapse" :title="store.collapsed ? 'Expand' : 'Collapse'"><Icon name="side" /><span class="lb">{{ store.collapsed ? 'Expand' : 'Collapse' }}</span></button>
+        <a class="nv" href="/crm" title="Open in CRM"><Icon name="ext" /><span class="lb">Open in CRM</span></a>
+        <router-link class="nv" to="/settings" title="Settings"><Icon name="gear" /><span class="lb">Settings</span></router-link>
+        <button class="nv" type="button" @click="store.gsOpen = !store.gsOpen" :title="`Get started ${setup.done}/${setup.total}`"><Icon name="rocket" /><span class="lb">Get started</span><kbd class="lb">{{ setup.done }}/{{ setup.total }}</kbd></button>
+        <button class="nv collapse-btn" type="button" @click="toggleCollapse" :title="store.collapsed ? 'Expand' : 'Collapse'"><Icon name="side" /><span class="lb">{{ store.collapsed ? 'Expand' : 'Collapse' }}</span></button>
       </div>
     </aside>
     <div>
@@ -25,12 +25,23 @@
       <main class="wrap"><router-view :key="viewKey" /></main>
     </div>
 
-    <div v-if="menuOpen" class="pop" style="left:10px;top:62px" role="menu" @click.stop>
-      <div class="mut sm" style="padding:6px 10px">Apps</div>
-      <a v-for="a in apps" :key="a.name" class="opt" :href="a.href"><span class="at" :style="{ background: a.color }">{{ a.name[0] }}</span>{{ a.name }}<span v-if="a.current" class="mut sm" style="margin-left:auto">Current</span></a>
-      <div style="height:1px;background:var(--line);margin:6px 0"></div>
-      <button class="opt" @click="toggleTheme">Toggle theme</button>
-      <a class="opt" href="/?cmd=web_logout">Log out</a>
+    <div v-if="menuOpen" class="pop orgmenu" :style="menuPos" role="menu" aria-label="Account menu" @click.stop @keydown.esc="closeMenu(true)">
+      <button ref="appsBtn" class="opt" role="menuitem" aria-haspopup="menu" :aria-expanded="appsOpen" :class="{ hl: appsOpen }"
+        @mouseenter="openApps" @click="openApps" @keydown.right.prevent="openApps(true)" @keydown.enter.prevent="openApps(true)">
+        <Icon name="grid" /><span>Apps</span><Icon name="right" class="ar" />
+      </button>
+      <button class="opt" role="menuitem" @mouseenter="appsOpen = false" @click="toggleTheme"><Icon name="moon" /><span>Toggle theme</span></button>
+      <a class="opt" role="menuitem" href="/?cmd=web_logout" @mouseenter="appsOpen = false"><Icon name="logout" /><span>Log out</span></a>
+    </div>
+    <div v-if="menuOpen && appsOpen" ref="appsMenu" class="pop appsmenu" :style="appsPos" role="menu" aria-label="Apps" @click.stop @keydown.esc.stop.prevent="appsOpen = false; $refs.appsBtn?.focus()" @keydown.left.prevent="appsOpen = false; $refs.appsBtn?.focus()">
+      <div v-if="appsState === 'loading'" class="mut sm" style="padding:8px 10px">Loading apps…</div>
+      <div v-else-if="appsState === 'error'" class="mut sm" style="padding:8px 10px">Could not load apps</div>
+      <div v-else-if="!appList.length" class="mut sm" style="padding:8px 10px">No apps</div>
+      <a v-for="a in appList" :key="a.name" class="opt" role="menuitem" :href="a.route" :class="{ cur: a.name === 'titan_desk' }" :aria-current="a.name === 'titan_desk' ? 'page' : null">
+        <img v-if="a.logo && !a.broken" class="atl" :src="a.logo" alt="" @error="a.broken = true" />
+        <span v-else class="at" :style="{ background: avatarColor(a.name) }">{{ (a.title || a.name)[0] }}</span>
+        <span>{{ a.title || a.name }}</span>
+      </a>
     </div>
 
     <section v-if="store.gsOpen" class="gs" role="dialog" aria-label="Getting started">
@@ -54,9 +65,9 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api } from './api'
+import { api, avatarColor } from './api'
 import { store } from './store'
 import Icon from './components/Icon.vue'
 import Tour from './components/Tour.vue'
@@ -64,6 +75,11 @@ import Tour from './components/Tour.vue'
 const route = useRoute()
 const boot = computed(() => store.boot)
 const menuOpen = ref(false)
+const appsOpen = ref(false)
+const appList = ref([])
+const appsState = ref('idle')
+const orgBtn = ref(null), appsBtn = ref(null), appsMenu = ref(null)
+const menuPos = ref({}), appsPos = ref({})
 const viewKey = ref(0)
 const counts = reactive({ needs: 0, approvals: 0 })
 const setup = reactive({ steps: [], done: 0, total: 0 })
@@ -74,17 +90,9 @@ const nav = [
   { label: 'Inbox', to: '/inbox', icon: 'inbox', count: 'needs' },
   { label: 'Pipeline', to: '/pipeline', icon: 'pipe' },
   { label: 'Approvals', to: '/approvals', icon: 'check', count: 'approvals' },
+  { label: 'Knowledge', to: '/knowledge', icon: 'book' },
   { group: 'Channels' },
   { label: 'WhatsApp', to: '/whatsapp', icon: 'wa' },
-  { group: 'Run' },
-  { label: 'Settings', to: '/settings', icon: 'gear' },
-]
-const apps = [
-  { name: 'Titan Enquiry Desk', href: '/titan-desk', color: '#e8640c', current: true },
-  { name: 'CRM', href: '/crm', color: '#d946ef' },
-  { name: 'Helpdesk', href: '/helpdesk', color: '#7c3aed' },
-  { name: 'Desk', href: '/app', color: '#6b7280' },
-  { name: 'ERPNext', href: '/app/home', color: '#2b7ff0' },
 ]
 
 async function refreshSide() {
@@ -97,11 +105,39 @@ async function refreshSide() {
 }
 function reload() { viewKey.value++; refreshSide() }
 function toggleCollapse() { store.collapsed = !store.collapsed; localStorage.setItem('titan.collapsed', store.collapsed ? '1' : '0') }
-function toggleTheme() { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('titan.theme', d.dataset.theme); menuOpen.value = false }
+function toggleMenu() {
+  if (menuOpen.value) return closeMenu()
+  const r = orgBtn.value.getBoundingClientRect()
+  menuPos.value = { left: r.left + 'px', top: r.bottom + 6 + 'px', minWidth: Math.max(220, store.collapsed ? 220 : r.width) + 'px' }
+  appsOpen.value = false
+  menuOpen.value = true
+  nextTick(() => document.querySelector('.orgmenu .opt')?.focus())
+}
+function closeMenu(focus) { menuOpen.value = false; appsOpen.value = false; if (focus) orgBtn.value?.focus() }
+async function loadApps() {
+  if (appsState.value === 'ok' || appsState.value === 'loading') return
+  appsState.value = 'loading'
+  try {
+    const res = await fetch('/api/method/frappe.apps.get_apps', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    if (!res.ok) throw new Error(res.status)
+    appList.value = ((await res.json()).message || []).map((a) => ({ ...a, broken: false }))
+    appsState.value = 'ok'
+  } catch { appsState.value = 'error' }
+}
+function openApps(focus) {
+  const r = appsBtn.value.getBoundingClientRect()
+  const w = 260, left = r.right + 8 + w > innerWidth ? Math.max(8, r.left - w - 8) : r.right + 8
+  appsPos.value = { left: left + 'px', top: Math.max(8, r.top - 6) + 'px', width: w + 'px' }
+  appsOpen.value = true
+  loadApps()
+  if (focus === true) nextTick(() => appsMenu.value?.querySelector('.opt')?.focus())
+}
+function toggleTheme() { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('titan.theme', d.dataset.theme); closeMenu() }
 function startTour() { store.gsOpen = false; store.tour = 0 }
 onMounted(async () => {
   const th = localStorage.getItem('titan.theme'); if (th) document.documentElement.dataset.theme = th
-  document.addEventListener('click', () => (menuOpen.value = false))
+  document.addEventListener('click', () => closeMenu())
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen.value) closeMenu(true) })
   if (!store.boot.user) { try { store.boot = await api.boot() } catch {} }
   await refreshSide()
   if (!localStorage.getItem('titan.toured')) { localStorage.setItem('titan.toured', '1'); store.tour = 0 }

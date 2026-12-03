@@ -2,7 +2,8 @@
   <div v-if="loading" ><div class="skel" v-for="n in 4" :key="n"></div></div>
   <div v-else-if="error" class="err">{{ error }}</div>
   <div v-else-if="d">
-    <div v-if="d.supervised" class="note"><span>ⓘ</span><span>Supervised mode is on: automatic follow-ups wait in <router-link to="/approvals">Approvals</router-link> until someone approves them.</span></div>
+    <div v-if="boot.automation_engine === 'FlowForge'" class="note"><span>ⓘ</span><span>Automation runs in FlowForge. The desk's own follow-ups and Zoho pull are off; keyword escalation stays on as a safety net.</span></div>
+    <div v-if="d.supervised" class="note"><span>ⓘ</span><span>Supervised mode is on{{ boot.supervised_end ? ` until ${fmtDate(boot.supervised_end)}` : '' }}: automatic follow-ups wait in <router-link to="/approvals">Approvals</router-link> until someone approves them.</span></div>
     <div class="mut">{{ new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }}</div>
     <h2 class="hello">{{ greet }}, {{ first }}. {{ d.needs.length }} {{ d.needs.length === 1 ? 'enquiry needs' : 'enquiries need' }} a person today.</h2>
     <p class="lede">Escalated enquiries first, then leads being followed up automatically, and how the week is going.</p>
@@ -18,6 +19,20 @@
       <div class="card pad"><div class="cap"><span>WHERE ENQUIRIES CAME FROM</span></div>
         <div v-for="(n, k) in d.sources" :key="k" class="hb"><span>{{ k }}</span><div><i :style="{ width: (100 * n) / maxSrc + '%' }"></i></div><b>{{ n }}</b></div>
         <div v-if="!Object.keys(d.sources).length" class="mut">No open enquiries yet.</div>
+      </div>
+    </div>
+    <div v-if="d.daily && d.daily.length" class="card pad daily" style="margin-top:14px">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px"><h2 style="font-size:16px">This week, day by day</h2>
+        <div class="lgd"><span v-for="s in series" :key="s.key"><i :style="{ background: s.color }"></i>{{ s.label }}</span></div></div>
+      <div class="dgrid">
+        <div v-for="day in d.daily" :key="day.date" class="dcol" :class="{ fut: day.hot_calls == null, now: day.date === d.date }">
+          <div class="bars">
+            <div v-for="s in series" :key="s.key" class="bar" :title="`${s.label}: ${day[s.key] ?? '—'}`">
+              <span class="v">{{ day[s.key] ?? '' }}</span><i :style="{ height: ((day[s.key] || 0) / dailyMax) * 100 + '%', background: s.color }"></i>
+            </div>
+          </div>
+          <div class="dl">{{ new Date(day.date).toLocaleDateString('en-IN', { weekday: 'short' }) }}</div>
+        </div>
       </div>
     </div>
     <div class="week"><div v-for="w in d.week" :key="w.date" class="day" :class="{ now: w.date === d.date }">{{ new Date(w.date).toLocaleDateString('en-IN', { weekday: 'short' }).toUpperCase() }}<b>{{ new Date(w.date).getDate() }}</b><small>{{ w.count != null ? w.count + ' new' : '' }}</small></div></div>
@@ -47,10 +62,30 @@
 <script setup>
 import { computed } from 'vue'
 import { api } from '../api'
+import { store } from '../store'
 import { useLoad } from '../use'
+const boot = computed(() => store.boot)
+const fmtDate = (x) => new Date(String(x).slice(0, 10)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const series = [
+  { key: 'hot_calls', label: 'Hot leads called', color: '#d43d2a' },
+  { key: 'specs_complete', label: 'Specs fully captured', color: '#2b63c6' },
+  { key: 'followups_answered', label: 'Follow-ups answered', color: '#2f8a57' },
+]
 const { data: d, error, loading } = useLoad(api.today)
 const first = computed(() => { const n = d.value?.user || ''; const f = n.split(' ')[0]; return (f.endsWith('.') ? n : f).replace(/\.$/, '') })
 const greet = computed(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' })
 const maxSrc = computed(() => Math.max(1, ...Object.values(d.value?.sources || {})))
+const dailyMax = computed(() => Math.max(1, ...(d.value?.daily || []).flatMap((x) => series.map((s) => x[s.key] || 0))))
 const maxLine = computed(() => Math.max(1, ...Object.values(d.value?.lines || {})))
 </script>
+
+<style>
+.daily .lgd{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}.daily .lgd i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.dgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.dcol{display:flex;flex-direction:column;align-items:stretch}.dcol.fut{opacity:.4}
+.bars{display:flex;gap:3px;align-items:flex-end;height:110px;justify-content:center}
+.bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;width:14px}.bar i{display:block;width:100%;border-radius:3px 3px 0 0;min-height:2px}
+.bar .v{font-size:10.5px;color:var(--mut);line-height:1.4}
+.dl{text-align:center;font-size:12.5px;color:var(--mut);margin-top:6px}.dcol.now .dl{color:var(--blue);font-weight:600}
+@media(max-width:600px){.bar{width:8px}.bar .v{display:none}}
+</style>

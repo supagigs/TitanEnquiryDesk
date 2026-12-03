@@ -13,8 +13,13 @@ from frappe.utils import add_to_date, cint, get_datetime, get_time, now_datetime
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
+def automation_by_desk():
+	"""I1: the desk's own follow-ups run only when Automation engine = Desk."""
+	return (frappe.get_single("Titan Desk Settings").automation_engine or "FlowForge") == "Desk"
+
+
 def cadence(user):
-	s = frappe.get_cached_doc("Titan Desk Settings")
+	s = frappe.get_single("Titan Desk Settings")
 	hours, max_n = s.default_followup_hours, s.default_max_followups
 	p = frappe.db.get_value("Titan Follow-up Preference", user, ["followup_hours", "max_followups", "enabled", "quiet_start", "quiet_end"], as_dict=True) if user else None
 	if p and p.enabled:
@@ -24,7 +29,7 @@ def cadence(user):
 
 
 def in_business_hours(dt=None, pref=None):
-	s = frappe.get_cached_doc("Titan Desk Settings")
+	s = frappe.get_single("Titan Desk Settings")
 	dt = get_datetime(dt or now_datetime())
 	days = [d.strip() for d in (s.working_days or "Mon,Tue,Wed,Thu,Fri,Sat").split(",")]
 	if DAYS[dt.weekday()] not in days:
@@ -56,6 +61,8 @@ def draft_for(lead):
 
 
 def run():
+	if not automation_by_desk():
+		return
 	from titan_desk.api import supervised_mode_active
 	from titan_desk.desk import _insert_whatsapp, in_session_window
 	now = now_datetime()
@@ -70,13 +77,23 @@ def run():
 			continue
 		if frappe.db.exists("Titan Reply Approval", {"lead": l.name, "status": "Pending"}):
 			continue
-		text = draft_for(l.name)
-		if supervised:
-			frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "source": "Follow-up scheduler"}).insert(ignore_permissions=True)
-		else:
-			tpl = None if in_session_window(l.name) else frappe.db.get_single_value("Titan Desk Settings", "followup_template")
-			if not in_session_window(l.name) and not tpl:
-				continue
-			_insert_whatsapp(l.name, text=None if tpl else text, template=tpl)
-		frappe.db.set_value("CRM Lead", l.name, {"titan_followup_count": cint(l.titan_followup_count) + 1}, update_modified=False)
-		schedule_next(l.name, now)
+		# One lead failing (e.g. a number without a country code) must not stop or roll back the others.
+		frappe.db.savepoint("titan_followup")
+		try:
+			text = draft_for(l.name)
+			if supervised:
+				frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "source": "Follow-up scheduler"}).insert(ignore_permissions=True)
+			else:
+				tpl = None if in_session_window(l.name) else frappe.db.get_single_value("Titan Desk Settings", "followup_template")
+				if not in_session_window(l.name) and not tpl:
+					continue
+				_insert_whatsapp(l.name, text=None if tpl else text, template=tpl)
+			frappe.db.set_value("CRM Lead", l.name, {"titan_followup_count": cint(l.titan_followup_count) + 1}, update_modified=False)
+			schedule_next(l.name, now)
+		except Exception as e:  # noqa: BLE001
+			frappe.db.rollback(save_point="titan_followup")
+			frappe.local.message_log = []
+			reason = (frappe.utils.strip_html(str(e)) or "Follow-up failed")[:120]
+			frappe.db.set_value("CRM Lead", l.name, {"titan_next_followup": None, "titan_ai_status": "Paused (escalated)",
+				"titan_escalation_reason": f"Follow-up failed: {reason}"}, update_modified=False)
+			frappe.log_error(title="Titan Desk: follow-up failed", message=f"{l.name}: {reason}")

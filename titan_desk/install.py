@@ -23,7 +23,10 @@ LEAD_FIELDS = [
 	dict(fieldname="titan_next_followup", fieldtype="Datetime", label="Next follow-up", insert_after="titan_ai_summary"),
 	dict(fieldname="titan_followup_count", fieldtype="Int", label="Follow-ups sent", default="0", read_only=1, insert_after="titan_next_followup"),
 	dict(fieldname="titan_last_inbound", fieldtype="Datetime", label="Last customer message", read_only=1, insert_after="titan_followup_count"),
-	dict(fieldname="titan_zoho_id", fieldtype="Data", label="Zoho lead ID", read_only=1, unique=1, insert_after="titan_last_inbound"),
+	dict(fieldname="titan_enquiry_message", fieldtype="Small Text", label="Enquiry message", insert_after="titan_last_inbound"),
+	dict(fieldname="titan_source_ref", fieldtype="Data", label="Source reference ID", insert_after="titan_enquiry_message", description="e.g. IndiaMART query ID"),
+	dict(fieldname="titan_country", fieldtype="Link", label="Country", options="Country", insert_after="titan_source_ref", description="Used for the phone country code. Empty: Organization address country, else Default country in Titan Desk Settings"),
+	dict(fieldname="titan_zoho_id", fieldtype="Data", label="Zoho lead ID", read_only=1, unique=1, insert_after="titan_source_ref"),
 ]
 
 SPEC_TEMPLATES = {
@@ -105,9 +108,17 @@ def ensure_defaults():
 	for row in frappe.get_all("Titan Spec Field", fields=["name", "label", "fieldname"]):
 		if row.fieldname != clean(row.label) and row.fieldname == frappe.scrub(row.label):
 			frappe.db.set_value("Titan Spec Field", row.name, "fieldname", clean(row.label))
+	if frappe.db.exists("DocType", "CRM Lead Source") and not frappe.db.exists("CRM Lead Source", "IndiaMART"):
+		frappe.get_doc({"doctype": "CRM Lead Source", "source_name": "IndiaMART"}).insert(ignore_permissions=True)
 	s = frappe.get_single("Titan Desk Settings")
 	changed = False
-	for field, value in {"supervised_start": frappe.utils.today(), "zoho_mode": "Simulated", "whatsapp_mode": "Simulated"}.items():
+	# Seed IndiaMART once. If an admin later empties the list (to pause automation), migrate must not refill it.
+	if not frappe.db.get_default("titan_desk_sources_seeded"):
+		if not s.get("automation_sources") and frappe.db.exists("CRM Lead Source", "IndiaMART"):
+			s.append("automation_sources", {"lead_source": "IndiaMART"})
+			changed = True
+		frappe.db.set_default("titan_desk_sources_seeded", "1")
+	for field, value in {"supervised_start": frappe.utils.today(), "zoho_mode": "Simulated", "whatsapp_mode": "Simulated", "automation_engine": "FlowForge", "default_country": "India"}.items():
 		if not s.get(field):
 			s.set(field, value)
 			changed = True

@@ -1,5 +1,6 @@
 <template>
   <h2 class="hello" style="margin-top:0">Pipeline</h2><p class="lede">Drag a lead to another stage, or use the stage menu on the card. Changes are sent to Zoho.</p>
+  <div class="tempf" role="group" aria-label="Filter by temperature"><span class="mut sm">Temperature</span><button v-for="t in temps" :key="t" :class="[t, { on: t === temp }]" :aria-pressed="t === temp" @click="temp = temp === t ? '' : t">{{ t }}</button></div>
   <div v-if="error" class="err">{{ error }}</div>
   <div v-else-if="loading" class="skel" style="height:300px"></div>
   <div v-else class="board">
@@ -21,8 +22,14 @@ import { api } from '../api'
 import { act, useLoad } from '../use'
 const { data: d, error, loading, load } = useLoad(api.pipeline)
 const drag = ref(null), over = ref(null)
-const by = (st) => (d.value?.leads || []).filter((l) => l.status === st)
+const temps = ['Hot', 'Warm', 'Cold'], temp = ref('')
+const by = (st) => (d.value?.leads || []).filter((l) => l.status === st && (!temp.value || l.lead_temperature === temp.value))
 async function move(lead, status) { const l = d.value.leads.find((x) => x.name === lead); const old = l.status; l.status = status
   try { await act(api.moveStage(lead, status), `Moved to ${status}`) } catch { l.status = old } }
 function drop(st) { over.value = null; if (drag.value) move(drag.value, st); drag.value = null }
 </script>
+
+<style scoped>
+.tempf{display:flex;gap:6px;align-items:center;margin:-6px 0 14px;flex-wrap:wrap}.tempf button{border-radius:99px;min-height:30px;font-size:13px}
+.tempf button.on.Hot{background:var(--hot);color:#fff}.tempf button.on.Warm{background:var(--warm);color:#fff}.tempf button.on.Cold{background:var(--cold);color:#fff}
+</style>

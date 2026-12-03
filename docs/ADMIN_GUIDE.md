@@ -4,7 +4,7 @@
 - Fresh install: `scripts/init.sh <bench> <site> [ref]` (backs up first).
 - Update: `scripts/update.sh <bench> <site> <tag>` (refuses to run over local changes; backs up; migrates; prints rollback).
 - Frappe Cloud: add `https://github.com/supagigs/TitanEnquiryDesk` to the bench, deploy, then install the app on a **staging** site first.
-- Requires frappe 16 and crm. WhatsApp features use `frappe_whatsapp`.
+- Requires frappe 16 and crm. WhatsApp features use `frappe_whatsapp`; the knowledge base catalogue uses ERPNext 16 on the same site (optional).
 
 ## Roles (Users & Permissions)
 | Role | Access |
@@ -12,11 +12,15 @@
 | Titan Sales User | Desk; own and unassigned leads; reply, take over, book calls, approve on own leads |
 | Titan Sales Manager | All leads; assign to others; all approvals; simulate test messages |
 | Titan Desk Admin | Settings, Zoho import, spec templates, demo data |
-The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message and WhatsApp Templates for these roles. Adjust them in Role Permission Manager.
+The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message, WhatsApp Templates and (read only) ERPNext Item and Item Group for these roles. Adjust them in Role Permission Manager.
 
 ## Titan Desk Settings (/app/titan-desk-settings)
+- **Automation engine** (new in 1.0.0, default **FlowForge**): when FlowForge, this app's own follow-up scheduler, simulated Zoho auto-pull and insert-time scheduling are off; FlowForge runs automation and reads settings through `titan_desk.api.get_automation_settings` (managers and the FlowForge API user only). Keyword escalation stays on as a safety net. Choose **Desk** only if FlowForge is not running.
+- **Automation sources** (new): CRM Lead Sources whose new leads start with AI status Active (IndiaMART is added once, on first install or upgrade). Leads from other sources start Paused. Empty the list to start every new lead Paused; migrate will not refill it.
+- **Default escalation user** (new): gets escalations when the rule has no assignee and the lead has no owner. If empty, the escalation is logged in Error Log.
+- **Zoho owner map** and **Zoho fallback user** (new): Zoho owner → site user, for FlowForge to apply when it syncs. Each Zoho owner may appear once.
 - Business hours and working days (follow-ups only go out inside them).
-- **Supervised mode** + start date + weeks (default 5): follow-ups wait in Approvals; turns off automatically after the period.
+- **Supervised mode** + start date + weeks (default 5): follow-ups wait in Approvals; turns off automatically after the period. The **end date** is calculated and shown read-only.
 - Follow-up intervals, max follow-ups, follow-up message (`{first_name}`, `{missing}`), follow-up template for messages outside 24 h.
 - **Zoho mode**: Simulated (until FlowForge provides live sync) or Off.
 - **WhatsApp mode**: Simulated (stores messages, does not call Meta) or Live (uses the WhatsApp Account; needs a verified Meta business).
@@ -26,12 +30,29 @@ The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Messa
 ## Zoho import (simulated)
 Create a **Titan Zoho Import** with a date range, or call `titan_desk.api.start_zoho_import`. Re-running a range never creates duplicates (matched on Zoho ID). Sync results are in **Titan Zoho Sync Log**.
 
+## Knowledge base (new in 1.0.0)
+The **Knowledge** page in the desk holds Titan's own reference material for sales staff and FlowForge. ERPNext on the same site is the master for products; the desk only reads it.
+- **Catalogue (ERPNext):** choose the Item Groups in Titan Desk Settings → Knowledge base. Enabled sales Items in those groups and their sub-groups appear with their attributes (specs), variants, current selling prices (Item Price, enabled selling price lists, not customer-specific) and stock per warehouse (available = in stock − reserved). With no groups chosen the catalogue is empty.
+- **Entries (Titan Knowledge Entry):** FAQ (question + approved answer), Product note, Document (an uploaded file, kept private) and Policy. Each can be linked to ERPNext Items, an Item Group and a product line. "May be shared with customers" off marks an internal note.
+- **Who edits:** Titan Sales Managers and Titan Desk Admins create, edit and delete; changes are live on save. Sales users read. The Titan roles get read access to ERPNext Item and Item Group so links open in the desk forms.
+- **Prices are internal:** sales staff see them; FlowForge may use them to draft a reply, but a reply with a price must wait in Approvals.
+- If ERPNext is not installed, the catalogue shows a notice; entries still work without item links.
+
+## Approvals from FlowForge (new in 1.0.0)
+FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the FlowForge API user only; give that user the Titan Desk Admin role) (one per FlowForge run ID, so retries never duplicate). On approve the desk sends by WhatsApp or email per the approval's channel; a failed send is marked Failed with the reason and logged.
+
+## Phone numbers (new in 1.0.0)
+WhatsApp needs the country code. Lead numbers and Contact numbers (main mobile and phone, and every row in the contact's phone list) are stored as `+<country code><number>` when saved. The country comes from the lead's **Country** field, else the country on the lead's Organization address, else **Default country** in Titan Desk Settings (India); contacts use their address country, else the default. A national number such as `0501234567` for a UAE lead becomes `+971501234567`, and `09588625216` for an Indian lead `+919588625216`; numbers that already have a country code keep it. Values that are not clearly one number (two numbers in one field, an extension, too short or too long) are left as they are. Before a WhatsApp message is sent, the lead's number gets the country code if it is missing; if it still has none (an unclear value), the send stops with "WhatsApp needs the country code". Existing leads and contacts are converted once on migrate: each change is a Titan Desk Event **Phone normalised** with the old and new value, and each value left alone is a **Phone not normalised** event to fix by hand. These events are kept for the retention period (90 days by default).
+
 ## Escalation rules and spec templates
 Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply) and **Titan Spec Template** (fields per product line). Defaults are drafts for Titan to review.
 
 ## Scheduled jobs
-- Every 15 min: simulated Zoho pull, follow-up scheduler.
+- Every 15 min: simulated Zoho pull and follow-up scheduler. Both do nothing while Automation engine is FlowForge.
 - Daily: retention purge.
+
+## Upgrading to 1.0.0
+Run `bench --site <site> migrate`. Three one-time data fixes run: simulated WhatsApp messages are relabelled "Simulated", next follow-up is cleared on leads with no outbound message, and lead phone numbers are normalised. Test on a staging copy of production first. Afterwards check Automation engine, Automation sources, Default escalation user and the Zoho owner map.
 
 ## Known limitations (1.0)
 - Zoho live sync and AI-written replies are not in this app; FlowForge will provide them (see FLOWFORGE_CONTRACT.md).

@@ -1,5 +1,6 @@
 <template>
   <h2 class="hello" style="margin-top:0">Settings</h2><p class="lede">Your follow-up timing. Site-wide settings are in <a href="/app/titan-desk-settings">Titan Desk Settings</a>; roles in <a href="/app/user">Users &amp; Permissions</a>.</p>
+  <div v-if="boot.automation_engine === 'FlowForge'" class="note" style="max-width:560px;margin-bottom:12px"><span>ⓘ</span><span>Automation runs in FlowForge. The desk's own follow-ups and Zoho pull are off; keyword escalation stays on as a safety net.</span></div>
   <div v-if="error" class="err">{{ error }}</div>
   <form v-if="p" class="card pad" style="max-width:560px;display:grid;gap:12px" @submit.prevent="save">
     <label>Follow-up intervals (hours) <input v-model="p.followup_hours" :placeholder="`Site default: ${p.default_hours}`" style="width:100%" /></label>
@@ -8,6 +9,7 @@
     <label><input v-model="p.enabled" type="checkbox" :true-value="1" :false-value="0" /> Use my own timing</label>
     <div><button class="blk">Save</button></div>
   </form>
+  <div class="card pad" style="max-width:560px;margin-top:14px"><h3 style="font-size:16px">Knowledge base</h3><p class="mut">FAQs, product notes, documents and policies, with the ERPNext catalogue, are on the <router-link to="/knowledge">Knowledge</router-link> page.</p></div>
   <div v-if="boot.is_manager" class="card pad" style="max-width:560px;margin-top:14px"><h3 style="font-size:16px">Demo data</h3><p class="mut">Load sample Zoho leads and conversations into this site (simulated Zoho, simulated WhatsApp only).</p><button @click="seed">Load demo data</button></div>
 </template>
 <script setup>

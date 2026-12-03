@@ -6,6 +6,7 @@
       <div class="whd"><b>Chats</b></div>
       <div class="wsrch"><input v-model="q" placeholder="Search name, company or number" aria-label="Search chats" @input="debounced" /></div>
       <div class="tabs"><button v-for="v in views" :key="v" :class="{ on: v === view }" @click="view = v; loadList()">{{ v }}</button></div>
+      <div class="tabs tempf" role="group" aria-label="Filter by temperature"><button v-for="t in temps" :key="t" :class="[t, { on: t === temp }]" :aria-pressed="t === temp" @click="temp = temp === t ? '' : t; loadList()">{{ t }}</button></div>
       <div v-if="listErr" class="err" style="margin:10px">{{ listErr }}</div>
       <div v-if="!list.length && !listErr" class="empty">No chats here.</div>
       <div v-for="l in list" :key="l.name" class="wl" :class="{ sel: l.name === sel }" tabindex="0" @click="open(l.name)" @keydown.enter="open(l.name)">
@@ -44,6 +45,10 @@
       <template v-if="c">
         <div style="display:flex;justify-content:space-between;gap:8px"><div><h2 style="font-size:17px">Requirement sheet</h2><div class="mut sm">{{ c.completeness }}% captured</div></div><span v-if="c.lead.lead_temperature" class="tag" :class="c.lead.lead_temperature">{{ c.lead.lead_temperature }}</span></div>
         <div class="tr"><i :style="{ width: c.completeness + '%', background: '#25a35a' }"></i></div>
+        <h3>Enquiry</h3>
+        <p v-if="c.lead.titan_enquiry_message" class="enq">{{ c.lead.titan_enquiry_message }}</p>
+        <p v-else class="mut sm" style="margin:0">No enquiry text</p>
+        <div v-if="c.lead.titan_source_ref" class="mut sm" style="margin-top:6px">Source ref: <b style="font-weight:500;color:var(--ink)">{{ c.lead.titan_source_ref }}</b></div>
         <h3>Product line</h3>
         <select v-model="line" :disabled="!c.can_act" style="width:100%" @change="saveSpec"><option value="">Choose…</option><option v-for="p in c.product_lines" :key="p">{{ p }}</option></select>
         <template v-if="c.spec.length"><h3>Details</h3>
@@ -64,13 +69,14 @@ import { act } from '../use'
 const route = useRoute(), router = useRouter()
 const boot = computed(() => store.boot)
 const views = ['Needs human', 'Following up', 'All']
+const temps = ['Hot', 'Warm', 'Cold'], temp = ref('')
 const view = ref('All'), q = ref(''), list = ref([]), listErr = ref(''), sel = ref(route.params.lead || null)
 const c = ref(null), convErr = ref(''), text = ref(''), template = ref(''), channel = ref('WhatsApp'), busy = ref(false), simText = ref(''), msgs = ref(null)
 const line = ref(''), vals = reactive({}), waSim = ref(false)
 let t
 const debounced = () => { clearTimeout(t); t = setTimeout(loadList, 250) }
 async function loadList() {
-  try { list.value = await api.inbox(view.value === 'Following up' ? 'AI active' : view.value, q.value || null); listErr.value = ''
+  try { list.value = await api.inbox(view.value === 'Following up' ? 'AI active' : view.value, q.value || null, temp.value); listErr.value = ''
     if (!sel.value && list.value[0]) open(list.value[0].name, true) } catch (e) { listErr.value = e.message }
 }
 async function open(name, silent) {
@@ -94,3 +100,9 @@ async function simIn() { if (!simText.value) return; setConv(await act(api.simul
 onMounted(async () => { loadList(); if (sel.value) open(sel.value, true); try { waSim.value = (await api.whatsapp()).mode === 'Simulated' } catch {} })
 watch(() => route.params.lead, (v) => v && v !== sel.value && open(v, true))
 </script>
+
+<style scoped>
+.tempf button{background:var(--soft)}
+.tempf button.on.Hot{background:var(--hot);color:#fff}.tempf button.on.Warm{background:var(--warm);color:#fff}.tempf button.on.Cold{background:var(--cold);color:#fff}
+.enq{margin:0;white-space:pre-wrap;font-size:13.5px;background:var(--soft);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto}
+</style>

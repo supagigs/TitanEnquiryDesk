@@ -11,6 +11,7 @@
   "status",
   "draft",
   "source",
+  "flowforge_run_id",
   "cb",
   "decided_by",
   "decided_on",
@@ -61,7 +62,14 @@
    "fieldname": "source",
    "fieldtype": "Data",
    "label": "Source",
-   "description": "Who drafted it, e.g. FlowForge run ID or \"manual\""
+   "description": "Who drafted it, e.g. FlowForge or \"manual\""
+  },
+  {
+   "fieldname": "flowforge_run_id",
+   "fieldtype": "Data",
+   "label": "FlowForge run ID",
+   "unique": 1,
+   "read_only": 1
   },
   {
    "fieldname": "cb",
