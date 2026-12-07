@@ -689,12 +689,16 @@ class TestV110A(IntegrationTestCase):
 		failed = [json.loads(e.data) for e in self.events(l, "Message out")]
 		self.assertIn(log, [d.get("error_log") for d in failed if d.get("failed")])
 		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
-		# Only a retry is possible on a Failed approval.
-		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected", "x")
 		self.settings(whatsapp_mode="Simulated", whatsapp_account=None)
 		frappe.set_user(self.manager)
 		r = desk.decide_approval(a, "Approved")
 		self.assertEqual((r["status"], r["reject_reason"], r["sent_text"]), ("Sent", None, "Which grade?"))
+		# A Failed approval can also be dismissed with a reason (owner, 7 Dec 2026); a dismissed one can't be retried.
+		frappe.db.set_value("Titan Reply Approval", a, {"status": "Failed", "reject_reason": "Meta error"})
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected", "")
+		r = desk.decide_approval(a, "Rejected", "Customer called instead")
+		self.assertEqual((r["status"], r["reject_reason"]), ("Rejected", "Customer called instead"))
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
 		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
 
 	# ---------------------------------------------------------------- 9, 10. badge count and the list agree; batched rows unchanged

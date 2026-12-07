@@ -1116,10 +1116,10 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 		frappe.throw("Decision must be Approved or Rejected.")
 	_get_approval_for_action(name)
 	# Two people deciding at once: lock the row and load it fresh under the lock, then re-check its status.
-	# A Failed approval can be approved again (retry); only a Pending one can be rejected.
+	# A Failed approval can be approved again (retry) or dismissed with a reason (owner, 7 Dec 2026).
 	doc = frappe.get_doc(APPROVAL, name, for_update=True)
 	status = doc.status
-	if status not in (("Pending", "Failed") if decision == "Approved" else ("Pending",)):
+	if status not in ("Pending", "Failed"):
 		frappe.throw("This reply was already decided.")
 	retry = status == "Failed"
 	no_lead = _no_lead_held(doc)

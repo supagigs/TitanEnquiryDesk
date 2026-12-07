@@ -41,6 +41,7 @@ While supervised mode is on (5 weeks by default; the end date shows in the banne
 - **Contains a price** marks drafts with a price: check the figures.
 - More than 24 hours after the customer's last message, WhatsApp only allows an approved template: the card shows which template will be sent and a preview filled from the lead. If no approved template is set for that purpose, the card says so and nothing can be sent until a manager sets one on the WhatsApp page.
 - Filters: All, Outside 24 h. Managers can tick several cards and reject them together.
+- A reply that failed to send is under **Failed**: **Try again**, or **Dismiss** it with a reason.
 
 ## Settings
 - Set your own follow-up intervals (hours, comma separated), maximum follow-ups and quiet hours. When FlowForge runs the automation it uses these too ("Used by FlowForge").

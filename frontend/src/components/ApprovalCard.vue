@@ -84,7 +84,7 @@
       </form>
       <div v-else class="apb">
         <button type="button" class="blk" :disabled="!canApprove" @click="approve">{{ busy ? 'Sending…' : failed ? 'Try again' : useTemplate ? 'Send template' : 'Approve & send' }}</button>
-        <button v-if="!failed" type="button" :disabled="busy" @click="startReject">{{ options.length > 1 ? 'Reject all options' : 'Reject' }}</button>
+        <button type="button" :disabled="busy" @click="startReject">{{ failed ? 'Dismiss' : options.length > 1 ? 'Reject all options' : 'Reject' }}</button>
       </div>
     </template>
   </article>
