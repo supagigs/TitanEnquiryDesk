@@ -1390,6 +1390,8 @@ def get_whatsapp_status():
 		"templates": _status_templates(),
 		"today": _whatsapp_today(today),
 		"other_autoreply": _settings().other_autoreply_warning,
+		# 1.1.0 security: until the Meta app secret is set, the webhook can't check Meta's signature (owner, 7 Dec 2026)
+		"webhook_signed": bool(_meta_secret_set()),
 	}
 
 
@@ -1420,6 +1422,12 @@ def _status_templates():
 
 
 # ---------------------------------------------------------------- Getting started
+def _meta_secret_set():
+	from titan_desk.webhook import app_secret
+
+	return bool(app_secret())
+
+
 @frappe.whitelist()
 def get_setup_progress():
 	require_desk_user()
@@ -1431,6 +1439,7 @@ def get_setup_progress():
 		("spec", "Review spec templates", "Check what must be asked for each product line", bool(frappe.db.count("Titan Spec Template", {"modified_by": ["!=", "Administrator"]})), "/app/titan-spec-template"),
 		("rules", "Review escalation rules", "Decide when the desk hands a lead to a person", bool(frappe.db.count("Titan Escalation Rule", {"modified_by": ["!=", "Administrator"]})), "/app/titan-escalation-rule"),
 		("team", "Invite the sales team", "Give salespeople the Titan Sales User role", frappe.db.count("Has Role", {"role": "Titan Sales User", "parenttype": "User"}) > 0, "/app/user"),
+		("webhook", "Secure the WhatsApp webhook", "Enter the Meta app secret so only Meta can post messages", _meta_secret_set(), "/app/titan-desk-settings"),
 		("templates", "Get WhatsApp templates approved", "At least one approved template for follow-ups", bool(_has("WhatsApp Templates") and frappe.db.count("WhatsApp Templates", {"status": "APPROVED"})), "/app/whatsapp-templates"),
 		("followup", "Set your follow-up timing", "Choose how often leads are followed up", bool(frappe.db.exists("Titan Follow-up Preference", frappe.session.user)), "/titan-desk/settings"),
 	]

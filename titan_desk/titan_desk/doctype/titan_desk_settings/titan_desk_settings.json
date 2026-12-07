@@ -40,6 +40,7 @@
   "followup_message",
   "followup_template",
   "other_autoreply_warning",
+  "meta_app_secret",
   "simulated_whatsapp_account",
   "template_purposes",
   "testing_section",
@@ -274,6 +275,12 @@
    "description": "Tick if whatsapp_chat or a chatbot also replies on this number"
   },
   {
+   "fieldname": "meta_app_secret",
+   "fieldtype": "Password",
+   "label": "Meta app secret",
+   "description": "From your Meta app (App settings → Basic). The WhatsApp webhook refuses posts without Meta's valid signature once this is set."
+  },
+  {
    "fieldname": "simulated_whatsapp_account",
    "fieldtype": "Link",
    "label": "WhatsApp Account for simulated messages",
@@ -343,7 +350,7 @@
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 20:40:00.000000",
+ "modified": "2026-12-07 23:45:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Settings",

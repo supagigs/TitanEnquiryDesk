@@ -834,3 +834,28 @@ class TestV110CrmRoleLock(IntegrationTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.set_single_value("Titan Desk Settings", {"supervised_mode": was[0], "whatsapp_mode": was[1]})
+
+
+class TestV110WebhookSignature(IntegrationTestCase):
+	"""Owner, 7 Dec 2026 (question 8): Titan checks Meta's signature on the WhatsApp webhook once the app secret is set."""
+
+	def test_signature_check(self):
+		import hashlib
+		import hmac
+
+		from titan_desk import webhook
+
+		body = b'{"entry": []}'
+		good = "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+		self.assertTrue(webhook.signature_ok(body, good, "s3cret"))
+		self.assertFalse(webhook.signature_ok(body, good, "other"))
+		self.assertFalse(webhook.signature_ok(body + b" ", good, "s3cret"))
+		self.assertFalse(webhook.signature_ok(body, None, "s3cret"))
+		self.assertFalse(webhook.signature_ok(body, "sha1=abc", "s3cret"))
+
+	def test_hook_registered_and_setup_step(self):
+		self.assertEqual(frappe.get_hooks("override_whitelisted_methods").get("frappe_whatsapp.utils.webhook.webhook"),
+			["titan_desk.webhook.webhook"])
+		frappe.set_user("Administrator")
+		steps = {s["key"]: s for s in desk.get_setup_progress()["steps"]}
+		self.assertEqual(steps["webhook"]["done"], bool(__import__("titan_desk.webhook", fromlist=["x"]).app_secret()))

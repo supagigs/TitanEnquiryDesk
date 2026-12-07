@@ -58,3 +58,6 @@ has_permission = {
 	"Titan Reply Approval": "titan_desk.permissions.related_has_permission",
 	"Titan Desk Event": "titan_desk.permissions.related_has_permission",
 }
+
+# 1.1.0 security (owner, 7 Dec 2026): check Meta's signature on the WhatsApp webhook (titan_desk/webhook.py)
+override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook"}
