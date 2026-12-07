@@ -131,6 +131,7 @@ Companion documents: [contract.md](contract.md) (FlowForge requirements: what th
 | G12 | **F8** Company website and email | CR | Settings fields `company_website` and `company_email`, available to the template placeholder mapping (C4) and to FlowForge. | 1 |
 | G14 | **Owner, 7 Dec** FlowForge page in the desk | CR | New read-only sidebar page **FlowForge** under "Automate". It lists Titan's workflows (ID, name, trigger, on/off, last run and result, runs and success rate over 7 days, failures with a link to the run) and agents (name, model, skills), with an "Open FlowForge" button. It reads FlowForge's own workflow and run records on the same site; if FlowForge isn't installed, it shows a notice. Proposed: visible to Titan Sales Managers and Admins. **Dependency:** confirm FlowForge's DocType and field names for workflows, runs and agents. Owner decision 7 Dec: the concept prototype's placeholders (Search, Notifications, Follow-ups, Quotations, Integrations, AI usage) are dropped; the sidebar keeps the prototype's sections (G15). | 6 |
 | G15 | **Owner, 7 Dec** Sidebar sections as in the prototype | CR | The real app's sidebar takes the prototype's sections: Today, Calendar · **Sell:** Inbox, Pipeline, Approvals · **Automate:** FlowForge (G14), WhatsApp, Knowledge · **Run:** Settings · bottom: Open in CRM (as today), Get started (with the tour), Collapse. No placeholder items. "Enquiries (CRM)" moved to the [backlog](../../upcoming/backlog.md). | 1 |
+| G16 | **Owner, 7 Dec** Escalation managers in Settings | CR | Titan Desk Settings gets **Managers to notify**, a **multi-select** of users (Table MultiSelect linking User; owner, 7 Dec), beside the existing response target, in a new "Escalations" card. Several managers can be ticked in one dropdown and are shown as chips. When the assigned salesperson hasn't responded to an escalation within the response target, these managers are notified (FlowForge, FR4). The list and the target are returned by the settings call, and the Escalations card on Today (G13) uses the same target. If the list is empty, no manager notification is raised (shown on the card). | 2 |
 | G13 | **F10** Escalations on Today | CR | Escalation events record the time; the first human reply after an escalation records the response time. The card shows the week's escalations by reason, median and worst time to first reply, and the share within the target (5 minutes, from Settings). Managers see the team; sales see their own. | 6 |
 
 ## 5. Totals
@@ -143,10 +144,10 @@ Companion documents: [contract.md](contract.md) (FlowForge requirements: what th
 | D English display | 0 | 6 |
 | E Testing and clean-up | 8 | 14 |
 | F Catalogue | 2 | 5 |
-| G Other improvements | 6 | 55 |
-| **Subtotal (34 items)** | **30** | **113** |
+| G Other improvements | 6 | 57 |
+| **Subtotal (35 items)** | **30** | **115** |
 | Release work (shared, 16 h): regression and browser tests, staging run on a copy of production with the patches, docs and guides, deploy support | 4 | 12 |
-| **Total** | **34** | **125** |
+| **Total** | **34** | **127** |
 
 Release work is split by proportion. If Titan approves only part of the change requests, release work scales down; the defect share stays.
 
@@ -174,6 +175,7 @@ Then approved change requests in priority order:
 | G7, G11 | FR6 (knowledge by meaning, kept current), FR2 (conversation context) | Knowledge listing and conversation history calls |
 | G9 | GR1 (one source of rules) | Timing returned by the settings call |
 | G10 | FR9 (supervised mode) | Desk holds automated sends as approvals |
+| G16 | FR4 (managers notified after the response target) | Managers list and response target returned by the settings call |
 | G14 | GR10 (identifiable automations) | Desk's FlowForge page lists Titan automations |
 
 ## 8. Risks
