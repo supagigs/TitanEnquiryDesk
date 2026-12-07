@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Titan Enquiry Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet daily-brief workspace (Growth OS pattern), plain and practical for a sales team.
+   IDEA: the morning brief: "these enquiries are worth your time today", then inbox and pipeline.
+   PICTURE: the Today page itself: blue response-promise card, goals, week strip, task list.
+   COLOUR and TYPE: white + soft grey sidebar, royal blue accent, black action pills; Inter.
+   LAYOUT: grouped left sidebar, top title bar, single content column with card rows; stacks under 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111315);--side:light-dark(#f7f7f6,#17191b);--soft:light-dark(#f6f6f5,#1c1f22);--ink:light-dark(#1d1d1f,#ececec);--mut:light-dark(#6e6e73,#9a9ca0);--line:light-dark(#e8e8e6,#2a2d30);--blue:#2b63c6;--blue2:light-dark(#eef4ff,#172338);--btn:light-dark(#111,#f2f2f2);--btnink:light-dark(#fff,#111);--hot:#d43d2a;--warm:#c98a0a;--cold:#6a7f99;--ok:#2f8a57;--warnbg:light-dark(#fbf6ee,#2a2216);--chip:light-dark(#f0ecfb,#2a2540);--chipink:light-dark(#6a4fc4,#b9a8f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.2;font-weight:600}
+button,select{font:inherit;cursor:pointer;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+select{font-size:15px;padding:0 8px}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.blk{background:var(--btn);color:var(--btnink);border-color:var(--btn);font-weight:500}
+.app{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+.side{background:var(--side);border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;overflow:auto}
+.org{display:flex;gap:10px;align-items:center;padding:4px 6px 12px}.logo{width:34px;height:34px;border-radius:9px;background:#e8640c;color:#fff;display:grid;place-items:center;font-weight:700}
+.org b{display:block;font-size:15px}.org span{font-size:13px;color:var(--mut)}
+.nv{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14.5px}
+.nv svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;color:var(--mut)}
+.nv.on{background:var(--bg);box-shadow:0 1px 2px #0000001a;font-weight:500}
+.sfoot .nv{color:light-dark(#525252,#c2c2c2)}.sfoot kbd{font:13px Inter;color:var(--mut)}.nv em{margin-left:auto;font-style:normal;font-size:12.5px;color:var(--blue)}.nv kbd{margin-left:auto;font:12px Inter;color:var(--mut)}
+.grp{font-size:13.5px;color:var(--mut);padding:14px 10px 4px}
+.setup{margin-top:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}.setup b{font-size:14px;font-weight:500}.setup button{width:100%;margin-top:8px;background:var(--blue2);border:0;color:var(--blue)}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:12px clamp(16px,2.4vw,30px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:3}
+.topbar h1{font-size:19px}
+.wrap{padding:20px clamp(16px,2.4vw,30px) 60px;max-width:1500px}
+.note{background:var(--soft);border-radius:12px;padding:12px 16px;margin-bottom:10px;display:flex;gap:10px;align-items:start;font-size:14.5px}.note.warn{background:var(--warnbg)}
+.note a{margin-left:auto;color:#c47a18;white-space:nowrap;text-decoration:none}.note p{margin:2px 0 8px;color:var(--mut)}
+.date{color:var(--mut);font-size:14px;margin-top:18px}.hello{font-size:clamp(22px,2.4vw,27px);margin:4px 0 6px}.lede{color:var(--mut);margin:0 0 18px}
+.row3{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:14px}
+.card{border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.hero{background:linear-gradient(125deg,#182c66,#2459b8);color:#fff;border:0;padding:22px 24px;display:flex;flex-direction:column;gap:14px;min-height:230px}
+.hero .ic{width:46px;height:46px;border-radius:11px;background:#ffffff1f;display:grid;place-items:center}.hero h2{font-size:22px}.hero small{color:#c9d6f3;font-size:14px}
+.segs{display:flex;gap:6px}.segs i{flex:1;height:7px;border-radius:4px;background:#ffffff33}.segs i.f{background:#fff}
+.pad{padding:18px 20px}.cap{font-size:12.5px;color:var(--mut);letter-spacing:.02em;display:flex;justify-content:space-between;margin-bottom:10px}.cap a{color:var(--blue);text-decoration:none}
+.goal{margin-bottom:12px;font-size:14.5px}.goal div{display:flex;justify-content:space-between}.goal .tr{height:5px;background:var(--line);border-radius:3px;margin-top:6px}.goal .tr i{display:block;height:100%;background:var(--blue);border-radius:3px}
+.hb{display:grid;grid-template-columns:96px minmax(0,1fr) 22px;gap:8px;align-items:center;font-size:13.5px;margin:7px 0}.hb div{height:8px;background:var(--line);border-radius:4px}.hb i{display:block;height:100%;background:var(--blue);border-radius:4px}.hb b{text-align:right;font-weight:500}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin:16px 0}
+.day{border:1px solid var(--line);border-radius:12px;text-align:center;padding:12px 4px;font-size:12.5px;color:var(--mut)}.day b{display:block;font-size:22px;color:var(--ink);font-weight:500}.day small{display:block;font-size:12px}
+.day.fut b{color:var(--mut)}.day.now{background:var(--blue);border-color:var(--blue);color:#dfe8fb}.day.now b{color:#fff}
+.lh{display:flex;justify-content:space-between;margin:18px 0 8px;font-size:15px}.lh span{color:var(--mut)}
+.task{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}
+.task.first{background:var(--blue2);border-color:light-dark(#d7e3fb,#24375a)}
+.chk{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--mut);flex:none;background:none;min-height:0;padding:0}
+.chk.done{background:var(--ok);border-color:var(--ok)}.task.dn b{text-decoration:line-through;color:var(--mut)}
+.task b{font-weight:500;display:block}.task .mut{font-size:14px}.task .end{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:end}
+.lbl{font-size:12px;font-weight:600;color:var(--blue);background:var(--blue2);padding:4px 10px;border-radius:6px;letter-spacing:.03em;white-space:nowrap}
+.mut{color:var(--mut)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:6px;color:#fff;white-space:nowrap}.HOT{background:var(--hot)}.WARM{background:var(--warm)}.COLD{background:var(--cold)}
+.chip{font-size:12.5px;background:var(--chip);color:var(--chipink);padding:2px 9px;border-radius:6px;white-space:nowrap}
+.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-top:18px}
+.two .hd{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}.two h2{font-size:18px}
+.it{display:flex;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);align-items:start}.it:last-child{border:0}
+.num{width:26px;height:26px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:13px;flex:none;color:var(--mut)}
+.it .t{font-weight:500;margin:4px 0 2px}.it .end{margin-left:auto}
+.fl{display:flex;justify-content:space-between;gap:10px;padding:10px 20px;border-bottom:1px solid var(--line);font-size:14px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+/* inbox */
+.inbox{display:grid;grid-template-columns:300px minmax(0,1fr) 330px;gap:14px;min-height:620px}
+.lst{overflow:auto}.lr{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer}.lr.sel{background:var(--blue2)}
+.lr .a{display:flex;justify-content:space-between;gap:6px;font-weight:500}.lr .b{font-size:13.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}.tabs button{min-height:32px;font-size:13.5px}.tabs .on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.thr{display:flex;flex-direction:column}.msgs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--soft);min-height:360px}
+.m{max-width:78%;padding:9px 13px;border-radius:12px;font-size:14px;background:var(--bg);border:1px solid var(--line)}.m.out{align-self:end;background:var(--blue2)}.m small{display:block;color:var(--mut);font-size:11.5px;margin-top:2px}
+.bn{padding:10px 16px;font-size:13.5px;border-bottom:1px solid var(--line);color:var(--mut)}
+.cmp{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}.cmp input{flex:1;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg);color:var(--ink);min-height:40px}
+.spec h3{font-size:14px;margin:16px 0 6px}.spec dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0;font-size:13.5px}.spec dt{color:var(--mut)}.miss{color:var(--hot);font-weight:500}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+/* board */
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px}
+.col{background:var(--soft);border-radius:14px;padding:12px;min-height:460px}.col h3{font-size:14px;display:flex;justify-content:space-between;margin:2px 4px 10px}
+.jc{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;font-size:13.5px}.jc b{font-weight:500;font-size:14.5px}
+.jc .tr{height:5px;background:var(--line);border-radius:3px;margin:10px 0 5px}.jc .tr i{display:block;height:100%;background:var(--blue);border-radius:3px}.jc select,.jc button{min-height:32px;font-size:13px}
+
+/* frappe-ui tokens & sidebar (Growth OS / FlowForge pattern) */
+:root{--bg:light-dark(#fff,#1c1c1c);--side:light-dark(#f8f8f8,#171717);--soft:light-dark(#f3f3f3,#262626);--ink:light-dark(#171717,#f5f5f5);--mut:light-dark(#7c7c7c,#8f8f8f);--line:light-dark(#ededed,#2a2a2a);--btn:light-dark(#171717,#f5f5f5);--btnink:light-dark(#fff,#171717)}
+body{font-size:14px;-webkit-font-smoothing:antialiased}
+button,select{border:0;background:var(--soft);min-height:32px;font-weight:500;font-size:14px}button:hover{background:light-dark(#ebebeb,#2e2e2e)}.blk:hover{opacity:.9;background:var(--btn)}
+select{border:0}.card{border-color:var(--line)}
+.app{transition:grid-template-columns .35s cubic-bezier(.32,.72,0,1)}
+.side{padding:10px;gap:1px}
+.orgsw{display:flex;align-items:center;gap:10px;width:100%;padding:6px;border-radius:12px;background:none;text-align:left;min-height:0;margin-bottom:8px}.orgsw:hover{background:light-dark(#efefef,#222)}
+.tile{width:36px;height:36px;border-radius:9px;flex:none;background:#fff url(logo.png) no-repeat 2px center/auto 34px;box-shadow:inset 0 0 0 1px var(--line)}
+.ot{display:flex;flex-direction:column;min-width:0;flex:1}.ot b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ot span{font-size:13px;color:var(--mut)}
+.chev{width:16px;height:16px;stroke:var(--mut);fill:none;stroke-width:2;flex:none}
+.nv{font-size:14px;min-height:34px;width:100%;background:none;font-weight:400;border:0}.nv:hover{background:light-dark(#ebebeb,#262626)}
+.nv.on{background:var(--bg);box-shadow:0 1px 2px #0000000f,0 0 0 1px var(--line)}
+.gap{height:10px}.grp{padding:16px 10px 4px;font-size:13px}
+.sfoot{margin-top:auto;padding:10px 0 0;display:flex;flex-direction:column;gap:6px}
+.setup{padding:12px;border-radius:12px;background:var(--bg);box-shadow:0 0 0 1px var(--line),0 1px 2px #0000000d}.st{display:flex;gap:10px;align-items:flex-start}.st svg{width:18px;height:18px;stroke:var(--ink);fill:none;stroke-width:1.6;flex:none;margin-top:2px}.st .lb{display:flex;flex-direction:column;font-size:14px}.st .lb span{color:var(--mut)}
+.setup button{margin-top:10px;width:100%;background:var(--blue2);color:var(--blue)}
+.collapsed{grid-template-columns:64px minmax(0,1fr)}
+.collapsed .lb,.collapsed .grp span{display:none!important}
+.collapsed .side{padding:10px 8px;overflow:visible}.collapsed .orgsw{justify-content:center;padding:4px}
+.collapsed .nv{justify-content:center;padding:0}.collapsed .grp{padding:0;margin:10px 6px;border-top:1px solid var(--line)}
+.collapsed .setup{padding:10px;display:flex;justify-content:center;background:var(--soft);box-shadow:none}.collapsed .sfoot{padding:8px 0 0}
+.tip{position:fixed;z-index:50;background:var(--ink);color:var(--bg);font-size:12px;padding:4px 8px;border-radius:6px;pointer-events:none;white-space:nowrap}
+@media(max-width:900px){.collapsed{grid-template-columns:1fr}.sfoot,.gap{display:none}}
+
+.wa .lst{padding:0}.whd{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 8px}.whd b{font-size:19px}
+.wsrch{padding:0 12px 6px}.wsrch input{width:100%;font:inherit;font-size:15px;border:0;background:var(--soft);border-radius:8px;padding:0 12px;min-height:36px;color:var(--ink)}
+.wa .tabs{border:0;padding:4px 12px 8px}.wa .tabs button{border-radius:99px;min-height:30px;font-size:13px;background:var(--soft)}.wa .tabs .on{background:light-dark(#d9fdd3,#0a332c);color:light-dark(#0a7a3b,#71e39a)}
+.wl{display:flex;gap:12px;padding:0 0 0 14px;cursor:pointer;align-items:center}.wl:hover{background:var(--soft)}.wl.sel{background:light-dark(#f0f2f5,#2a2f32)}
+.wav{width:46px;height:46px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
+.wb{flex:1;min-width:0;border-bottom:1px solid var(--line);padding:11px 14px 11px 0}.wr1,.wr2{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.wn{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wt{font-size:12px;color:var(--mut);white-space:nowrap}.wt.g{color:#1fa855;font-weight:500}
+.wm{font-size:13.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wu{background:#25d366;color:#fff;border-radius:99px;font-size:11.5px;font-weight:600;min-width:20px;height:20px;display:grid;place-items:center;padding:0 6px;flex:none}
+.aitag{font-style:normal;font-size:10.5px;font-weight:600;background:#ede7fb;color:#6e4ff0;border-radius:4px;padding:0 4px}
+.wchat{overflow:hidden}.wch{display:flex;gap:12px;align-items:center;padding:10px 14px;background:light-dark(#f0f2f5,#202c33);border-bottom:1px solid var(--line)}.wch .wav{width:40px;height:40px;font-size:14px}.wch b{font-weight:500;font-size:15.5px}
+.wib{background:var(--bg)}
+.wbg{background-color:light-dark(#efeae2,#0b141a)!important;background-image:radial-gradient(light-dark(#0000000b,#ffffff08) 1.2px,transparent 1.3px);background-size:18px 18px;padding:14px 6%!important;gap:3px!important}
+.wday{align-self:center;background:light-dark(#fff,#182229);color:var(--mut);font-size:12px;padding:5px 12px;border-radius:8px;box-shadow:0 1px .5px #0000001a;margin:6px 0}
+.wsys{align-self:center;max-width:85%;text-align:center;background:light-dark(#fff,#182229);color:var(--mut);font-size:12.5px;padding:6px 12px;border-radius:8px;box-shadow:0 1px .5px #0000001a;margin:8px 0}
+.wm2{position:relative;max-width:min(72%,520px);padding:6px 9px 8px;border-radius:8px;font-size:14.2px;line-height:1.4;box-shadow:0 1px .5px #00000021;margin-top:8px;overflow-wrap:anywhere}
+.wm2.cont{margin-top:2px}.wm2.in{align-self:flex-start;background:light-dark(#fff,#202c33);border-top-left-radius:0}.wm2.out{align-self:flex-end;background:light-dark(#d9fdd3,#005c4b);border-top-right-radius:0}
+.wm2.cont.in{border-top-left-radius:8px}.wm2.cont.out{border-top-right-radius:8px}
+.wm2.in:not(.cont)::before{content:"";position:absolute;left:-8px;top:0;border-style:solid;border-width:0 8px 10px 0;border-color:transparent light-dark(#fff,#202c33) transparent transparent}
+.wm2.out:not(.cont)::after{content:"";position:absolute;right:-8px;top:0;border-style:solid;border-width:0 0 10px 8px;border-color:transparent transparent transparent light-dark(#d9fdd3,#005c4b)}
+.wby{display:block;font-size:12.5px;font-weight:600;color:#1f8f5f;margin-bottom:1px}.wby.ai{color:#6e4ff0}
+.wtm{float:right;font-size:11px;color:var(--mut);margin:6px 0 -4px 10px;display:inline-flex;gap:3px;align-items:center}.tk{width:16px;height:11px;fill:none;stroke:#53bdeb;stroke-width:1.6}
+.wcmp{background:light-dark(#f0f2f5,#202c33);align-items:center;gap:6px;padding:8px 10px}.wcmp input{border:0;border-radius:8px;background:var(--bg)}
+.wic{background:none;font-size:20px;color:var(--mut);min-height:40px;width:40px;padding:0}.wsend{width:44px;height:44px;min-height:44px;border-radius:50%;background:#00a884;padding:0;display:grid;place-items:center;flex:none}.wsend:hover{background:#008f6f}.wsend svg{width:20px;height:20px;fill:#fff}
+
+.pop{position:fixed;z-index:60;background:var(--bg);border-radius:12px;box-shadow:0 14px 36px -10px #0003,0 2px 6px #0000000f,0 0 0 1px var(--line);padding:6px;min-width:230px}
+.opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;background:none;min-height:0;font-weight:400;font-size:15px;text-align:left;color:var(--ink)}.opt:hover,.opt.hl{background:var(--soft)}
+.opt svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;flex:none}.opt .ar{margin-left:auto;color:var(--mut)}
+.at{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;flex:none}.at svg{width:16px;height:16px;stroke:#fff}
+.opt .cur{margin-left:auto;font-size:12px;color:var(--mut)}
+
+.gs{position:fixed;left:262px;bottom:16px;width:min(400px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;background:var(--bg);border-radius:14px;box-shadow:0 18px 48px -12px #0004,0 0 0 1px var(--line);z-index:55;padding:18px}
+body:has(.app.collapsed) .gs{left:76px}
+.gs h3{font-size:17px;margin:0}.gs .sub{color:var(--mut);font-size:13.5px;margin:2px 0 10px}
+.gsbar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 4px}.gsbar i{display:block;height:100%;background:var(--blue);border-radius:3px;transition:width .3s}
+.gsi{display:flex;gap:12px;padding:11px 4px;border-top:1px solid var(--line);align-items:flex-start}.gsi:first-of-type{border-top:0}
+.gsc{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--mut);flex:none;display:grid;place-items:center;margin-top:1px}.gsi.dn .gsc{background:var(--ok);border-color:var(--ok)}.gsi.dn .gsc::after{content:"✓";color:#fff;font-size:12px;font-weight:700}
+.gsi b{font-weight:500;display:block;font-size:14.5px}.gsi.dn b{color:var(--mut)}.gsi .d{font-size:13px;color:var(--mut)}
+.gsi.nx{background:var(--blue2);border-radius:10px;border-top-color:transparent}.gsi button{margin-left:auto;flex:none;min-height:30px;font-size:13px}
+@media(max-width:900px){.gs{left:12px!important}}
+
+.tsp{position:fixed;z-index:70;border-radius:14px;box-shadow:0 0 0 9999px #0007;pointer-events:none;transition:all .3s cubic-bezier(.32,.72,0,1)}.tsp.none{left:50%!important;top:40%!important;width:0!important;height:0!important}
+.tcard{position:fixed;z-index:71;width:min(400px,calc(100vw - 24px));background:var(--bg);border-radius:16px;box-shadow:0 20px 50px -12px #0006;padding:18px 20px 16px;transition:left .3s,top .3s}
+.tcard .tn{color:var(--mut);font-size:14px}.tcard h3{font-size:19px;margin:10px 0 6px}.tcard p{margin:0;font-size:15px;line-height:1.6}
+.tnote{display:flex;gap:10px;background:var(--blue2);color:var(--blue);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:14px;line-height:1.5}.tnote svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;margin-top:2px}
+.tfoot{display:flex;align-items:center;gap:8px;margin-top:14px}.tdots{display:flex;gap:4px;flex:1;flex-wrap:wrap}.tdots i{width:6px;height:6px;border-radius:3px;background:var(--line)}.tdots i.on{width:20px;background:var(--mut)}
+.tx{position:absolute;right:12px;top:12px;width:32px;min-height:32px;padding:0;background:none;font-size:16px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.tsp,.tcard{transition:none}}
+.calw{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px}
+.unl{padding:14px}.unl h2{font-size:16px}.uc{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;cursor:grab;background:var(--bg)}.uc b{font-weight:500;display:block}.uc:active{cursor:grabbing}
+.calh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}.calh h2{font-size:19px;margin-right:6px}.calh .sp{flex:1}
+.lg{display:inline-flex;align-items:center;gap:6px;font-size:13px;background:var(--soft);padding:3px 10px;border-radius:99px}
+.seg{display:inline-flex;background:var(--soft);border-radius:8px;padding:2px}.seg button{border:0;background:none;min-height:30px}.seg .on{background:var(--bg);box-shadow:0 1px 2px #0002}
+.wk{display:grid;grid-template-columns:64px repeat(7,minmax(0,1fr));overflow-x:auto}.wk>div{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:52px;padding:3px;position:relative;font-size:12.5px}
+.wk .hd{min-height:0;text-align:center;padding:10px 2px;font-size:14px}.wk .hd.now{color:var(--blue);font-weight:600}.wk .tm{color:var(--mut);text-align:right;padding-right:8px;font-size:12px}
+.wk .pl{background:var(--soft)}.wk .slot.over,.mo .slot.over{background:var(--blue2)}
+.ev{display:block;border-radius:6px;padding:2px 7px;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;border:1px solid var(--line);background:var(--bg)}.ev i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}.ev.ai{border-style:dashed}
+.nowl{position:absolute;left:0;right:0;height:2px;background:#d43d2a;z-index:2}.nowl::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#d43d2a}
+.mo{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.mo>div{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:112px;padding:6px;font-size:12.5px}.mo .dh{min-height:0;color:var(--mut);font-size:13px}.mo .dn{color:var(--mut);margin-bottom:4px}.mo .out .dn{opacity:.5}.mo .td .dn span{background:var(--blue);color:#fff;border-radius:99px;padding:0 7px}
+@media(max-width:1000px){.calw{grid-template-columns:1fr}.wk{grid-template-columns:52px repeat(7,minmax(70px,1fr))}}
+.log{position:fixed;right:16px;bottom:16px;max-width:340px;background:var(--btn);color:var(--btnink);font-size:13.5px;padding:10px 14px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}.log.show{opacity:1}
+@media (prefers-reduced-motion:reduce){.log{transition:none}}
+details{margin-top:22px;font-size:14px}summary{cursor:pointer;font-weight:500}
+@media(max-width:1200px){.row3{grid-template-columns:1fr 1fr}.hero{grid-column:1/-1}.inbox{grid-template-columns:260px minmax(0,1fr)}.inbox .spec{grid-column:1/-1}}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.grp,.setup,.nv.x{display:none}.row3,.two,.inbox{grid-template-columns:1fr}.week{gap:5px}.day b{font-size:17px}.task{flex-wrap:wrap}.task .end{margin-left:36px}}
+.supb{background:light-dark(#fff4d6,#3a2f12);border:1px solid light-dark(#f1d48a,#6b5520);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}.supb a{color:inherit;text-decoration:underline}
+.apc{border-bottom:1px solid var(--line);padding:14px 20px;display:grid;gap:8px}.apc:last-child{border-bottom:0}.apc.inl{border:1px solid light-dark(#d9cffd,#4b3c8f);background:light-dark(#f7f4ff,#1d1830);border-radius:12px;margin:8px 12px;padding:12px 14px}
+.aph{display:flex;gap:10px;align-items:start}.aph input{margin-top:4px}.apq{font-size:13.5px;color:var(--mut);border-left:3px solid var(--line);padding-left:10px}
+.opts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.opts button{min-height:30px;font-size:13px}.opts .on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.apc textarea{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:inherit;resize:vertical}
+.apb{display:flex;gap:8px;flex-wrap:wrap}.tplrow select{margin-left:6px}.prev .bub{background:light-dark(#dcf8c6,#144d37);border-radius:10px;padding:8px 10px;margin-top:4px;font-size:14px;max-width:520px}
+.chip.tst{background:light-dark(#e8eefc,#1b2742);color:light-dark(#2b56c4,#9db8ff)}.chip.apchip{background:light-dark(#efe9ff,#2a2244);color:light-dark(#6e4ff0,#b9a6ff)}.chip.due{background:light-dark(#fde7e4,#3d1c18);color:light-dark(#c0392b,#ff9b8f)}
+.wign{font-size:12.5px;color:var(--mut);background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px auto;max-width:80%;text-align:center}.wign button{min-height:22px;font-size:12px;margin-left:6px}
+.mimg{display:block;width:180px;height:120px;border-radius:8px;background:linear-gradient(135deg,#8a8f98,#c3c7cf);color:#fff;display:flex;align-items:end;padding:6px 8px;font-size:12.5px;margin-bottom:4px}.mdoc{display:block;background:var(--soft);border-radius:8px;padding:8px 10px;margin-bottom:4px;font-size:13px}
+.keep{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--mut);white-space:nowrap}
+.ctx{background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:12px;display:grid;gap:8px;font-size:13.5px}.ctxr{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--hot)}.ctxr button{min-height:26px;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:8px}.seg button{border:0;border-radius:0;min-height:28px;font-size:12.5px;background:none}.seg .on{background:var(--btn);color:var(--btnink)}
+.enq{font-size:13.5px;background:var(--soft);border-radius:8px;padding:8px 10px;margin:0 0 8px}.act{margin:0;padding-left:16px;font-size:12.5px;color:var(--mut)}
+.pfil{margin-bottom:12px}.pfil .sep{width:1px;background:var(--line);margin:0 4px}.kv{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.pill{font-size:12px;border-radius:99px;padding:1px 8px}.pill.ok{background:light-dark(#e3f6e9,#143222);color:#1f8a46}.pill.hold{background:light-dark(#fff1dc,#3a2a10);color:#b26b00}
+.lastm{font-size:12.5px;margin:4px 0}.jc.arch{opacity:.65}
+.kbt{padding:0 0 10px;border:0}.kdl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;font-size:13.5px}.kdl dt{color:var(--mut)}.empty2{padding:20px}.empty2 p{color:var(--mut);margin:6px 0 0}
+.cat2{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px;align-items:start}.catl{overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 260px);min-height:360px}
+.catf{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}.catf input{flex:1;min-width:140px}.catsc{overflow-y:auto;flex:1}
+.cr{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 12px}.cr b{font-weight:500}.cr .mut{font-size:12.5px}.cr.cur{background:light-dark(#eef4ff,#14223a)}
+.catd{position:sticky;top:12px;max-height:calc(100vh - 260px);overflow-y:auto}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.span2{grid-column:1/-1}.sh{font-size:16px;margin:0 0 8px;display:flex;gap:8px;align-items:center}.row{display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:14px}
+.tt{width:100%;border-collapse:collapse;font-size:13.5px}.tt th{text-align:left;color:var(--mut);font-weight:400;border-bottom:1px solid var(--line);padding:6px}.tt td{border-bottom:1px solid var(--line);padding:8px 6px;vertical-align:top}.tt .pv{max-width:340px}
+.escg{display:grid;grid-template-columns:2fr 1fr;gap:18px;padding:16px 20px}.eb{display:grid;grid-template-columns:150px 1fr 24px;gap:8px;align-items:center;font-size:13.5px;margin-bottom:6px}.eb i{display:block;height:8px;border-radius:4px;background:var(--hot)}.escm{display:grid;gap:10px}.escm div{display:flex;flex-direction:column}.escm b{font-size:20px;font-weight:600}
+@media(max-width:900px){.cat2{grid-template-columns:1fr}.catl{height:auto;max-height:420px}.catd{position:static;max-height:none}.escg{grid-template-columns:1fr}}
+.draftro{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:13.5px;color:var(--mut)}
+.whn{flex:1;min-width:0}.whn b,.whn .mut{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.whn .mut{font-size:12.5px}.whn .chip{margin-left:6px}
+.more{position:relative}.more summary{list-style:none;cursor:pointer;min-height:36px;min-width:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;font-size:18px;line-height:1}.more summary::-webkit-details-marker{display:none}
+.more .menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #0003;display:grid;min-width:220px;padding:4px}.more .menu button{border:0;background:none;text-align:left;border-radius:8px;justify-content:flex-start}.more .menu button:hover{background:var(--soft)}
+.lst .tabs{flex-wrap:nowrap;overflow-x:auto}.lst .tabs button{flex:none}
+.wtt select{font-size:13px;min-height:32px}.mapl{display:flex;gap:6px;align-items:center;font-size:12.5px;margin-bottom:4px;white-space:nowrap}.wwarn{font-size:12px;color:#b26b00;margin-top:4px;max-width:200px}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side" aria-label="Main navigation">
+  <button class="orgsw" type="button"><span class="tile" role="img" aria-label="Titan Steel &amp; Engineers"></span><span class="lb ot"><b>Titan Steel &amp; Engineers</b><span>Mirza · Sales</span></span><svg class="lb chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  <div class="gap"></div>
+  <a class="nv" data-r="today" href="#today" data-tip="Today"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span class="lb">Today</span></a>
+  <a class="nv" data-r="calendar" href="#calendar" data-tip="Calendar"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="lb">Calendar</span></a>
+  <div class="grp"><span class="lb">Sell</span></div>
+  <a class="nv" data-r="inbox" href="#inbox" data-tip="Inbox"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span class="lb">Inbox</span><em class="lb" id="nInbox"></em></a>
+  <a class="nv" data-r="pipeline" href="#pipeline" data-tip="Pipeline"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span class="lb">Pipeline</span></a>
+  <a class="nv" data-r="approvals" href="#approvals" data-tip="Approvals"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span class="lb">Approvals</span><em class="lb" id="nAppr"></em></a>
+  <div class="grp"><span class="lb">Automate</span></div>
+  <a class="nv" data-r="automations" href="#automations" data-tip="FlowForge"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 4 4v5.5"/></svg><span class="lb">FlowForge</span></a>
+  <a class="nv" data-r="whatsapp" href="#whatsapp" data-tip="WhatsApp"><svg viewBox="0 0 24 24"><path d="M4 20l1.5-4A8 8 0 1 1 9 19.5z"/></svg><span class="lb">WhatsApp</span></a>
+  <a class="nv" data-r="knowledge" href="#knowledge" data-tip="Knowledge"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/></svg><span class="lb">Knowledge</span></a>
+  <div class="grp"><span class="lb">Run</span></div>
+  <a class="nv" data-r="settings" href="#settings" data-tip="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span class="lb">Settings</span></a>
+  <div class="sfoot">
+  <a class="nv" href="#pipeline" data-tip="Open in CRM" title="Opens Frappe CRM"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg><span class="lb">Open in CRM</span></a>
+   <button class="nv" id="gsBtn" type="button" data-tip="Getting started"><svg viewBox="0 0 24 24"><path d="M14 4c3-1.5 6-1 6-1s.5 3-1 6l-6 6-5-5z"/><path d="M9 10 5 10l-2 3 4 1M14 15v4l-3 2-1-4M6 17c-1.5.5-2 3-2 3s2.5-.5 3-2"/></svg><span class="lb">Getting started</span><kbd class="lb" id="gsCnt"></kbd></button>
+   <button class="nv" id="tourBtn" type="button" data-tip="Take the tour"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span class="lb">Take the tour</span></button>
+   <button class="nv" id="colBtn" type="button" data-tip="Expand"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg><span class="lb">Collapse</span></button>
+  </div>
+</aside>
+<div>
+  <div class="topbar"><h1 id="ttl">Today</h1><button id="refresh">↻ Refresh brief</button></div>
+  <main class="wrap" id="view"></main>
+</div>
+</div>
+<div class="log" id="log" aria-live="polite"></div>
+<script>
+{
+/* ---------- Portable logic module ---------- */
+const STAGES=['New','Qualifying','Needs human','Quoted','Won','Lost'];
+const SPEC={
+ 'Drilling tool':['Tool type','Diameter (mm)','Rig model / torque','Soil condition','Quantity','Site location','Required by'],
+ 'Forging':['Component','Material grade','Dimensions / drawing','Weight per piece','Quantity','Heat treatment & tests','Required by'],
+ 'Flange':['Type & size','Material grade','Pressure class','Quantity','Test certificate','Delivery location','Required by']};
+const completeness=l=>{const f=SPEC[l.cat];return Math.round(f.filter(k=>l.spec[k]).length/f.length*100)};
+function reduce(s,a){if(a.type==='tick')return {...s,done:{...s.done,[a.key]:!s.done[a.key]}};
+ const leads=s.leads.map(l=>{if(l.id!==a.id)return l;const n={...l};
+  if(a.type==='takeover'){n.owner=a.user;n.ai='Paused (human)';n.stage='Needs human';}
+  if(a.type==='toggleAI'){n.ai=n.ai==='Active'?'Paused':'Active';}
+  if(a.type==='assign'){n.owner=a.user;}
+  if(a.type==='move'){n.stage=a.stage;if(['Won','Lost'].includes(a.stage))n.ai='Stopped';}
+  if(a.type==='reply'){n.msgs=[...n.msgs,{out:1,by:a.user,t:a.text,at:'now'}];n.log=[`now · Person · Replied; ${a.keep?'AI keeps handling'+(n.reason?' · escalation ended ('+n.reason+')':''):'AI on hold'}`,...(n.log||[])];if(a.keep){n.ai='Active';n.reason='';if(n.stage==='Needs human')n.stage='Qualifying'}else n.ai='Paused (human)';}
+  return n});return {...s,leads}}
+/* ---------- Sample data (products from Titan's drilling-tool and forging catalogues; customers invented) ---------- */
+const L=(id,name,city,src,cat,cls,stage,owner,ai,reason,spec,msgs,due)=>({id,name,city,src,cat,cls,stage,owner,ai,reason,spec,msgs,due});
+let state={done:{},leads:[
+ L(1,'Shreeji Foundations','Pune','IndiaMART','Drilling tool','HOT','Needs human','Unassigned','Paused (escalated)','Asked for price',
+  {'Tool type':'Bucket for clay, double bottom','Diameter (mm)':'1200','Rig model / torque':'220 kN (HD)','Soil condition':'Soft, watery clay','Quantity':'2','Site location':'Hinjewadi, Pune','Required by':''},
+  [{t:'Need 1200 dia clay bucket for our rig, 2 nos. What is the rate?',at:'10:02'},{out:1,by:'AI',t:'Thank you for contacting Titan Steel & Engineers. To recommend the right version, what is your rig\'s max torque?',at:'10:02'},{t:'220 kN. Site at Hinjewadi. Rate please, urgent',at:'10:09'},{out:1,by:'AI',t:'Noted: our Heavy Duty version suits 200–250 kN rigs. I\'ve passed this to our sales team for pricing; they will call you shortly.',at:'10:09'}],'Today 11:00'),
+ L(2,'Vardhan Valves','Ahmedabad','Website','Flange','HOT','Qualifying','Mirza','Active','',
+  {'Type & size':'Weld-neck, 12"','Material grade':'ASTM A105','Pressure class':'','Quantity':'40','Test certificate':'EN 10204 3.1','Delivery location':'Ahmedabad','Required by':''},
+  [{t:'Requirement of WN flanges 12 inch A105, 40 nos with 3.1 cert',at:'09:40'},{out:1,by:'AI',t:'Thanks! Which pressure class do you need (150#, 300#, 600#)? And by when do you need delivery?',at:'09:41'}],'Today 13:40'),
+ L(3,'Konkan Infra Piling','Ratnagiri','Google Ads','Drilling tool','WARM','Qualifying','Shaizad','Active','',
+  {'Tool type':'Core barrel for rock','Diameter (mm)':'900','Rig model / torque':'','Soil condition':'Hard rock','Quantity':'1','Site location':'Ratnagiri','Required by':''},
+  [{t:'Core barrel 900mm for rock',at:'Yesterday'},{out:1,by:'AI',t:'Happy to help. Which rig model will this be used on, and what is its max torque?',at:'Yesterday'},{out:1,by:'AI',t:'Following up on your core barrel enquiry. Could you share the rig model so we can suggest STD, HD or XHD?',at:'09:00'}],'Tomorrow 09:00'),
+ L(4,'Petrochem Engineering Works','Vadodara','Email','Forging','HOT','Needs human','Unassigned','Paused (escalated)','Custom forging: technical review',
+  {'Component':'Forged ring','Material grade':'F51 Duplex','Dimensions / drawing':'OD 1500 × 200 thk (drawing attached)','Weight per piece':'~1,900 kg','Quantity':'6','Heat treatment & tests':'Solution annealed, UT, IGC','Required by':'Feb 2027'},
+  [{t:'Please quote 6 nos forged rings F51 as per attached drawing. UT + IGC test required.',at:'08:15'},{out:1,by:'AI',t:'Thank you, we have received your drawing. Our technical team will review it and get back to you today.',at:'08:16'}],'Today 12:00'),
+ L(5,'Gearline Industries','Nashik','IndiaMART','Forging','WARM','New','Unassigned','Active','',
+  {'Component':'Round bar / gear blanks','Material grade':'AISI 4140','Dimensions / drawing':'Ø300','Weight per piece':'','Quantity':'','Heat treatment & tests':'','Required by':''},
+  [{t:'4140 round bar 300 dia required',at:'10:20'}],'Today 10:25'),
+ L(6,'Deccan Piling Co.','Hyderabad','IndiaMART','Drilling tool','WARM','Needs human','Mirza','Paused (escalated)','Asked for delivery date',
+  {'Tool type':'CFA auger','Diameter (mm)':'600','Rig model / torque':'180 kN (STD)','Soil condition':'Mixed','Quantity':'3','Site location':'Hyderabad','Required by':'Within 2 weeks?'},
+  [{t:'CFA 600 mm 3 nos. Can you deliver in 2 weeks?',at:'Yesterday'},{out:1,by:'AI',t:'Thanks for the details. Delivery timelines are confirmed by our sales team; I\'ve asked them to contact you.',at:'Yesterday'}],'Overdue'),
+ L(7,'Sai Pharma Equipments','Thane','Website','Flange','WARM','Quoted','Shaizad','Paused','',
+  {'Type & size':'Slip-on, 2"','Material grade':'SS 316L','Pressure class':'150#','Quantity':'200','Test certificate':'3.1','Delivery location':'Thane','Required by':'Dec 2026'},
+  [{t:'SO flange 2" 316L 150# 200 nos',at:'Mon'},{out:1,by:'Shaizad',t:'Quotation sent on email. Please confirm.',at:'Tue'},{out:1,by:'AI',t:'Hello! Just checking if you had a chance to review our quotation.',at:'Thu'}],'Fri 10:00'),
+ L(8,'R. Kulkarni','Mumbai','Google Ads','Forging','COLD','Lost','Unassigned','Stopped','',
+  {'Component':'Information only','Material grade':'','Dimensions / drawing':'','Weight per piece':'','Quantity':'','Heat treatment & tests':'','Required by':''},
+  [{t:'I am a student, need info on forging process for project',at:'Mon'},{out:1,by:'AI',t:'Thanks for your interest! You can find our process overview on titansteel.in.',at:'Mon'}],'—')
+]};
+const ME='Mirza',TEAM=['Mirza','Shaizad','Unassigned'];
+let sel=1,filter='Needs human',wq='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const tag=c=>`<span class="tag ${c}">${c}</span>`;
+const open=()=>state.leads.filter(l=>!['Won','Lost'].includes(l.stage));
+const needs=()=>state.leads.filter(l=>l.stage==='Needs human');
+function act(a,msg){state=reduce(state,a);if(msg)toast(msg);render()}
+function toast(t){const l=$('log');l.textContent=t;l.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>l.classList.remove('show'),2200)}
+/* ---------- Today ---------- */
+function Today(){const N=needs(),src=['IndiaMART','Website','Google Ads','Email'],mx=Math.max(...src.map(s=>state.leads.filter(l=>l.src===s).length));
+ const days=[['MON',23,6],['TUE',24,9],['WED',25,7],['TODAY',26,8],['FRI',27],['SAT',28],['SUN',29]];
+ const tasks=[...N.map(l=>({key:'n'+l.id,first:l.cls==='HOT',title:`${l.reason}: ${l.name}`,sub:`${l.cat} · ${Object.values(l.spec).slice(0,2).filter(Boolean).join(', ')} · ${l.src}`,lbl:l.cls,btn:'Open chat',id:l.id})),
+  {key:'q',title:'Send quotation follow-up to Sai Pharma Equipments',sub:'Quote sent Tuesday; AI reminded Thursday with no reply. A call usually works better now.',btn:'Call',id:7}];
+ const left=tasks.filter(t=>!state.done[t.key]).length;
+ const fups=state.leads.filter(l=>l.ai==='Active');
+ return `<div class="note warn"><span>⚠</span><span>WhatsApp template <b>followup_day3</b> is waiting for Meta approval. Day-3 follow-ups go by email until it is approved.</span><a href="#today">Open WhatsApp</a></div>
+ <div class="note"><span style="color:var(--blue)">ⓘ</span><div><b style="font-weight:500">Add your price policy so the AI routes pricing questions correctly.</b><p>Until then, every price question goes to the sales team.</p><button>Add price policy</button></div></div>
+ <div class="date">Thursday, November 26, 2026</div>
+ <h2 class="hello">Good morning, Mirza. ${N.length} enquiries need a person today.</h2>
+ <p class="lede">Enquiries waiting for you (hot first), follow-ups the AI is running, quotes to chase and how the automations are doing.</p>
+ <div class="row3">
+  <div class="card hero"><div style="display:flex;gap:14px;align-items:center"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><div><h2>Every enquiry answered in 1 min</h2><small>${state.leads.length} enquiries this week · 0 missed · best: 47 sec</small></div></div>
+   <div class="segs"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i></div>
+   <div style="font-size:14.5px;color:#dfe8fb">Clear the ${N.length} waiting enquiries before 1 pm to keep hot leads under 2 hours to a human call.</div></div>
+  <div class="card pad"><div class="cap"><span>THIS WEEK'S GOALS</span><a href="#today">✎ Edit</a></div>
+   ${[['Hot leads called',3,5],['Quotations sent',2,6],['Specs fully captured',5,8],['Follow-ups answered',12,20]].map(g=>`<div class="goal"><div><span>${g[0]}</span><span class="mut">${g[1]}/${g[2]}</span></div><div class="tr"><i style="width:${g[1]/g[2]*100}%"></i></div></div>`).join('')}</div>
+  <div class="card pad"><div class="cap"><span>WHERE ENQUIRIES CAME FROM</span></div>
+   ${src.map(s=>{const n=state.leads.filter(l=>l.src===s).length;return `<div class="hb"><span>${s}</span><div><i style="width:${n/mx*100}%"></i></div><b>${n}</b></div>`}).join('')}
+   <div class="mut" style="font-size:13.5px;margin-top:10px">Drilling tools ${state.leads.filter(l=>l.cat==='Drilling tool').length} · Forgings ${state.leads.filter(l=>l.cat==='Forging').length} · Flanges ${state.leads.filter(l=>l.cat==='Flange').length}</div></div>
+ </div>
+ <div class="week">${days.map(d=>`<div class="day ${d[0]==='TODAY'?'now':d[2]==null?'fut':''}">${d[0]}<b>${d[1]}</b><small>${d[2]!=null?d[2]+' enquiries':'&nbsp;'}</small></div>`).join('')}</div>
+ <div class="lh"><b style="font-weight:600">Today <span style="font-weight:400">Thu, Nov 26</span></b><span>${left} left</span></div>
+ ${tasks.map((t,i)=>`<div class="task ${t.first&&i===0?'first':''} ${state.done[t.key]?'dn':''}"><button class="chk ${state.done[t.key]?'done':''}" data-tick="${t.key}" aria-label="Mark done"></button>
+  <div><b>${esc(t.title)}</b><div class="mut">${esc(t.sub)}</div></div><div class="end">${t.lbl?`<span class="lbl">${t.lbl}</span>`:''}<button class="${i===0?'blk':''}" data-chat="${t.id}">${t.btn}</button></div></div>`).join('')}
+ <div class="two"><div class="card"><div class="hd"><h2>AI is following up</h2><span class="mut">${fups.length} active</span></div>
+  ${fups.map((l,i)=>`<div class="it"><div class="num">${i+1}</div><div><span class="chip">Spec ${completeness(l)}%</span> <span class="mut" style="font-size:13.5px">Next: ${esc(l.due)}</span><div class="t">${esc(l.name)}: ${esc(Object.values(l.spec)[0])}</div><div class="mut" style="font-size:14px">Still missing: ${SPEC[l.cat].filter(k=>!l.spec[k]).join(', ')||'nothing'}</div></div><div class="end"><button class="blk" data-chat="${l.id}">Open</button></div></div>`).join('')}</div>
+  <div class="card"><div class="hd"><h2>FlowForge automations</h2><a href="#automations"><button>Open</button></a></div>
+  ${FF.map(w=>`<div class="fl"><span><span class="dot" style="background:${w.health==='ok'?'var(--ok)':'var(--warm)'}"></span>${w.name}</span><span class="mut" style="white-space:nowrap">${w.last}</span></div>`).join('')}
+  ${APPR.filter(a=>!a.done).length?`<div class="fl"><span><span class="dot" style="background:#6e4ff0"></span>${APPR.filter(a=>!a.done).length} AI replies waiting for approval</span><a href="#automations" style="color:var(--blue);text-decoration:none">Review</a></div>`:''}</div></div>`}
+/* ---------- FlowForge (Titan workflows, agents, approvals) ---------- */
+const FF=[
+ {id:'WF-T01',name:'New enquiry: intake & welcome',trig:'DocType event · CRM Lead · After insert',health:'ok',last:'2 min ago',runs:142,ok:99.3,
+  steps:[['t','CRM Lead created'],['k','Contact Deduper'],['i','AI active (automation source)?'],['a','Translator'],['a','Enquiry Qualifier'],['s','Save qualification'],['s','Create approval: Welcome (Titan Desk)']]},
+ {id:'WF-T02',name:'Customer replied on WhatsApp',trig:'DocType event · WA Message · After insert (Incoming)',health:'ok',last:'2 min ago',runs:212,ok:99.1,
+  steps:[['t','WA Message received'],['a','Message Classifier (ignore?)'],['i','AI active on lead?'],['w','Wait 60 s for follow-on messages'],['s','Get conversation (Titan Desk)'],['a','Translator'],['a','Enquiry Qualifier'],['i','Escalate?'],['a','Reply Writer · 3 options'],['s','Create approval (Titan Desk)']]},
+ {id:'WF-T03',name:'Follow-up scheduler',trig:'Schedule · every 15 minutes · business hours read from Titan Desk',health:'ok',last:'Next 10:45',runs:96,ok:100,
+  steps:[['t','Every 15 min'],['s','Read Titan Desk settings'],['s','Get documents: leads due'],['l','Loop over leads'],['i','Inside 24 h?'],['a','Reply Writer · 3 options'],['s','Create approval: Follow-up (Titan Desk)']]},
+ {id:'WF-T04',name:'Escalation: notify sales',trig:'DocType event · Titan Desk Event · Escalated',health:'ok',last:'3 today',runs:31,ok:100,
+  steps:[['t','Lead escalated'],['c','Notify salesperson: reason + summary'],['w','Wait for response target (5 min)'],['i','Replied?'],['c','Notify managers']]},
+ {id:'WF-T05',name:'Email enquiries (GoDaddy inbox)',trig:'DocType event · Communication · After insert (Received)',health:'warn',last:'Retrying',runs:58,ok:94.8,
+  steps:[['t','Email received'],['a','Translator'],['a','Enquiry Qualifier'],['s','Save qualification'],['a','Reply Writer · 3 options'],['s','Create approval: Email (Titan Desk)']]},
+ {id:'WF-T06',name:'Knowledge index refresh',trig:'Schedule · every 30 minutes',health:'ok',last:'10:30',runs:48,ok:100,
+  steps:[['t','Every 30 min'],['s','List knowledge changed since last run'],['l','Loop over entries and items'],['a','Embed text'],['s','Update search index']]},
+ {id:'WF-T07',name:'Zoho sync',trig:'Schedule · every 15 minutes',health:'ok',last:'10:45',runs:96,ok:100,
+  steps:[['t','Every 15 min'],['s','Get Zoho leads changed'],['s','Upsert lead (Titan Desk)'],['i','Test lead? skip push']]},
+ {id:'WF-T08',name:'Approval outcome',trig:'DocType event · Titan Desk Event · Approval decided',health:'ok',last:'09:58',runs:37,ok:100,
+  steps:[['t','Approval decided'],['s','Record option chosen, edited or rejected']]}];
+const FFA=[['Enquiry Qualifier','Gemini · gemini-2.5-flash','Reads the chat, fills the Titan Spec Template for the product line, classifies HOT/WARM/COLD and decides whether to escalate.',['Get documents','Search product knowledge']],
+ ['Reply Writer','Gemini · gemini-2.5-flash','Writes the next WhatsApp/email message as three options (Short, Standard, Detailed): one or two questions for missing fields. Guardrails: no prices, stock, delivery dates or order confirmations.',['Search product knowledge']],
+ ['Message Classifier','Gemini · gemini-2.5-flash','Marks promotions, broadcasts and system notices as ignored, and flags a photo or document that needs a person.',[]],
+ ['Translator','Gemini · gemini-2.5-flash','Turns Hinglish, Hindi or Marathi into plain English for sales; keeps grades, units and numbers exact.',[]],
+ ['Contact Deduper','Custom · Python','Deterministic match on phone, email and company so IndiaMART, Ads and website copies of one enquiry become one lead.',[]]];
+const APPR=[{id:'APR-T11',lead:2,txt:'Thanks! Which pressure class do you need for the 12" A105 weld-neck flanges: 150#, 300# or 600#?'},
+ {id:'APR-T12',lead:5,txt:'Thank you for your enquiry. For the 4140 round bar Ø300, how many pieces or what total weight do you need, and in what length?'}];
+const KC={w:'#8a8a8a',t:'#f59e0b',a:'#8b5cf6',k:'#0ea5e9',s:'#14b8a6',i:'#8a8a8a',l:'#8a8a8a',p:'#e11d48',c:'#f97316'};
+function Automations(){const pend=APPR.filter(a=>!a.done);
+ return `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start"><h2 class="hello" style="margin-top:0">Automations run on FlowForge</h2><a href="flowforge.html"><button class="blk" type="button">Open FlowForge</button></a></div><p class="lede">The enquiry desk is driven by these FlowForge workflows on the same site. Edit them in the FlowForge builder; this page shows their health and anything waiting for you.</p>
+ <div class="note"><span>ⓘ</span><div><b style="font-weight:500">Replies waiting for approval have moved to <a href="#approvals" style="margin:0;color:inherit;text-decoration:underline">Approvals</a> and the Inbox.</b><p>One card per message, with the Short, Standard and Detailed drafts as options.</p></div></div>
+ <div class="card" style="margin-bottom:14px">${FF.map(w=>`<div class="it" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b style="font-weight:500">${w.name}</b><div class="mut" style="font-size:13px">${w.id} · ${w.trig}</div></div><div class="mut" style="font-size:13px;white-space:nowrap"><span class="dot" style="background:${w.health==='ok'?'var(--ok)':'var(--warm)'}"></span>${w.runs} runs · ${w.ok}% ok · ${w.last}</div></div>
+  <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px">${w.steps.map((s,i)=>`${i?'<span class="mut" style="font-size:11px">›</span>':''}<span class="chip" style="background:var(--soft);color:var(--ink)"><span class="dot" style="background:${KC[s[0]]};width:7px;height:7px;margin-right:5px"></span>${s[1]}</span>`).join('')}</div></div>`).join('')}</div>
+ <div class="row3" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${FFA.map(a=>`<div class="card pad"><div class="cap"><span>AGENT</span><span>${a[1]}</span></div><b style="font-weight:600;font-size:16px">${a[0]}</b><p class="mut" style="font-size:14px;margin:6px 0 8px">${a[2]}</p>${a[3].map(s=>`<span class="chip" style="margin-right:4px">${s}</span>`).join('')||'<span class="mut" style="font-size:13px">No LLM, no skills</span>'}</div>`).join('')}</div>`}
+/* ---------- Inbox ---------- */
+function InboxV1(){const LS=state.leads.filter(l=>filter==='All'||(filter==='AI active'?l.ai==='Active':l.stage===filter)).filter(l=>!wq||l.name.toLowerCase().includes(wq));
+ if(!LS.find(l=>l.id===sel)&&LS[0])sel=LS[0].id;const l=state.leads.find(x=>x.id===sel),f=SPEC[l.cat];
+ const ini=n=>n.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),AV=['#25a35a','#3a76f0','#d9822b','#8e5bd6','#d14a6a','#169c8f','#b5651d','#5b7fa6'],avc=x=>AV[x.id%AV.length];
+ const last=x=>x.msgs[x.msgs.length-1],ai=l.ai==='Active',tick='<svg class="tk" viewBox="0 0 18 11"><path d="M1 6l3 3 6-7M7 9l1 1 7-8"/></svg>';
+ const sys=l.reason?`<div class="wsys">AI paused · escalated to sales: ${esc(l.reason)}</div>`:l.ai.startsWith('Paused')?`<div class="wsys">AI paused · ${esc(l.owner)} is handling this chat</div>`:'';
+ return `<h2 class="hello" style="margin-top:0">${needs().length} conversations need a person</h2><p class="lede">WhatsApp and email chats, with the AI's requirement sheet beside each one.</p>
+ <div class="inbox wa"><div class="card lst"><div class="whd"><b>Chats</b><span class="mut" style="font-size:13px">Titan WhatsApp Business</span></div>
+  <div class="wsrch"><input id="wq" placeholder="Search or start a new chat" value="${esc(wq)}" aria-label="Search chats"></div>
+  <div class="tabs">${['Needs human','AI active','All'].map(x=>`<button class="${x===filter?'on':''}" data-f="${x}">${x}</button>`).join('')}</div>
+  ${LS.map(x=>{const m=last(x),un=!m.out&&x.stage!=='Lost';return `<div class="wl ${x.id===sel?'sel':''}" data-sel="${x.id}" tabindex="0"><span class="wav" style="background:${avc(x)}">${ini(x.name)}</span>
+   <div class="wb"><div class="wr1"><span class="wn">${esc(x.name)}</span><span class="wt ${un?'g':''}">${esc(m.at)}</span></div>
+   <div class="wr2"><span class="wm">${m.out?(m.by==='AI'?'<i class="aitag">AI</i> ':'✓✓ '):''}${esc(m.t)}</span>${un?'<span class="wu">1</span>':x.cls==='HOT'?'<span class="tag HOT">HOT</span>':''}</div></div></div>`}).join('')||'<p class="mut" style="padding:16px">No chats.</p>'}</div>
+ <div class="card thr wchat"><div class="wch"><span class="wav" style="background:${avc(l)}">${ini(l.name)}</span><div style="flex:1;min-width:0"><b>${esc(l.name)}</b><div class="mut" style="font-size:12.5px">${esc(l.city)} · via ${esc(l.src)} · ${ai?'<span style="color:#1fa855">AI assistant replying</span>':'Human mode'}</div></div>
+  <button class="wib" data-a="toggleAI" data-id="${l.id}">${ai?'Pause AI':'Resume AI'}</button><button class="blk" data-a="takeover" data-id="${l.id}">Take over</button></div>
+  <div class="msgs wbg"><div class="wday">TODAY</div><div class="wsys" style="background:light-dark(#fdf4c5,#2a2a1a)">Messages are logged to the CRM Lead · the AI follows Titan's guardrails</div>
+   ${l.msgs.map((m,i)=>`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${esc(m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`).join('')}${sys}</div>
+  <form class="cmp wcmp" id="cf"><button type="button" class="wic" aria-label="Emoji">☺</button><button type="button" class="wic" aria-label="Attach">＋</button><input id="ci" placeholder="Type a message as Mirza (pauses the AI)" aria-label="Reply"><button class="wsend" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></form></div>
+ <div class="card pad spec"><div style="display:flex;justify-content:space-between;gap:8px"><div><h2 style="font-size:17px">Requirement sheet</h2><div class="mut" style="font-size:13px">${esc(l.cat)} · ${completeness(l)}% captured</div></div>${tag(l.cls)}</div>
+  <div style="height:6px;background:var(--line);border-radius:3px;margin:10px 0"><i style="display:block;height:100%;width:${completeness(l)}%;background:#25a35a;border-radius:3px"></i></div>
+  <dl>${f.map(k=>`<dt>${k}</dt><dd>${l.spec[k]?esc(l.spec[k]):'<span class="miss">Missing (AI will ask)</span>'}</dd>`).join('')}</dl>
+  <h3>Status</h3><dl><dt>Stage</dt><dd>${esc(l.stage)}</dd><dt>AI</dt><dd>${esc(l.ai)}</dd><dt>Owner</dt><dd>${esc(l.owner)}</dd><dt>Next follow-up</dt><dd>${esc(l.due)}</dd>${l.reason?`<dt>Escalated</dt><dd class="miss">${esc(l.reason)}</dd>`:''}</dl>
+  <div class="acts"><select data-a="assign" data-id="${l.id}" aria-label="Assign to">${TEAM.map(t=>`<option value="${t}" ${t===l.owner?'selected':''}>${t==='Unassigned'?'Unassigned':'Owner: '+t}</option>`).join('')}</select><a href="#calendar"><button type="button">Book a call</button></a></div></div></div>`}
+/* ---------- Pipeline ---------- */
+function PipelineV1(){return `<h2 class="hello" style="margin-top:0">${open().length} open enquiries</h2><p class="lede">Each card shows how much of the spec the AI has collected and who owns it.</p>
+ <div class="board">${STAGES.map(s=>{const c=state.leads.filter(l=>l.stage===s);return `<div class="col"><h3><span>${s}</span><span class="mut">${c.length}</span></h3>
+ ${c.map(l=>`<div class="jc"><div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(l.name)}</b>${tag(l.cls)}</div><div class="mut">${esc(l.cat)} · ${esc(Object.values(l.spec)[0])}</div>
+ <div class="tr"><i style="width:${completeness(l)}%"></i></div><div class="mut">Spec ${completeness(l)}% · ${esc(l.owner)}</div>${l.reason?`<div style="margin-top:6px"><span class="chip">${esc(l.reason)}</span></div>`:''}
+ <div class="acts"><select data-a="move" data-id="${l.id}" aria-label="Move stage">${STAGES.map(t=>`<option ${t===s?'selected':''}>${t}</option>`).join('')}</select><button data-chat="${l.id}">Chat</button></div></div>`).join('')}</div>`}).join('')}</div>`}
+
+/* ---------- WhatsApp (WhatsApp app) ---------- */
+const WAT=[['ack_new_enquiry','Utility','Approved','Hi {{contact_name}}, thanks for your enquiry to Titan Steel & Engineers about {{product}}. We\'ll ask a couple of questions to prepare your quote.'],
+ ['followup_day3','Utility','Pending','Hi {{contact_name}}, following up on your {{product}} enquiry. Could you share {{missing_field}} so we can proceed?'],
+ ['quote_reminder','Utility','Pending','Hi {{contact_name}}, our quotation {{quotation_no}} for {{product}} is with you. Any questions? Reply here or call {{sales_phone}}.'],
+ ['handover_to_sales','Utility','Approved','Hi {{contact_name}}, {{salesperson}} from Titan will call you today about your {{product}} enquiry.']];
+const WST=[['Pending','#9aa0a6'],['Sent','#9aa0a6'],['Delivered','#53bdeb'],['Read','#1fa855'],['Failed','#d43d2a']];
+function WhatsApp(){const pill=(t,c)=>`<span style="font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:${c}1f;color:${c};white-space:nowrap">${t}</span>`;
+ const step=(n,t,d)=>`<div style="display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)"><span class="num" style="background:#25d36622;color:#128c4f">${n}</span><div><b style="font-weight:500">${t}</b><div class="mut" style="font-size:14px">${d}</div></div></div>`;
+ return `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start"><div><h2 class="hello" style="margin-top:0">WhatsApp Business</h2><p class="lede">Runs on the open-source <a href="https://github.com/frappe/whatsapp" style="color:var(--blue)">WhatsApp app</a> app on your site, connected to Meta's WhatsApp Business Cloud API.</p></div><a href="#inbox"><button class="blk" type="button">Open chats</button></a></div>
+ <div class="kpis"><div class="kpi"><span>WA Account</span><b style="font-size:18px">Titan Sales</b><span>Phone ID linked · default account</span></div><div class="kpi"><span>Webhook</span><b style="font-size:18px;color:var(--ok)">Verified</b><span>messages, template status</span></div><div class="kpi"><span>Templates approved</span><b>${WAT.filter(t=>t[2]==='Approved').length}/${WAT.length}</b><span>synced daily from Meta</span></div><div class="kpi"><span>Messages today</span><b>142</b><span>3 failed · 0 waiting</span></div></div>
+ <div class="two" style="margin-top:0"><div class="card pad"><h2 style="font-size:18px;margin-bottom:4px">How a message flows</h2>
+  ${step(1,'Customer messages Titan','Meta posts the event to <code>/api/method/whatsapp.whatsapp.webhook.handler</code>. The app checks the signature with the app secret and routes it to the WA Account by phone number ID.')}
+  ${step(2,'Saved in the platform','It becomes a <b>WA Message</b>; a first-time sender also gets a <b>WA Profile</b>. The message is linked to the CRM Lead and a realtime <code>whatsapp_message</code> event updates this inbox instantly.')}
+  ${step(3,'FlowForge picks it up','The “customer replied on WhatsApp” workflow runs on the new WA Message: the Enquiry Qualifier updates the spec, and the Reply Writer drafts the next question or hands the lead to sales.')}
+  ${step(4,'Reply goes out','FlowForge (or a salesperson in the inbox) creates and submits an outgoing WA Message; the app sends it through the Cloud API.')}
+  ${step(5,'Status comes back',`Meta status webhooks move the message through ${WST.map(w=>pill(w[0],w[1])).join(' ')}. Failures and every API call are written to <b>WA Log</b>.`)}</div>
+ <div class="card pad"><h2 style="font-size:18px">The 24-hour rule</h2><p class="mut" style="font-size:14px;margin:6px 0 12px">Meta only allows free-form messages within 24 hours of the customer's last message. Outside that window, only an <b>approved template</b> can be sent, so first contact and late follow-ups use templates.</p>
+  <div style="display:grid;gap:8px"><div class="card" style="padding:10px 12px;border-color:#25d36655"><b style="font-weight:500">Within 24 h</b><div class="mut" style="font-size:13.5px">AI or salesperson sends free text, e.g. “Which pressure class: 150#, 300# or 600#?”</div></div>
+  <div class="card" style="padding:10px 12px;border-color:#c98a0a55"><b style="font-weight:500">After 24 h / first contact</b><div class="mut" style="font-size:13.5px">Follow-up scheduler sends <code>followup_day3</code> or <code>ack_new_enquiry</code> with the lead's details filled in.</div></div></div>
+  <h2 style="font-size:18px;margin-top:16px">Notifications channel</h2><p class="mut" style="font-size:14px;margin:6px 0 0">The app adds <b>WhatsApp</b> as a channel in the Notification doctype. Titan uses it for “handover_to_sales” when a lead turns HOT. Sends run in the background after the save, so a failed send never blocks a document.</p></div></div>
+ <div class="card" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--line)"><div><h2 style="font-size:18px">Templates and what they're used for</h2><div class="mut" style="font-size:13px">Outside WhatsApp's 24-hour window only an approved template can be sent. Give each purpose one template and map its placeholders to lead fields; approvers see the filled preview.</div></div><button type="button" id="waSync">Sync from Meta</button></div>
+  <div class="scroll"><table class="tt wtt"><thead><tr><th>Template</th><th>Meta status</th><th>Used for</th><th>Placeholders → lead fields</th><th>Preview (Vardhan Valves)</th></tr></thead><tbody>
+  ${WAT.map(t=>{const tp=TP.find(x=>x.tpl===t[0]),n=((TPL[t[0]]||'').match(/\{\{\d\}\}/g)||[]).length;return `<tr><td><code>${t[0]}</code><div class="mut" style="font-size:12px">${t[1]}</div></td><td>${pill(t[2],t[2]==='Approved'?'#1fa855':t[2]==='Rejected'?'#d43d2a':'#c98a0a')}</td>
+   <td><select data-x="tpurp" data-t="${t[0]}" aria-label="Purpose of ${t[0]}"><option value="">Not used</option>${PURP.map(p=>`<option ${tp?.p===p?'selected':''}>${p}</option>`).join('')}</select>${tp&&t[2]!=='Approved'?'<div class="wwarn">Waiting for Meta approval: approvals for this purpose are blocked until then</div>':''}</td>
+   <td>${[...Array(n)].map((_,i)=>`<label class="mapl">{{${i+1}}} <select data-x="tmap" data-t="${t[0]}" data-i="${i}" ${tp?'':'disabled'}>${FIELDS.map(f=>`<option ${tp?.map[i]===f?'selected':''}>${f}</option>`).join('')}</select></label>`).join('')}</td>
+   <td class="pv">${tp?fill(t[0],state.leads.find(l=>l.id===2)):'<span class="mut">Choose a purpose to map and preview</span>'}</td></tr>`}).join('')}</tbody></table></div></div>
+ <div class="two"><div class="card pad"><h2 style="font-size:18px;margin-bottom:8px">What the app provides</h2><table><tbody>
+  ${[['WA Settings','Webhook verify token, app secret, Graph API version (v23.0)'],['WA Account','Titan number: app ID, business ID, phone ID, access token'],['WA Message','Every incoming and outgoing message, with status and linked document'],['WA Profile','One per customer number and display name'],['WA Template','Approved templates with named {{variables}}'],['WA Log','Webhooks, API calls, sends and errors'],['API','send_message, send_template, get_messages, react_to_message, get_sendable_templates'],['UI','@whatsapp/ui Vue components, used by this inbox']].map(r=>`<tr><td style="white-space:nowrap"><b style="font-weight:500">${r[0]}</b></td><td class="mut">${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>
+ <div class="card pad"><h2 style="font-size:18px;margin-bottom:8px">Setup checklist</h2><ol class="mut" style="font-size:14px;padding-left:18px;margin:0;display:grid;gap:6px">
+  <li>Meta Business app with the WhatsApp product; use a System User token (the API Setup token expires in 24 h).</li><li>Fill WA Settings and create the WA Account for Titan's number.</li>
+  <li>Register the webhook URL on Meta and subscribe to <code>messages</code> and <code>message_template_status_update</code> (site must be on HTTPS).</li><li>Run “Check Webhook Subscription”, then sync templates.</li><li>Submit the four Titan templates for approval.</li></ol>
+  <h2 style="font-size:16px;margin:16px 0 6px">Limits to plan for</h2><ul class="mut" style="font-size:14px;padding-left:18px;margin:0;display:grid;gap:4px"><li>All WA doctypes are System Manager only today; role-based access is on the app's roadmap, so this desk talks to it through server-side APIs.</li><li>WhatsApp Flows, media download and webhook retry are planned, not yet in the app.</li></ul></div></div>`}
+/* ---------- Calendar ---------- */
+const KIND={call:['Calls','#2b63c6'],ai:['AI follow-ups','#8b5cf6'],quote:['Quote due','#c98a0a'],dlv:['Customer needed-by','#2f8a57']};
+const CAL={view:'week',hide:false,ev:[
+ {d:'2026-11-23',h:null,t:'Quote: Sai Pharma 316L flanges',k:'quote'},{d:'2026-11-24',h:11,t:'Call Shaizad / Konkan Infra',k:'call'},{d:'2026-11-24',h:null,t:'Quote: Vardhan Valves WN flanges',k:'quote'},
+ {d:'2026-11-25',h:15,t:'Site visit: Gearline, Nashik',k:'call'},{d:'2026-11-26',h:10,t:'AI follow-up: Gearline (qty)',k:'ai'},{d:'2026-11-26',h:12,t:'Petrochem: technical review',k:'call'},
+ {d:'2026-11-26',h:13,t:'AI follow-up: Vardhan (class)',k:'ai'},{d:'2026-11-27',h:9,t:'AI follow-up: Konkan (rig model)',k:'ai'},{d:'2026-11-27',h:10,t:'AI reminder: Sai Pharma quote',k:'ai'},
+ {d:'2026-11-28',h:11,t:'AI follow-up: Gearline',k:'ai'},{d:'2026-11-05',h:16,t:'Call: Shreeji Foundations',k:'call'},{d:'2026-11-12',h:null,t:'Quote: Shreeji clay bucket',k:'quote'},
+ {d:'2026-11-18',h:14,t:'Call: Deccan Piling',k:'call'},{d:'2026-12-10',h:null,t:'Needed by: Deccan CFA augers',k:'dlv'},{d:'2026-12-01',h:null,t:'Needed by: Sai Pharma flanges',k:'dlv'}],
+ un:[{id:'u1',lead:1,t:'Call Shreeji Foundations',s:'Asked for price · 1200 mm HD clay bucket ×2'},{id:'u2',lead:4,t:'Technical call: Petrochem',s:'F51 forged rings, drawing attached'},{id:'u3',lead:6,t:'Call Deccan Piling',s:'Wants CFA 600 mm in 2 weeks: confirm delivery'},{id:'u4',lead:7,t:'Chase Sai Pharma quote',s:'No reply since Tuesday'}]};
+const D0=new Date(2026,10,26),fmt=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const HRS=[9,10,11,12,13,14,15,16,17,18,19],h12=h=>`${h>12?h-12:h} ${h>=12?'PM':'AM'}`;
+const evs=(d,h)=>CAL.ev.filter(e=>e.d===d&&(h===undefined||e.h===h)&&!(CAL.hide&&e.k==='ai'));
+const chip=e=>`<span class="ev ${e.k==='ai'?'ai':''}" title="${esc(e.t)}"><i style="background:${KIND[e.k][1]}"></i>${e.h!=null&&CAL.view==='month'?`<span class="mut">${h12(e.h)}</span> `:''}${esc(e.t)}</span>`;
+function Calendar(){const mon=add(D0,-3),days=[...Array(7)].map((_,i)=>add(mon,i)),now=new Date(),nh=now.getHours()+now.getMinutes()/60;
+ const week=`<div class="wk"><div class="hd tm" style="text-align:right">Kolkata</div>${days.map(d=>`<div class="hd ${fmt(d)===fmt(D0)?'now':''}">${d.toLocaleDateString('en-IN',{weekday:'short'})} ${d.getDate()}</div>`).join('')}
+  <div class="tm pl">All day</div>${days.map(d=>`<div class="pl slot" data-slot="${fmt(d)}|">${evs(fmt(d),null).map(chip).join('')}</div>`).join('')}
+  ${HRS.map(h=>`<div class="tm">${h12(h)}</div>${days.map(d=>`<div class="slot" data-slot="${fmt(d)}|${h}">${fmt(d)===fmt(D0)&&nh>=h&&nh<h+1?`<div class="nowl" style="top:${(nh-h)*100}%"></div>`:''}${evs(fmt(d),h).map(chip).join('')}</div>`).join('')}`).join('')}</div>`;
+ const start=add(new Date(2026,10,1),-((new Date(2026,10,1).getDay()+6)%7));
+ const month=`<div class="mo">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dh">${d}</div>`).join('')}${[...Array(42)].map((_,i)=>{const d=add(start,i);return `<div class="slot ${d.getMonth()!==10?'out':''} ${fmt(d)===fmt(D0)?'td':''}" data-slot="${fmt(d)}|"><div class="dn"><span>${d.getDate()}</span></div>${evs(fmt(d)).sort((a,b)=>(a.h??-1)-(b.h??-1)).map(chip).join('')}</div>`}).join('')}</div>`;
+ return `<div class="calw"><div class="card unl"><h2>Calls to schedule <span class="mut" style="font-weight:400">${CAL.un.length}</span></h2><div class="mut" style="font-size:13.5px">Drag onto a time to book it. The AI pauses follow-ups for that lead until the call.</div>
+  ${CAL.un.map(u=>`<div class="uc" draggable="true" data-un="${u.id}"><b>${esc(u.t)}</b><div class="mut" style="font-size:13px">${esc(u.s)}</div></div>`).join('')||'<p class="mut">All calls are booked.</p>'}
+  <div class="cap" style="margin-top:18px"><span>THIS WEEK</span></div>${Object.entries(KIND).map(([k,[l,c]])=>{const n=CAL.ev.filter(e=>e.k===k&&e.d>=fmt(mon)&&e.d<=fmt(add(mon,6))).length;return `<div class="hb"><span>${l}</span><div><i style="width:${Math.min(100,n*20)}%;background:${c}"></i></div><b>${n}</b></div>`}).join('')}</div>
+ <div class="card" style="overflow:hidden"><div class="calh"><h2>November <span class="mut" style="font-weight:400">2026</span></h2><button data-cal="today">Today</button><span class="sp"></span>
+  ${Object.values(KIND).map(([l,c])=>`<span class="lg"><i style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block"></i>${l}</span>`).join('')}
+  <button data-cal="hide">${CAL.hide?'Show':'Hide'} AI follow-ups</button><div class="seg"><button class="${CAL.view==='week'?'on':''}" data-cal="week">Week</button><button class="${CAL.view==='month'?'on':''}" data-cal="month">Month</button></div></div>
+  ${CAL.view==='week'?week:month}</div></div>`}
+function bindCal(){document.querySelectorAll('[data-un]').forEach(u=>u.ondragstart=e=>e.dataTransfer.setData('text/plain',u.dataset.un));
+ document.querySelectorAll('.slot').forEach(s=>{s.ondragover=e=>{e.preventDefault();s.classList.add('over')};s.ondragleave=()=>s.classList.remove('over');
+  s.ondrop=e=>{e.preventDefault();const u=CAL.un.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(!u)return;const [d,h]=s.dataset.slot.split('|');
+   CAL.ev.push({d,h:h===''?null:+h,t:u.t,k:'call'});CAL.un=CAL.un.filter(x=>x!==u);const l=state.leads.find(x=>x.id===u.lead);if(l){l.owner='Mirza';l.ai='Paused (call booked)';l.due=`${d.slice(8)} Nov${h?' '+h12(+h):''}`}
+   toast(`Booked: ${u.t}${h?' at '+h12(+h):''}. AI paused for this lead`);render()}})}
+/* ---------- 1.1.0 additions (plan: docs/releases/1.1.0__developer-report-fixes/plan.md) ---------- */
+const EXT={
+ 1:{enq:'Need a 1200 mm clay bucket for our rig, 2 pcs. What is the rate?',enqOrig:'1200 dia clay bucket chahiye rig ke liye, 2 nos. Rate kya hai?',sum:'Piling contractor in Pune needs 2 heavy-duty 1200 mm clay buckets for a 220 kN rig. Asked for the price twice; urgent.',specOrig:{'Soil condition':'naram, paani wali clay','Quantity':'2 nos'}},
+ 2:{enq:'Requirement of weld-neck flanges, 12 inch, A105, 40 pcs with 3.1 certificate.',enqOrig:'Requirement of WN flanges 12 inch A105, 40 nos with 3.1 cert',sum:'Valve maker in Ahmedabad: 40 WN flanges 12" A105 with 3.1. Pressure class and date missing.'},
+ 3:{enq:'Core barrel 900 mm for rock.',enqOrig:'Core barrel 900mm rock ke liye',sum:'Rock coring, 900 mm, 1 pc. Rig model not shared yet.'},
+ 4:{enq:'Please quote 6 forged rings in F51 as per the attached drawing. UT and IGC tests required.',enqOrig:'Please quote 6 nos forged rings F51 as per attached drawing. UT + IGC test required.',sum:'Custom duplex ring forging with drawing; needs technical review before any reply.'},
+ 5:{enq:'4140 round bar, 300 mm diameter, required.',enqOrig:'4140 round bar 300 dia chahiye',sum:'Round bar enquiry; quantity and length missing.'},
+ 6:{enq:'CFA auger 600 mm, 3 pcs. Can you deliver in 2 weeks?',enqOrig:'CFA 600 mm 3 nos. 2 hafte mein delivery ho jayegi?',sum:'Asked for a delivery date; sent a photo of their worn auger.',specOrig:{'Required by':'2 hafte mein?'}},
+ 7:{enq:'Slip-on flange 2" 316L 150#, 200 pcs.',enqOrig:'SO flange 2" 316L 150# 200 nos',sum:'Quotation sent Tuesday; reminder Thursday, no reply.'},
+ 8:{enq:'I am a student and need information on the forging process for a project.',enqOrig:'I am a student, need info on forging process for project',sum:'Not a buyer.'},
+ 9:{enq:'Test enquiry: 50 slip-on flanges 4 inch.',enqOrig:'Test: 50 SO flange 4"',sum:'Team test lead from a test number.'}};
+state.leads.push(L(9,'Shree (test number)','Pune','WhatsApp','Flange','WARM','Qualifying','Mirza','Active','',
+ {'Type & size':'Slip-on, 4"','Material grade':'','Pressure class':'','Quantity':'50','Test certificate':'','Delivery location':'','Required by':''},
+ [{t:'Test: 50 SO flange 4"',at:'11:02'}],'Today 15:00'));
+state.leads.forEach(l=>{Object.assign(l,EXT[l.id]||{});l.log=l.log||[];l.test=l.id===9;l.archived=false});
+state.leads.find(l=>l.id===4).msgs.splice(1,0,{media:{kind:'doc',name:'F51-ring-drawing.pdf',size:'1.2 MB'},t:'Drawing attached',at:'08:15'});
+state.leads.find(l=>l.id===6).msgs.push({media:{kind:'img',caption:'Our current auger: teeth worn out. Same size needed.'},t:'',at:'Yesterday'});
+state.leads.find(l=>l.id===3).msgs.push({t:'🎉 Year-end offer! 20% off on all hardware. Reply STOP to opt out. – Shree Traders',at:'09:30',ign:'Promotion / broadcast'});
+state.leads.find(l=>l.id===1).log=['10:09 · Automation · Escalated: Asked for price','10:02 · Automation · Temperature set to HOT','10:02 · Automation · Product line set to Drilling tool'];
+state.leads.find(l=>l.id===6).log=['Yesterday · Automation · Escalated: Asked for delivery date'];
+
+const TPL={ack_new_enquiry:'Hi {{1}}, thanks for your enquiry to Titan Steel & Engineers about {{2}}. We\'ll ask a couple of questions to prepare your quote.',
+ followup_day3:'Hi {{1}}, following up on your {{2}} enquiry. Could you share the remaining details so we can proceed? You can also see our range at {{3}}.',
+ quote_reminder:'Hi {{1}}, our quotation for {{2}} is with you. Any questions? Reply here or write to {{3}}.',
+ handover_to_sales:'Hi {{1}}, {{2}} from Titan will call you today about your enquiry.'};
+const PURP=['Welcome','Follow-up','Quote reminder','Late reply'],FIELDS=['Contact name','Product line','Company website','Company email','Lead owner'];
+let TP=[{p:'Welcome',tpl:'ack_new_enquiry',map:['Contact name','Product line']},{p:'Follow-up',tpl:'followup_day3',map:['Contact name','Product line','Company website']},
+ {p:'Quote reminder',tpl:'quote_reminder',map:['Contact name','Product line','Company email']},{p:'Late reply',tpl:'handover_to_sales',map:['Contact name','Lead owner']}];
+const SET={sup:true,supStart:'2026-12-08',supWeeks:5,supEnd:'12 Jan 2027',web:'www.titansteel.in',mail:'info@titansteel.in',tests:['+91 98•••• 1101','+91 98•••• 4420'],review:90};
+const fieldVal=(l,f)=>({'Contact name':l.name.split(' ')[0],'Product line':l.cat.toLowerCase(),'Company website':SET.web,'Company email':SET.mail,'Lead owner':l.owner==='Unassigned'?'our sales team':l.owner})[f]||'';
+const fill=(tpl,l)=>{const p=TP.find(x=>x.tpl===tpl);return (TPL[tpl]||'').replace(/\{\{(\d)\}\}/g,(m,i)=>`<b>${esc(fieldVal(l,p?.map[i-1]))}</b>`)};
+let APX=[
+ {id:'APR-0141',lead:2,why:'Customer replied on WhatsApp 6 min ago',win:true,pick:1,edit:null,done:0,opts:[
+  ['Short','Which pressure class do you need: 150#, 300# or 600#?'],
+  ['Standard','Thanks! Which pressure class do you need for the 12" A105 weld-neck flanges: 150#, 300# or 600#? And by when should they reach Ahmedabad?'],
+  ['Detailed','Thank you for the details. To prepare your quotation for 40 weld-neck flanges, 12", ASTM A105 with EN 10204 3.1 certificates, please confirm the pressure class (150#, 300# or 600#), the facing (RF or RTJ) and the date you need them in Ahmedabad.']]},
+ {id:'APR-0142',lead:5,why:'Follow-up due · last customer message 26 h ago',win:false,pick:1,edit:null,done:0,tsel:'followup_day3',opts:[
+  ['Short','How many pieces of 4140 Ø300 do you need?'],
+  ['Standard','Thank you for your enquiry. For the 4140 round bar Ø300, how many pieces or what total weight do you need, and in what length?'],
+  ['Detailed','Thank you for your enquiry for AISI 4140 round bar, Ø300 mm. To prepare an offer, please share the quantity (pieces or total weight), cut length, and whether you need it hardened and tempered.']]},
+ {id:'APR-0143',lead:9,why:'Customer replied on WhatsApp',win:true,pick:1,edit:null,done:0,opts:[
+  ['Short','Which material grade?'],['Standard','Thanks! Which material grade and pressure class do you need for the 4" slip-on flanges?'],['Detailed','Thank you. For 50 slip-on flanges, 4", please share the material grade, pressure class and delivery location.']]}];
+const CATI=[['Crankshaft Forgings','TSE-FRG-CRANK'],['EN19 / 4140 / 42CrMo4 Forged Round Bar and Shaft','TSE-FRG-EN19'],['EN24 / 4340 Forged Round Bar and Shaft','TSE-FRG-EN24'],['EN31 / 52100 Forged Rod and Roll','TSE-FRG-EN31'],['EN36 / 8620 / 20MnCr5 Forged Bar','TSE-FRG-EN36'],['EN8 / C45 Forged Round Bar and Shaft','TSE-FRG-EN8'],['Fluid End Forgings (frac pump)','TSE-FRG-FLUID'],['Forged Block, Square, Rectangular Bar and Flat','TSE-FRG-BLK'],['Forged Rings','TSE-FRG-RING'],['Gear Blanks','TSE-FRG-GEAR'],['Hollow Bars','TSE-FRG-HOLLOW'],['Shafts with Steps','TSE-FRG-STEP'],['Discs and Pancakes','TSE-FRG-DISC'],['Open-die Forgings','TSE-FRG-ODF']];let catSel=0;
+let ADMIN=false;const seeTest=()=>ADMIN;let apF='All',apSel=new Set(),langOrig=false,pf={temp:'All',ai:'All',esc:false,arch:false},kbTab='catalogue',kbDue=false,catDemo='items';
+const pend=()=>APX.filter(a=>!a.done&&(ADMIN||!state.leads.find(l=>l.id===a.lead).test));
+const live=()=>state.leads.filter(l=>!l.archived&&(!l.test||ADMIN));
+const logL=(l,who,t)=>l.log.unshift(`now · ${who} · ${t}`);
+function act2(fn,msg){fn();if(msg)toast(msg);render()}
+
+/* approval card: inline in the Inbox or on the Approvals page */
+function apCard(a,inline){const l=state.leads.find(x=>x.id===a.lead),o=a.opts[a.pick],txt=a.edit??o[1];
+ return `<div class="apc ${inline?'inl':''}" data-apid="${a.id}">
+ <div class="aph">${inline?'':`<input type="checkbox" data-x="apsel" data-ap="${a.id}" ${apSel.has(a.id)?'checked':''} aria-label="Select ${a.id}">`}<div style="flex:1;min-width:0"><b>${inline?'Reply waiting for your approval':esc(l.name)}</b> ${l.test?'<span class="chip tst">Test</span>':''}
+  <div class="mut" style="font-size:12.5px">${esc(a.why)} · ${a.id} · from FlowForge</div></div>${inline?'':`<button data-chat="${l.id}" type="button">Open chat</button>`}</div>
+ ${inline?'':`<div class="apq">“${esc(l.msgs.filter(m=>!m.out).slice(-1)[0]?.t||'')}”</div>`}
+ <div class="opts" role="tablist" aria-label="Draft options">${a.opts.map((x,i)=>`<button role="tab" aria-selected="${i===a.pick}" class="${i===a.pick?'on':''}" data-x="pick" data-ap="${a.id}" data-i="${i}">${x[0]}</button>`).join('')}<span class="mut" style="font-size:12px;margin-left:auto">Pick one; you can edit it</span></div>
+ ${a.win?`<textarea data-x="edit" data-ap="${a.id}" rows="${inline?3:4}" aria-label="Message to send">${esc(txt)}</textarea>
+  <div class="mut" style="font-size:12.5px">Within WhatsApp's 24-hour window: this text is sent as written.</div>`
+ :`<div class="draftro"><span class="mut" style="font-size:12px">Draft (${o[0]}), for reference</span><div>${esc(txt)}</div></div><div class="note warn" style="margin:6px 0"><span>⚠</span><div><b style="font-weight:500">Outside the 24-hour window.</b> WhatsApp only allows an approved template here, so the text above will <b>not</b> be sent. Choose the template to send instead.</div></div>
+  <div class="tplrow"><label>Template <select data-x="tsel" data-ap="${a.id}">${TP.map(t=>{const ok=(WAT.find(w=>w[0]===t.tpl)||[])[2]==='Approved';return `<option value="${t.tpl}" ${t.tpl===a.tsel?'selected':''} ${ok?'':'disabled'}>${t.p} · ${t.tpl}${ok?'':' (waiting for Meta)'}</option>`}).join('')}</select></label></div>
+  <div class="prev"><span class="mut" style="font-size:12px">Preview, filled from the lead</span><div class="bub">${fill(a.tsel,l)}</div></div>`}
+ <div class="apb"><button class="blk" data-x="approve" data-ap="${a.id}">${a.win?'Approve & send':'Send template'}</button><button data-x="reject" data-ap="${a.id}">Reject all options</button></div></div>`}
+
+function Approvals(){const P=pend(),list=P.filter(a=>apF==='All'?!state.leads.find(l=>l.id===a.lead).test:apF==='Outside 24h'?!a.win:state.leads.find(l=>l.id===a.lead).test);
+ return `<h2 class="hello" style="margin-top:0">${P.filter(a=>!state.leads.find(l=>l.id===a.lead).test).length} replies waiting</h2><p class="lede">One card per message. Pick one of the drafts (Short, Standard or Detailed), adjust it if needed, and send. Only one option can ever be sent.</p>
+ ${SET.sup?'':''}
+ <div class="card"><div class="tabs">${['All','Outside 24h',...(ADMIN?['Test leads']:[])].map(x=>`<button class="${x===apF?'on':''}" data-x="apf" data-v="${x}">${x}</button>`).join('')}
+  <span style="margin-left:auto;display:flex;gap:6px;align-items:center">${apSel.size?`<span class="mut" style="font-size:13px">${apSel.size} selected</span><button data-x="bulkrej">Reject selected</button>`:'<span class="mut" style="font-size:13px">Tick cards to reject several at once</span>'}</span></div>
+  <div class="apl">${list.map(a=>apCard(a,false)).join('')||'<p class="mut" style="padding:16px 20px;margin:0">Nothing waiting here.</p>'}</div></div>`}
+
+function Inbox(){const LS=live().filter(l=>filter==='All'||(filter==='AI active'?l.ai==='Active':l.stage===filter)).filter(l=>!wq||l.name.toLowerCase().includes(wq));
+ if(!LS.find(l=>l.id===sel)&&LS[0])sel=LS[0].id;const l=state.leads.find(x=>x.id===sel),f=SPEC[l.cat];
+ const ini=n=>n.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),AV=['#25a35a','#3a76f0','#d9822b','#8e5bd6','#d14a6a','#169c8f','#b5651d','#5b7fa6'],avc=x=>AV[x.id%AV.length];
+ const last=x=>[...x.msgs].reverse().find(m=>!m.ign)||x.msgs[0],ai=l.ai==='Active',tick='<svg class="tk" viewBox="0 0 18 11"><path d="M1 6l3 3 6-7M7 9l1 1 7-8"/></svg>';
+ const ap=pend().find(a=>a.lead===l.id),escd=!!l.reason;
+ const sys=l.reason?`<div class="wsys">AI on hold · escalated to sales: ${esc(l.reason)}</div>`:l.ai.startsWith('Paused')?`<div class="wsys">AI on hold · ${esc(l.owner)} is handling this chat</div>`:'';
+ const msg=(m,i)=>m.ign?`<div class="wign">Ignored · ${esc(m.ign)} · <span class="mut">${esc(m.t)}</span> <button data-x="unign" data-i="${i}">Un-ignore</button></div>`
+  :`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${m.media?(m.media.kind==='img'?`<span class="mimg" role="img" aria-label="Photo from customer">📷 Photo</span>`:`<span class="mdoc">📄 ${esc(m.media.name)} <span class="mut">${esc(m.media.size)}</span></span>`):''}${m.media?.caption?`<span>${esc(m.media.caption)}</span>`:''}${esc(m.media&&!m.t?'':m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`;
+ return `<h2 class="hello" style="margin-top:0">${live().filter(x=>x.stage==='Needs human'&&!x.test).length} conversations need a person</h2><p class="lede">WhatsApp and email chats, with the AI's requirement sheet beside each one. Replies waiting for approval appear right in the chat.</p>
+ <div class="inbox wa"><div class="card lst"><div class="whd"><b>Chats</b><span class="mut" style="font-size:13px">Titan WhatsApp Business</span></div>
+  <div class="wsrch"><input id="wq" placeholder="Search or start a new chat" value="${esc(wq)}" aria-label="Search chats"></div>
+  <div class="tabs">${['Needs human','AI active','All'].map(x=>`<button class="${x===filter?'on':''}" data-f="${x}">${x}</button>`).join('')}</div>
+  ${LS.map(x=>{const m=last(x),un=!m.out&&x.stage!=='Lost',pa=pend().some(a=>a.lead===x.id);return `<div class="wl ${x.id===sel?'sel':''}" data-sel="${x.id}" tabindex="0"><span class="wav" style="background:${avc(x)}">${ini(x.name)}</span>
+   <div class="wb"><div class="wr1"><span class="wn">${esc(x.name)} ${x.test?'<span class="chip tst">Test</span>':''}</span><span class="wt ${un?'g':''}">${esc(m.at)}</span></div>
+   <div class="wr2"><span class="wm">${m.out?(m.by==='AI'?'<i class="aitag">AI</i> ':'✓✓ '):''}${m.media?'📎 ':''}${esc(m.t||m.media?.caption||'')}</span>${pa?'<span class="chip apchip">Approve</span>':un?'<span class="wu">1</span>':x.cls==='HOT'?'<span class="tag HOT">HOT</span>':''}</div></div></div>`}).join('')||'<p class="mut" style="padding:16px">No chats.</p>'}</div>
+ <div class="card thr wchat"><div class="wch"><span class="wav" style="background:${avc(l)}">${ini(l.name)}</span><div class="whn"><b>${esc(l.name)}</b>${l.test?' <span class="chip tst">Test</span>':''}<div class="mut">${esc(l.city)} · ${esc(l.src)} · ${ai?'<span style="color:#1fa855">AI replying</span>':escd?'Escalated':'AI on hold'}</div></div>
+  ${escd?`<button class="blk" data-x="handled" data-id="${l.id}" title="Ends the escalation and hands the lead back to the AI">Mark handled</button>`:`<button class="${ai?'wib':'blk'}" data-x="${ai?'pause':'resume'}" data-id="${l.id}">${ai?'Pause AI':'Resume AI'}</button>`}
+  <details class="more"><summary class="wib" aria-label="More actions">⋯</summary><div class="menu"><button data-a="takeover" data-id="${l.id}">Take over (assign to me)</button><button data-x="archive" data-id="${l.id}">Archive lead</button></div></details></div>
+  <div class="msgs wbg"><div class="wday">TODAY</div>
+   ${l.msgs.map(msg).join('')}${sys}</div>
+  ${ap?apCard(ap,true):''}
+  <form class="cmp wcmp" id="cf"><button type="button" class="wic" aria-label="Attach">＋</button><input id="ci" placeholder="Type a message as Mirza" aria-label="Reply">
+   <label class="keep" title="${escd?'Escalated lead: tick to hand it back to the AI after your reply':'Untick to put the AI on hold after your reply'}"><input type="checkbox" id="keep" ${escd?'':'checked'}> AI keeps handling this lead</label>
+   <button class="wsend" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></form></div>
+ <div class="card pad spec">
+  ${l.reason||l.sum?`<div class="ctx">${l.reason?`<div class="ctxr"><b>Escalated: ${esc(l.reason)}</b></div>`:''}${l.sum?`<div><span class="mut" style="font-size:12px">AI SUMMARY</span><div>${esc(langOrig?l.sum:l.sum)}</div></div>`:''}</div>`:''}
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><h2 style="font-size:17px">Requirement sheet</h2><div class="mut" style="font-size:13px">${esc(l.cat)} · ${completeness(l)}% captured</div></div><span>${tag(l.cls)}</span></div>
+  <div class="seg" role="group" aria-label="Language"><button class="${langOrig?'':'on'}" data-x="lang" data-v="en">English</button><button class="${langOrig?'on':''}" data-x="lang" data-v="orig">View original</button></div>
+  <div style="height:6px;background:var(--line);border-radius:3px;margin:10px 0"><i style="display:block;height:100%;width:${completeness(l)}%;background:#25a35a;border-radius:3px"></i></div>
+  <h3 style="margin-top:6px">Enquiry</h3><p class="enq">${esc(langOrig?l.enqOrig:l.enq)}</p>
+  <dl>${f.map(k=>{const v=langOrig&&l.specOrig?.[k]?l.specOrig[k]:l.spec[k];return `<dt>${k}</dt><dd>${v?esc(v):'<span class="miss">Missing (AI will ask)</span>'}</dd>`}).join('')}</dl>
+  <h3>Status</h3><dl><dt>Stage</dt><dd>${esc(l.stage)}</dd><dt>AI</dt><dd>${esc(l.ai)}</dd><dt>Owner</dt><dd>${esc(l.owner)}</dd><dt>Next follow-up</dt><dd>${esc(l.due)}</dd></dl>
+  <h3>Activity</h3><ul class="act">${l.log.slice(0,4).map(x=>`<li>${esc(x)}</li>`).join('')||'<li class="mut">No changes yet</li>'}</ul>
+  <div class="acts"><select data-a="assign" data-id="${l.id}" aria-label="Assign to">${TEAM.map(t=>`<option value="${t}" ${t===l.owner?'selected':''}>${t==='Unassigned'?'Unassigned':'Owner: '+t}</option>`).join('')}</select><a href="#calendar"><button type="button">Book a call</button></a></div></div></div>`}
+
+function Pipeline(){const T=live(),base=(pf.arch?state.leads.filter(l=>l.archived):T).filter(l=>(pf.temp==='All'||l.cls===pf.temp)&&(pf.ai==='All'||(pf.ai==='Active'?l.ai==='Active':l.ai.startsWith('Paused')))&&(!pf.esc||l.reason));
+ const chips=(k,vals)=>vals.map(v=>`<button class="${pf[k]===v?'on':''}" data-x="pf" data-k="${k}" data-v="${v}">${v}</button>`).join('');
+ const lastIn=l=>[...l.msgs].reverse().find(m=>!m.out&&!m.ign);
+ return `<h2 class="hello" style="margin-top:0">${T.filter(l=>!['Won','Lost'].includes(l.stage)).length} open enquiries</h2><p class="lede">Stage is set by sales; Hot / Warm / Cold is set by the AI. Both are shown on every card.</p>
+ <div class="card pfil"><div class="tabs">${chips('temp',['All','HOT','WARM','COLD'])}<span class="sep"></span>${chips('ai',['All','Active','On hold'].map(v=>v==='On hold'?'Paused':v))}<span class="sep"></span>
+  <button class="${pf.esc?'on':''}" data-x="pft" data-k="esc">Escalated only</button><button class="${pf.arch?'on':''}" data-x="pft" data-k="arch">Archived</button></div></div>
+ <div class="board">${STAGES.map(s=>{const c=base.filter(l=>l.stage===s);return `<div class="col"><h3><span>${s}</span><span class="mut">${c.length}</span></h3>
+ ${c.map(l=>{const m=lastIn(l);return `<div class="jc ${l.archived?'arch':''}"><div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(l.name)}</b><span>${l.test?'<span class="chip tst">Test</span> ':''}${tag(l.cls)}</span></div><div class="mut">${esc(l.cat)} · ${esc(Object.values(l.spec)[0])}</div>
+ <div class="tr"><i style="width:${completeness(l)}%"></i></div><div class="mut">Requirement ${completeness(l)}% · ${esc(l.owner)}</div>
+ <div class="kv"><span class="pill ${l.ai==='Active'?'ok':'hold'}">AI ${l.ai==='Active'?'active':esc(l.ai.replace('Paused','on hold'))}</span>${l.reason?`<span class="chip">${esc(l.reason)}</span>`:''}</div>
+ ${m?`<div class="lastm">“${esc((m.t||m.media?.caption||'').slice(0,70))}” <span class="mut">${esc(m.at)}</span></div>`:''}
+ <div class="mut" style="font-size:12.5px">Next follow-up: ${esc(l.due)}</div>
+ <div class="acts">${l.archived?`<button data-x="restore" data-id="${l.id}">Restore</button>`:`<select data-a="move" data-id="${l.id}" aria-label="Move stage">${STAGES.map(t=>`<option ${t===s?'selected':''}>${t}</option>`).join('')}</select><button data-chat="${l.id}">Chat</button>${l.ai!=='Active'&&l.ai!=='Stopped'?`<button data-x="resume" data-id="${l.id}">Resume AI</button>`:''}`}</div></div>`}).join('')}</div>`}).join('')}</div>`}
+
+const KB=[{t:'FAQ',q:'Do you supply EN 10204 3.1 certificates?',a:'Yes. A 3.1 mill test certificate comes with every flange and forging on request.',kw:['3.1','MTC','test certificate'],own:'Mirza',rev:'2 Dec 2026',aud:'Customer'},
+ {t:'FAQ',q:'What is your delivery time for standard flanges?',a:'Usually 2–3 weeks from order confirmation; sales confirms exact dates.',kw:['delivery','lead time','kitne din'],own:'Shaizad',rev:'1 Aug 2026',aud:'Customer',due:1},
+ {t:'Policy',q:'Payment terms',a:'50% advance, balance before dispatch.',kw:['payment','advance'],own:'Shaizad',rev:'15 Nov 2026',aud:'Internal'},
+ {t:'Product note',q:'Heavy-duty clay bucket: when to recommend',a:'For rigs of 200–250 kN in clay or silt. Always confirm rig torque first.',kw:['bucket','HD','clay'],own:'Mirza',rev:'10 Jul 2026',aud:'Customer',due:1}];
+function Knowledge(){const tabs=[['catalogue','Catalogue'],['faq','FAQs'],['Product note','Product notes'],['Document','Documents'],['Policy','Policies']];
+ const ent=KB.filter(e=>(kbTab==='faq'?e.t==='FAQ':e.t===kbTab)&&(!kbDue||e.due));
+ return `<h2 class="hello" style="margin-top:0">Knowledge</h2><p class="lede">What sales and the automation may use: the ERPNext catalogue, FAQs, notes, documents and policies. FlowForge searches it by meaning.</p>
+ <div class="tabs kbt">${tabs.map(([k,v])=>`<button class="${kbTab===k?'on':''}" data-x="kbt" data-v="${k}">${v}</button>`).join('')}<span style="margin-left:auto"></span><button class="${kbDue?'on':''}" data-x="kbdue">Review due (${KB.filter(e=>e.due).length})</button></div>
+ ${kbTab==='catalogue'?`<div class="seg" style="margin:10px 0"><button class="${catDemo==='empty'?'on':''}" data-x="cat" data-v="empty">Demo: groups chosen, no items</button><button class="${catDemo==='items'?'on':''}" data-x="cat" data-v="items">Demo: with items</button></div>
+  ${catDemo==='empty'?`<div class="card empty2"><b>No items to show yet</b><p>Item Groups chosen: <b>Flanges</b>, <b>Forgings</b>. They contain no <b>enabled sales Items</b> in ERPNext. Tick “Is Sales Item” and untick “Disabled” on the Items, or choose other groups in <a href="#settings">Settings</a>.</p></div>`
+  :`<div class="cat2"><div class="card catl"><div class="catf"><input placeholder="Search name, code or description" aria-label="Search items"><select aria-label="Item Group"><option>Titan · Forgings</option></select></div>
+   <div class="catsc" tabindex="0" aria-label="Items">${CATI.map((c,i)=>`<button class="cr ${i===catSel?'cur':''}" data-x="catsel" data-i="${i}"><b>${esc(c[0])}</b><span class="mut">${esc(c[1])} · Titan · Forgings</span></button>`).join('')}</div></div>
+  <div class="card pad catd"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b style="font-size:17px;font-weight:600">${esc(CATI[catSel][0])}</b><div class="mut" style="font-size:13px">${esc(CATI[catSel][1])} · Titan · Forgings · Nos</div></div><span class="chip">Product line: Forging</span></div>
+   <h3 style="font-size:14px;margin:14px 0 6px">Titan catalogue fields (new on ERPNext Item)</h3><dl class="kdl"><dt>Grade and equivalents</dt><dd>As per customer drawing</dd><dt>Size range</dt><dd>Not published; confirm with sales</dd><dt>Supply condition</dt><dd>Forged and proof or finish machined as per drawing</dd><dt>Testing and documents</dt><dd>MTC, UT and dimensional report on request</dd></dl><p class="mut" style="font-size:12.5px">The list on the left scrolls on its own; this panel stays in view.</p></div></div>`}`
+ :`<div class="card">${ent.map(e=>`<div class="it" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b style="font-weight:500">${esc(e.q)}</b> ${e.due?'<span class="chip due">Review due</span>':''}<div style="margin-top:4px">${esc(e.a)}</div>
+  <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${e.kw.map(k=>`<span class="chip">${esc(k)}</span>`).join('')}</div></div>
+  <div class="mut" style="font-size:12.5px;text-align:right">Owner ${esc(e.own)}<br>Reviewed ${esc(e.rev)}<br>${e.aud==='Internal'?'Internal only':'Customer-facing'}<br>${e.due?`<button style="margin-top:6px" data-x="reviewed" data-q="${esc(e.q)}">Mark reviewed</button>`:''}</div></div></div>`).join('')||'<p class="mut" style="padding:16px 20px;margin:0">Nothing here.</p>'}</div>`}`}
+
+function Settings(){return `<h2 class="hello" style="margin-top:0">Settings</h2><p class="lede">Titan Desk Settings: one place for the rules both the desk and FlowForge follow.</p>
+ <div class="sgrid">
+ <div class="card pad"><h3 class="sh">Supervised mode</h3><label class="row"><input type="checkbox" data-x="sup" ${SET.sup?'checked':''}> On: every automated message waits in Approvals</label><dl class="kdl"><dt>Start</dt><dd>${SET.supStart}</dd><dt>Weeks</dt><dd>${SET.supWeeks}</dd><dt>Ends</dt><dd>${SET.supEnd}</dd></dl><p class="mut" style="font-size:13px">Manual replies by sales still go out directly.</p></div>
+ <div class="card pad"><h3 class="sh">Follow-up timing <span class="chip">Used by FlowForge</span></h3><dl class="kdl"><dt>Business hours</dt><dd>09:00–19:00, Mon–Sat</dd><dt>Default intervals</dt><dd>4, 24, 72, 168 hours</dd><dt>Maximum follow-ups</dt><dd>4</dd></dl><p class="mut" style="font-size:13px">Each salesperson can override these on their own Settings page. FlowForge reads them; there is no second copy in FlowForge.</p></div>
+ <div class="card pad span2"><h3 class="sh">WhatsApp templates by purpose</h3><p class="mut" style="font-size:13px;margin:0">Set on the <a href="#whatsapp">WhatsApp</a> page, next to each template and its Meta approval status.</p></div>
+ <div class="card pad"><h3 class="sh">Test leads <span class="chip">Admins only</span></h3><p class="mut" style="font-size:13px;margin-top:0">Leads from these numbers are marked Test. Only Titan Desk Admins see and work on them (Inbox, Pipeline, Approvals) and can delete or reset them; sales users never see them and they are left out of every count.</p><label class="row"><input type="checkbox" data-x="admin" ${ADMIN?'checked':''}> Prototype: view as Titan Desk Admin</label>${SET.tests.map(n=>`<span class="chip" style="margin:0 4px 4px 0;display:inline-block">${n}</span>`).join('')}<div style="display:flex;gap:6px;margin-top:8px"><input placeholder="+91…" aria-label="Add test number" style="flex:1"><button data-x="addtest">Add</button></div></div>
+ <div class="card pad"><h3 class="sh">Company details for messages</h3><dl class="kdl"><dt>Website</dt><dd>${SET.web}</dd><dt>Email</dt><dd>${SET.mail}</dd><dt>Knowledge review every</dt><dd>${SET.review} days</dd></dl></div>
+ </div>`}
+
+function EscCard(){const R2=[['Asked for price',5],['Photo + query',3],['Complaint',2],['PI / PO requested',2],['Dispatch date',1]],mx=5;
+ return `<div class="card" style="margin-top:14px"><div class="hd" style="display:flex;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:8px"><h2 style="font-size:18px">Escalations this week</h2><span class="mut">Target: first reply within 5 minutes</span></div>
+ <div class="escg"><div>${R2.map(([r,n])=>`<div class="eb"><span>${r}</span><i style="width:${n/mx*100}%"></i><b>${n}</b></div>`).join('')}</div>
+ <div class="escm"><div><span class="mut">Median first reply</span><b>4 min</b></div><div><span class="mut">Slowest</span><b>38 min</b></div><div><span class="mut">Within target</span><b>9 of 13</b></div></div></div></div>`}
+
+const BANNER=()=>SET.sup?`<div class="supb">Supervised mode until ${SET.supEnd}: automated WhatsApp messages wait in <a href="#approvals">Approvals</a>; nothing reaches a customer without a person's approval.</div>`:'';
+
+/* actions */
+$('view').addEventListener('click',e=>{const t=e.target.closest('[data-x]');if(!t)return;t.closest('details.more')?.removeAttribute('open');const x=t.dataset.x,id=+t.dataset.id,l=state.leads.find(q=>q.id===id),a=APX.find(q=>q.id===t.dataset.ap);
+ if(x==='pick'){a.pick=+t.dataset.i;a.edit=null;render()}
+ else if(x==='approve'){a.done=1;const L2=state.leads.find(q=>q.id===a.lead);L2.msgs.push(a.win?{out:1,by:'AI (approved by Mirza)',t:a.edit??a.opts[a.pick][1],at:'now'}:{out:1,by:'Template (approved by Mirza)',t:fill(a.tsel,L2).replace(/<[^>]+>/g,''),at:'now'});logL(L2,'Person','Approved '+a.opts[a.pick][0]+(a.win?'':' as template '+a.tsel));apSel.delete(a.id);toast(a.win?`Sent the ${a.opts[a.pick][0]} option; the other options are closed`:'Template sent; the draft text was not sent');render()}
+ else if(x==='reject'){a.done=1;const L2=state.leads.find(q=>q.id===a.lead);logL(L2,'Person','Rejected all options (escalation reason unchanged)');toast('Rejected. The reason is saved on the approval; the lead\'s escalation reason is unchanged');render()}
+ else if(x==='apsel'){t.checked?apSel.add(t.dataset.ap):apSel.delete(t.dataset.ap);render()}
+ else if(x==='bulkrej'){apSel.forEach(i=>APX.find(q=>q.id===i).done=1);toast(`Rejected ${apSel.size} approvals`);apSel.clear();render()}
+ else if(x==='apf'){apF=t.dataset.v;render()}
+ else if(x==='resume'||x==='handled')act2(()=>{const r=l.reason;l.ai='Active';l.reason='';if(l.stage==='Needs human')l.stage='Qualifying';logL(l,'Person',(x==='handled'?'Marked handled':'Resumed AI')+(r?` · escalation ended (${r})`:''))},x==='handled'?`Marked handled; AI resumed on ${l.name}`:`AI resumed on ${l.name}`)
+ else if(x==='pause')act2(()=>{l.ai='Paused (human)';logL(l,'Person','Paused AI')},`AI on hold for ${l.name}`)
+ else if(x==='archive')act2(()=>{l.archived=true;l.ai='Stopped';l.reason='';logL(l,'Person','Archived')},`${l.name} archived · find it under Pipeline › Archived`)
+ else if(x==='restore')act2(()=>{l.archived=false;l.ai='Paused';logL(l,'Person','Restored')},`${l.name} restored`)
+ else if(x==='unign'){const L2=state.leads.find(q=>q.id===sel);delete L2.msgs[+t.dataset.i].ign;toast('Message counted again');render()}
+ else if(x==='lang'){langOrig=t.dataset.v==='orig';render()}
+ else if(x==='pf'){pf[t.dataset.k]=t.dataset.v;render()}
+ else if(x==='pft'){pf[t.dataset.k]=!pf[t.dataset.k];render()}
+ else if(x==='kbt'){kbTab=t.dataset.v;render()}
+ else if(x==='kbdue'){kbDue=!kbDue;render()}
+ else if(x==='cat'){catDemo=t.dataset.v;render()}
+ else if(x==='catsel'){const sc=document.querySelector('.catsc')?.scrollTop||0;catSel=+t.dataset.i;render();const n=document.querySelector('.catsc');if(n)n.scrollTop=sc}
+ else if(x==='reviewed'){const k=KB.find(q=>q.q===t.dataset.q);k.due=0;k.rev='today';toast('Marked reviewed');render()}
+ else if(x==='sup'){SET.sup=t.checked;render()}
+ else if(x==='admin'){ADMIN=t.checked;toast(ADMIN?'Viewing as admin: test leads visible':'Viewing as sales: test leads hidden');render()}
+ else if(x==='addtest')toast('Prototype: number would be added and matching leads marked Test')});
+$('view').addEventListener('input',e=>{const t=e.target;if(t.dataset.x==='edit'){APX.find(q=>q.id===t.dataset.ap).edit=t.value}});
+$('view').addEventListener('change',e=>{const t=e.target;if(t.dataset.x==='tsel'){APX.find(q=>q.id===t.dataset.ap).tsel=t.value;render()}
+ if(t.dataset.x==='tpurp'){const name=t.dataset.t,p=t.value,n=((TPL[name]||'').match(/\{\{\d\}\}/g)||[]).length,old=TP.find(x=>x.tpl===name);TP=TP.filter(x=>x.tpl!==name&&x.p!==p);if(p)TP.push({p,tpl:name,map:old?.map||FIELDS.slice(0,n)});toast(p?`${name} is now the ${p} template`:`${name} is no longer used`);render()}
+ if(t.dataset.x==='tmap'){const tp=TP.find(x=>x.tpl===t.dataset.t);tp.map[+t.dataset.i]=t.value;render()}});
+
+const R={approvals:['Approvals',Approvals],knowledge:['Knowledge',Knowledge],settings:['Settings',Settings],whatsapp:['WhatsApp',WhatsApp],calendar:['Calendar',Calendar],today:['Today',Today],inbox:['Inbox',Inbox],pipeline:['Pipeline',Pipeline],automations:['FlowForge',Automations]};
+const FOOT=`<details><summary>How this maps to the build (prototype notes)</summary><ul class="mut"><li><b>1.1.0 (plan docs/releases/1.1.0__developer-report-fixes/plan.md):</b> Approvals page and Inbox card with Short/Standard/Detailed options, edit before send, template + filled preview outside 24 h (C1–C5); Resume AI, Mark handled resumes, "AI keeps handling this lead" on manual reply (B2–B4); English / View original (D1); photos and files in chat, ignored messages (G3, G4); AI summary and reason on top, activity trail (G5, G1); Pipeline filters, AI status, last message, Archive/Restore, test chip (G2, E2, E4); catalogue list scrolls in its own panel, empty states, Titan catalogue fields (F1–F3); Knowledge keywords, owner, review due (G6, G8); WhatsApp page: templates by purpose with mapping and preview (C4); Settings: test numbers (admins only), company details, timing used by FlowForge (E2, G12, G9); supervised banner (G10); Escalations card on Today (G13); FlowForge page with Titan workflows and agents (G14); sidebar sections Sell / Automate / Run, placeholders removed, Enquiries (CRM) in the backlog (G15).</li>
+<li><b>CRM Lead</b> (CRM) + custom fields: ai_class, ai_status, product_category, spec_json, spec_completeness, escalation_reason, next_followup.</li>
+<li><b>WA Message</b> (WhatsApp app) linked to the CRM Lead; incoming messages arrive by Meta webhook, outgoing ones are submitted WA Messages sent via the Cloud API. FlowForge only sends when ai_status is Active.</li>
+<li><b>Titan Spec Template</b> DocType: fields the AI must collect per product line (drilling tools, forgings, flanges).</li>
+<li><b>FlowForge</b> (same site): FF Workflows WF-T01–T05, agents Enquiry Qualifier and Reply Writer on the Gemini credential, the custom agent Contact Deduper, and the “Assign to user” action. Supervised-mode replies are FF Approvals; approving resumes the run.</li>
+<li>Served as a Vue SPA (frappe-ui) at <code>/titan-desk</code>; buttons call whitelisted APIs: take_over, toggle_ai, assign, move_stage, send_reply, daily_brief.</li></ul>
+<p class="mut">Prototype: sample data, nothing is saved or sent.</p></details>`;
+function render(){const k=R[location.hash.slice(1)]?location.hash.slice(1):'today';$('ttl').textContent=R[k][0];$('view').innerHTML=BANNER()+R[k][1]()+(k==='today'?EscCard():'')+FOOT;
+ document.querySelectorAll('.nv[data-r]').forEach(a=>a.classList.toggle('on',a.dataset.r===k));if(k==='calendar')bindCal();$('nInbox').textContent=live().filter(l=>l.stage==='Needs human'&&!l.test).length||'';$('nAppr').textContent=pend().filter(a=>!state.leads.find(l=>l.id===a.lead).test).length||''}
+$('view').addEventListener('click',e=>{if(e.target.id==='waSync'){toast('Synced templates from Meta · statuses updated');return}const cb=e.target.closest('[data-cal]');if(cb){const a=cb.dataset.cal;if(a==='hide')CAL.hide=!CAL.hide;else if(a==='today')CAL.view='week';else CAL.view=a;render();return}
+ const ap=e.target.closest('[data-appr]');if(ap){const a=APPR.find(x=>x.id===ap.dataset.appr);a.done=1;
+ if(ap.dataset.d==='approve'){const l=state.leads.find(x=>x.id===a.lead);l.msgs=[...l.msgs,{out:1,by:'AI (approved by Mirza)',t:a.txt,at:'now'}];toast('Approved · FlowForge run continues and sends the WhatsApp message')}else toast('Rejected · the lead moves to Needs human');
+ if(ap.dataset.d==='reject')state.leads.find(x=>x.id===a.lead).stage='Needs human';render();return}
+ const t=e.target.closest('[data-f],[data-sel],[data-tick],[data-chat],button[data-a]');if(!t)return;
+ if(t.dataset.f){filter=t.dataset.f;render()}else if(t.dataset.sel){sel=+t.dataset.sel;render()}
+ else if(t.dataset.tick)act({type:'tick',key:t.dataset.tick})
+ else if(t.dataset.chat){sel=+t.dataset.chat;filter='All';location.hash='inbox'}
+ else{const id=+t.dataset.id,n=state.leads.find(l=>l.id===id).name;if(t.dataset.a==='takeover')act({type:'takeover',id,user:ME},`${ME} took over ${n}; AI paused`);if(t.dataset.a==='toggleAI')act({type:'toggleAI',id},`AI switched on ${n}`)}});
+$('view').addEventListener('change',e=>{const t=e.target;if(!t.dataset.a)return;const id=+t.dataset.id;
+ if(t.dataset.a==='assign')act({type:'assign',id,user:t.value},`Assigned to ${t.value}`);if(t.dataset.a==='move')act({type:'move',id,stage:t.value},`Moved to ${t.value}`)});
+$('view').addEventListener('submit',e=>{e.preventDefault();const v=$('ci').value.trim(),keep=$('keep')?.checked;if(v)act({type:'reply',id:sel,user:ME,text:v,keep},keep?'Reply sent; the AI keeps handling this lead':'Reply sent; AI on hold for this lead')});
+$('view').addEventListener('input',e=>{if(e.target.id==='wq'){wq=e.target.value.toLowerCase();const p=e.target.selectionStart;render();const q=$('wq');q.focus();q.setSelectionRange(p,p)}});
+$('view').addEventListener('keydown',e=>{const r=e.target.closest('[data-sel]');if(r&&e.key==='Enter'){sel=+r.dataset.sel;render()}});
+$('refresh').onclick=()=>{render();toast('Brief refreshed')};
+const sh=document.querySelector('.app');$('colBtn').onclick=()=>{const c=!sh.classList.contains('collapsed');sh.classList.toggle('collapsed',c);$('colBtn').querySelector('.lb').textContent=c?'Expand':'Collapse';document.querySelector('.tip')?.remove()};
+document.addEventListener('pointerover',e=>{document.querySelector('.tip')?.remove();const b=e.target.closest('[data-tip]');if(!b||!sh.classList.contains('collapsed'))return;const r=b.getBoundingClientRect(),t=document.createElement('div');t.className='tip';t.textContent=b.id==='colBtn'?'Expand':b.dataset.tip;t.style.left=(r.right+8)+'px';t.style.top=(r.top+r.height/2-12)+'px';document.body.appendChild(t)});
+addEventListener('keydown',e=>{if(e.key==='['&&!e.target.closest('input,textarea,select'))$('colBtn').click()});
+
+const SV=d=>`<svg viewBox="0 0 24 24">${d}</svg>`;
+const APPS=[['Titan Enquiry Desk','#e8640c','<path d="M4 5h16v11H8l-4 4z"/>',1],['CRM','#d946ef','<path d="M4 6h16l-6 7v5l-4 2v-7z"/>'],['FlowForge','linear-gradient(135deg,#a78bfa,#7c3aed)','<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 4 4v5.5"/>'],['Helpdesk','#7c3aed','<path d="M4 7h16v4a2 2 0 0 0 0 4v2H4v-2a2 2 0 0 0 0-4z"/>'],['Desk','#6b7280','<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>'],['ERPNext','#2b7ff0','<path d="M8 6h8M8 12h6M8 18h8M8 6v12"/>']];
+function closePops(){document.querySelectorAll('.pop').forEach(p=>p.remove())}
+document.querySelector('.orgsw').addEventListener('click',e=>{e.stopPropagation();if(document.querySelector('.pop')){closePops();return}
+ const r=e.currentTarget.getBoundingClientRect(),m=document.createElement('div');m.className='pop';m.setAttribute('role','menu');
+ m.innerHTML=`<button class="opt" id="oApps" role="menuitem">${SV('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>')}Apps<span class="ar">${SV('<path d="m9 6 6 6-6 6"/>')}</span></button>
+  <button class="opt" id="oTheme" role="menuitem">${SV('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>')}Toggle theme</button>
+  <button class="opt" id="oOut" role="menuitem">${SV('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>')}Log out</button>`;
+ m.style.left=Math.max(8,r.left)+'px';m.style.top=(r.bottom+6)+'px';document.body.appendChild(m);
+ const apps=()=>{if(document.getElementById('pApps'))return;const a=$('oApps');a.classList.add('hl');const ar=a.getBoundingClientRect(),s2=document.createElement('div');s2.className='pop';s2.id='pApps';
+  s2.innerHTML=APPS.map(([n,c,ic,cur])=>`<button class="opt" data-app="${n}" style="${cur?'background:var(--soft)':''}"><span class="at" style="background:${c}">${SV(ic)}</span>${n}${cur?'<span class="cur">Current</span>':''}</button>`).join('');
+  s2.style.left=Math.min(ar.right+10,innerWidth-250)+'px';s2.style.top=Math.max(8,ar.top-6)+'px';document.body.appendChild(s2);
+  s2.onclick=ev=>{const b=ev.target.closest('[data-app]');if(!b)return;closePops();if(b.dataset.app==='FlowForge'){location.href='flowforge.html';return}toast(b.dataset.app==='Titan Enquiry Desk'?'You are in Titan Enquiry Desk':`Opens ${b.dataset.app} on the same site`)}};
+ $('oApps').onmouseenter=apps;$('oApps').onclick=ev=>{ev.stopPropagation();apps()};
+ $('oTheme').onmouseenter=$('oOut').onmouseenter=()=>{document.getElementById('pApps')?.remove();$('oApps').classList.remove('hl')};
+ $('oTheme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;d.dataset.theme=dark?'light':'dark';closePops()};
+ $('oOut').onclick=()=>{closePops();toast('Logs out of the site')}});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.pop,.orgsw'))closePops()});
+addEventListener('keydown',e=>{if(e.key==='Escape')closePops()});
+
+const GS=[['wa','Connect WhatsApp Business','Titan number on the Meta Cloud API through WhatsApp',1,'inbox'],
+ ['src','Connect enquiry sources','IndiaMART, website form and Google Ads leads into CRM',1,'pipeline'],
+ ['mail','Connect the sales inbox','GoDaddy mailbox for email enquiries and replies',1,'inbox'],
+ ['ai','Add your Gemini key','Used by the Enquiry Qualifier and Reply Writer agents',1,'automations'],
+ ['kb','Upload product knowledge','Drilling-tool and forging catalogues, grades, FAQs',1,'automations'],
+ ['spec','Review spec templates','What the AI must ask for pipes, flanges, forgings and drilling tools',1,'automations'],
+ ['price','Add your price & escalation policy','When the AI must hand over: price, delivery, drawings, bulk orders',0,'today'],
+ ['team','Invite the sales team','Add salespeople and who gets hot leads',0,'today'],
+ ['tpl','Get WhatsApp templates approved','followup_day3 and quote_reminder need Meta approval',0,'automations'],
+ ['test','Send a test enquiry','Try the full flow end to end in supervised mode',0,'inbox']];
+let gsOpen=false;
+function gsDone(){return GS.filter(g=>g[3]).length}
+function gsSide(){$('gsCnt').textContent=`${gsDone()}/${GS.length}`}
+function renderGS(){document.querySelector('.gs')?.remove();gsSide();if(!gsOpen)return;const n=gsDone(),nx=GS.find(g=>!g[3]);const el=document.createElement('section');el.className='gs';el.setAttribute('role','dialog');el.setAttribute('aria-label','Getting started');
+ el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:start;gap:10px"><div><h3>Getting started</h3><div class="sub">Welcome to Titan Enquiry Desk</div></div><div style="display:flex;gap:6px"><button id="gsSkip" style="min-height:30px;font-size:13px">Skip all</button><button id="gsX" aria-label="Close" style="min-height:30px;width:30px;padding:0">✕</button></div></div>
+  <div class="mut" style="font-size:13.5px">${n}/${GS.length} steps completed</div><div class="gsbar"><i style="width:${n/GS.length*100}%"></i></div>
+  ${GS.map(g=>`<div class="gsi ${g[3]?'dn':''} ${g===nx?'nx':''}"><span class="gsc"></span><div style="flex:1;min-width:0"><b>${g[1]}</b><div class="d">${g[3]?'Done':g[2]}</div></div>${g[3]?'':`<button class="${g===nx?'blk':''}" data-gs="${g[0]}">${g===nx?'Start':'Do it'}</button>`}</div>`).join('')}
+  ${n===GS.length?'<p class="mut" style="margin:10px 0 0">All set. The desk is ready for live enquiries.</p>':''}<button id="gsTour" style="margin-top:12px;width:100%">Take the 2-minute tour</button>`;
+ document.body.appendChild(el);
+ $('gsTour').onclick=()=>tourGo(0);$('gsX').onclick=()=>{gsOpen=false;renderGS()};$('gsSkip').onclick=()=>{GS.forEach(g=>g[3]=1);toast('All setup steps marked done');renderGS()};
+ el.querySelectorAll('[data-gs]').forEach(b=>b.onclick=()=>{const g=GS.find(x=>x[0]===b.dataset.gs);g[3]=1;toast(`Done: ${g[1]}`);location.hash=g[4];renderGS()})}
+$('gsBtn').addEventListener('click',()=>{gsOpen=!gsOpen;renderGS()});$('tourBtn').addEventListener('click',()=>tourGo(0));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&gsOpen){gsOpen=false;renderGS()}});
+renderGS();
+
+const TOUR=[
+ ['today',null,'Welcome to Titan Enquiry Desk','The desk turns every IndiaMART, website, Google Ads, WhatsApp and email enquiry into one list of what to do next, while the AI collects the requirement and follows up. This tour visits each screen and takes about two minutes.','Sample data is loaded, so every screen has eight real-looking enquiries for drilling tools, forgings and flanges.'],
+ ['today','.hero','Response promise','How fast every enquiry got its first reply this week. The AI acknowledges on WhatsApp within a minute, day or night.','The segments fill as the week goes on; clear the waiting enquiries before 1 pm to keep hot leads under two hours to a call.'],
+ ['today','.row3 > .card:nth-child(2)','This week\'s goals','Hot leads called, quotations sent, specs fully captured and follow-ups answered, against the targets your sales head sets.',null],
+ ['today','.task','Today\'s list','Enquiries that need a person, hottest first, with the reason: price asked, delivery date, drawing to review. Tick them off as you go.','Shreeji Foundations asked for a rate on two 1200 mm clay buckets, so it sits at the top.'],
+ ['today','.two > .card','AI is following up','Leads the AI is still working on, with how much of the spec it has and what is still missing. Open one to see the chat.',null],
+ ['calendar','.unl','Calls to schedule','Leads that need a call. Drag one onto a time to book it; the AI pauses follow-ups for that lead until the call.','Try dragging “Call Shreeji Foundations” onto Thursday 3 PM.'],
+ ['calendar','.calw > .card:last-child','Week and month','Calls, AI follow-ups (dashed), quote due dates and customer needed-by dates in one calendar. Hide AI follow-ups to see only people\'s work.',null],
+ ['inbox','.wa .lst','WhatsApp inbox','Every chat, with unread badges and an AI tag on messages the assistant sent. Filter to the chats that need a person.',null],
+ ['inbox','.wchat','The conversation','Read the full chat, take over with one click, or pause the AI. Anything you type pauses the AI for this customer.','Green bubbles are Titan\'s replies, marked AI assistant or the salesperson\'s name.'],
+ ['inbox','.wa .spec','Requirement sheet','What the AI has captured for this product line (grade, size, quantity, location, timeline) and what is still missing. Book a call from here.',null],
+ ['pipeline','.board','Pipeline','Every enquiry as a job card from New to Won, with spec completeness and owner. Change the stage from the card.',null],
+ ['automations','#view .card','Approvals in supervised mode','For the first weeks, each AI reply waits here for a salesperson to approve it before it goes to the customer.','Two replies are waiting: Vardhan Valves and Gearline Industries.'],
+ ['automations','#view .card + .card','Automations','The FlowForge workflows behind the desk: new enquiry intake, WhatsApp replies, follow-ups, hand-over to sales and email enquiries. Open FlowForge to edit them.',null],
+ ['whatsapp','.wa-flow, #view .two > .card','How WhatsApp works','Messages arrive from Meta by webhook, are saved against the lead, and replies go out through the Cloud API. Outside 24 hours only approved templates can be sent.',null],
+ ['today','.orgsw','Switch apps','Open CRM, FlowForge, Helpdesk, Desk or ERPNext on the same site, or change the theme.',null],
+ ['today','.setup','You\'re ready','Finish the remaining setup steps to go live. You can restart this tour any time from Getting started.',null]];
+let ti=-1;const SPK='<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>';
+function tourEnd(){ti=-1;document.querySelector('.tsp')?.remove();document.querySelector('.tcard')?.remove();gsOpen=true;renderGS()}
+function tourGo(i){ti=i;const [route,sel,h,b,note]=TOUR[i];gsOpen=false;renderGS();if(location.hash.slice(1)!==route)location.hash=route;
+ setTimeout(()=>{let sp=document.querySelector('.tsp'),c=document.querySelector('.tcard');if(!sp){sp=document.createElement('div');sp.className='tsp';document.body.appendChild(sp)}if(!c){c=document.createElement('div');c.className='tcard';c.setAttribute('role','dialog');c.setAttribute('aria-live','polite');document.body.appendChild(c)}
+  const el=sel&&document.querySelector(sel);
+  c.innerHTML=`<button class="tx" aria-label="Close tour">✕</button><div class="tn">${i+1} of ${TOUR.length}</div><h3>${h}</h3><p>${b}</p>${note?`<div class="tnote">${SPK}<span>${note}</span></div>`:''}
+  <div class="tfoot"><div class="tdots">${TOUR.map((_,j)=>`<i class="${j===i?'on':''}"></i>`).join('')}</div>${i?'<button class="tb">Back</button>':''}<button class="blk tn2">${i===TOUR.length-1?'Finish':'Next'}</button></div>`;
+  c.querySelector('.tx').onclick=tourEnd;c.querySelector('.tn2').onclick=()=>i===TOUR.length-1?tourEnd():tourGo(i+1);c.querySelector('.tb')&&(c.querySelector('.tb').onclick=()=>tourGo(i-1));
+  const place=()=>{const cw=c.offsetWidth,ch=c.offsetHeight,W=innerWidth,H=innerHeight;
+   if(!el){sp.classList.add('none');c.style.left=(W-cw)/2+'px';c.style.top=Math.max(12,(H-ch)/2)+'px';return}
+   sp.classList.remove('none');const r=el.getBoundingClientRect(),pd=8;sp.style.left=r.left-pd+'px';sp.style.top=r.top-pd+'px';sp.style.width=r.width+pd*2+'px';sp.style.height=Math.min(r.height,H)+pd*2+'px';
+   let x,y;if(r.bottom+ch+24<H){y=r.bottom+16;x=r.left}else if(r.top-ch-24>0){y=r.top-ch-16;x=r.left}else if(r.right+cw+24<W){x=r.right+16;y=r.top}else if(r.left-cw-24>0){x=r.left-cw-16;y=r.top}else{x=W-cw-16;y=H-ch-16}
+   c.style.left=Math.max(12,Math.min(x,W-cw-12))+'px';c.style.top=Math.max(12,Math.min(y,H-ch-12))+'px'};
+  if(el){el.scrollIntoView({block:'center',behavior:'instant'});setTimeout(place,30)}else place();c.querySelector('.tn2').focus()},80)}
+addEventListener('resize',()=>{if(ti>=0)tourGo(ti)});
+addEventListener('keydown',e=>{if(ti<0)return;if(e.key==='Escape')tourEnd();if(e.key==='ArrowRight')(ti===TOUR.length-1?tourEnd():tourGo(ti+1));if(e.key==='ArrowLeft'&&ti>0)tourGo(ti-1)});
+setTimeout(()=>tourGo(0),150);
+addEventListener('hashchange',()=>{render();scrollTo(0,0)});render();
+}
+</script>
+</body>
+</html>

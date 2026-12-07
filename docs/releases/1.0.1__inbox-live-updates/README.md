@@ -1,6 +1,6 @@
 # Titan Desk 1.0.1: Inbox live updates
 
-Status: not released (owner review, PR #4)
+Status: released, live on titansteelengineers.frappe.cloud (confirmed 7 Dec 2026; merged in PR #4)
 
 Also known as: "inbox not reloading when a WhatsApp message arrives".
 
