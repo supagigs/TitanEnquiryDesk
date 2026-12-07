@@ -15,6 +15,8 @@
   "contains_price",
   "is_test",
   "held_message",
+  "notification",
+  "notification_send",
   "flowforge_run_id",
   "cb",
   "decided_by",
@@ -101,6 +103,22 @@
    "description": "Automated message held in supervised mode (G10)"
   },
   {
+   "fieldname": "notification",
+   "fieldtype": "Link",
+   "label": "WhatsApp Notification",
+   "options": "WhatsApp Notification",
+   "read_only": 1,
+   "description": "The WhatsApp Notification whose send was held in supervised mode. Approving sends its template exactly as the notification built it."
+  },
+  {
+   "fieldname": "notification_send",
+   "fieldtype": "JSON",
+   "label": "Notification send",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "What the held WhatsApp Notification would have sent (its WhatsApp request and reference document), recorded when it was held."
+  },
+  {
    "fieldname": "flowforge_run_id",
    "fieldtype": "Data",
    "label": "FlowForge run ID",
@@ -177,7 +195,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 23:50:00.000000",
+ "modified": "2026-12-08 00:32:22.783938",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",

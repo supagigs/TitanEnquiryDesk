@@ -39,6 +39,7 @@ Drag a lead from **Calls to schedule** onto a time. A 30-minute call is booked, 
 While supervised mode is on (5 weeks by default; the end date shows in the banner), every automated WhatsApp message and every draft from FlowForge waits here; messages you send yourself from the desk go out directly.
 - One card per customer message, with the latest messages, and up to three options (**Short**, **Standard**, **Detailed**). Pick one, edit it if needed, then **Approve & send**; only that one is sent. **Reject** closes all options and asks for a reason; it never changes the lead.
 - **Contains a price** marks drafts with a price: check the figures.
+- A card marked **WhatsApp Notification** is a message from the WhatsApp app's notification rules: it is sent exactly as set up (no editing), or rejected.
 - More than 24 hours after the customer's last message, WhatsApp only allows an approved template: the card shows which template will be sent and a preview filled from the lead. If no approved template is set for that purpose, the card says so and nothing can be sent until a manager sets one on the WhatsApp page.
 - Filters: All, Outside 24 h. Managers can tick several cards and reject them together.
 - A reply that failed to send is under **Failed**: **Try again**, or **Dismiss** it with a reason.

@@ -19,6 +19,7 @@ From 1.1.0:
 - **Titan Reply Approval**: Sales Users and Sales Managers read only; decisions are made in the desk. Nobody (System Manager included) can edit a decided approval's status, message or decision fields outside the desk.
 - **Test leads** are hidden from everyone except Titan Desk Admins and System Managers, in the desk and in Frappe CRM.
 - While supervised mode is on, any outgoing WhatsApp message that was not sent by a person in the desk or released by an approval is held, whatever sent it (FlowForge, WhatsApp Notifications, bulk messages, other apps).
+- A held **WhatsApp Notification** message (from the WhatsApp app's own notification rules) is sent on approval exactly as the notification built it (its template, values, header and buttons) to the number on the card, inside or outside the 24-hour window; its "set property after alert" is applied after sending. It can't be edited. If the notification has been switched off since the hold, it isn't sent: dismiss it. In Simulated mode notifications never call Meta.
 
 ## Titan Desk Settings (/app/titan-desk-settings)
 - **Automation engine** (new in 1.0.0, default **FlowForge**): when FlowForge, this app's own follow-up scheduler, simulated Zoho auto-pull and insert-time scheduling are off; FlowForge runs automation and reads settings through `titan_desk.api.get_automation_settings` (managers and the FlowForge API user only). Keyword escalation stays on as a safety net. Choose **Desk** only if FlowForge is not running.

@@ -8,16 +8,16 @@ Users: `mirza@titan.test` (Titan Sales Manager + Titan Desk Admin), `lead@titan.
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit tests (whole app) | `bench --site titan-staging.localhost run-tests --app titan_desk` | **133 / 133 pass** (50 from 1.0, 83 new in `test_v110_a.py` and `test_v110_b.py`) |
+| Unit tests (whole app) | `bench --site titan-staging.localhost run-tests --app titan_desk` | **146 / 146 pass** (50 from 1.0, 96 new in `test_v110_a.py` and `test_v110_b.py`) |
 | HTTP checks, 1.0 | `python3 tests/e2e/http_test.py` | **15 / 15** |
 | HTTP checks, 1.1.0 (every new or changed call, with sales / manager / admin) | `python3 tests/e2e/http_v110_test.py` | **47 / 47** |
 | Browser checks, 1.0 (desktop + mobile) | `python3 tests/e2e/ui_test.py` | **27 / 27** |
-| Browser checks, 1.1.0 (desktop, mobile, dark; manager+admin and sales user) | `python3 tests/e2e/ui_v110_test.py` | **35 / 35**, no console errors |
+| Browser checks, 1.1.0 (desktop, mobile, dark; manager+admin and sales user) | `python3 tests/e2e/ui_v110_test.py` | **36 / 36**, no console errors |
 | Live Inbox updates | `python3 tests/e2e/live_test.py` | **4 / 4** |
 | Prototype (design reference) | `python3 prototype/check_prototype.py` | **31 / 31** |
 | Migrate with both patches | `bench --site titan-staging.localhost migrate` | OK; requirement % recalculated, originals copied |
 
-The 1.0 unit test for an approval outside the 24-hour window was updated to the new rule (C1, BR6): approval is blocked and nothing is sent, instead of being marked Failed.
+Three 1.0 tests were updated: the setup-step count (9 with the new "Secure the WhatsApp webhook" step); the simulated Zoho import test now takes its date range from the sample records (it failed once they were older than 11 days); and the daily-goals test, after a real fix: a lead with the same event on two days of the week was counted on both days but once in the week, so the day-by-day chart could add up to more than the weekly goal; each lead is now counted on its first day. The 1.0 unit test for an approval outside the 24-hour window was also updated to the new rule (C1, BR6): approval is blocked and nothing is sent, instead of being marked Failed.
 
 ## What the 1.1.0 checks cover
 

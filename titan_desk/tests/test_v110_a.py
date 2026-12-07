@@ -1514,6 +1514,258 @@ class TestV110A(IntegrationTestCase):
 		self.assertEqual([(x.status, x.message_id) for x in sent], [(None, "wamid.notif-1")])
 
 
+	# ================================================================ owner decision 7 Dec 2026: held WhatsApp Notification sends
+	def saved_notification(self, tpl, **kw):
+		"""A stored WhatsApp Notification (disabled in the database, so no other insert triggers it), enabled in memory to
+		send for one document. Sets job_title after the alert; header image from a custom attachment."""
+		row = {"doctype": "WhatsApp Notification", "notification_name": f"v110a-notif-{frappe.generate_hash(length=6)}",
+			"reference_doctype": "CRM Lead", "template": tpl, "field_name": "mobile_no", "notification_type": "DocType Event",
+			"doctype_event": "After Insert", "whatsapp_account": ACCOUNT, "fields": [{"field_name": "first_name"}],
+			"custom_attachment": 1, "attach": "https://cdn.example/v110a-brochure.png", "set_property_after_alert": "job_title",
+			"property_value": "Notified v110a", "disabled": 1}
+		row.update(kw)
+		n = frappe.get_doc(row).insert(ignore_permissions=True)
+		n.disabled = 0
+		return n
+
+	def notif_template(self):
+		tpl = make_template("v110a_notif_tpl", "Hello {{1}}, your brochure is attached")
+		frappe.db.set_value("WhatsApp Templates", tpl, {"actual_name": "v110a_notif_tpl", "header_type": "IMAGE"})
+		# The desk's own rules would send this purpose template outside the window: it must never be used here.
+		other = make_template("v110a_notif_purpose", "Hi {{1}}, any update?")
+		self.settings(template_purposes=[{"purpose": "Follow-up", "template": other, "placeholder_map": json.dumps({"1": "lead_name"})}])
+		return tpl, other
+
+	def held_notification(self, label, tpl, in_window=False, **kw):
+		"""A lead (with a customer message in the last 24 hours if in_window), then the notification's send held in
+		supervised mode, Live mode. Returns (lead, notification, approval name, held message name)."""
+		l = self.lead(label)
+		if in_window:
+			self.incoming(l, "Please send the brochure")
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		self.supervised()
+		n = self.saved_notification(tpl, **kw)
+		posts, patched = self.post_mock()
+		calls, meta_patched = self.meta_calls()
+		with patched, meta_patched:
+			n.send_template_message(frappe.get_doc("CRM Lead", l))
+		self.assertEqual((posts, calls), ([], []))  # held: nothing reached Meta
+		m = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing", "status": "Held"}, pluck="name")
+		self.assertEqual(len(m), 1)
+		a = frappe.get_doc("Titan Reply Approval", {"held_message": m[0]})
+		# Stored switched off so no other insert triggers it; it's on from here, or the approval would be refused
+		# (owner, 8 Dec 2026: a notification switched off since the hold isn't sent).
+		frappe.db.set_value("WhatsApp Notification", n.name, "disabled", 0)
+		return l, n, a.name, m[0]
+
+	def set_property_spy(self):
+		from unittest.mock import patch
+		from titan_desk.overrides import TitanWhatsAppNotification as TWN
+		orig, applied = TWN._set_property_after_alert, []
+		def spy(self_, doc_data):
+			applied.append((self_.name, doc_data.get("doctype"), doc_data.get("name")))
+			return orig(self_, doc_data)
+		return applied, patch.object(TWN, "_set_property_after_alert", spy)
+
+	def assert_sent_as_notification(self, a, n, l, m, calls, other):
+		A = "Titan Reply Approval"
+		self.assertEqual(len(calls), 1)
+		sent = calls[0]
+		stored = json.loads(frappe.db.get_value(A, a, "notification_send"))
+		# Exactly the request the notification built when it was held (its number is the held message's, the same).
+		self.assertEqual(sent, stored["data"])
+		self.assertEqual(stored["reference"], {"doctype": "CRM Lead", "name": l})
+		first = frappe.db.get_value("CRM Lead", l, "first_name")
+		self.assertEqual(sent["type"], "template")
+		self.assertNotIn("text", sent)  # never the draft as a text message
+		self.assertEqual(sent["template"]["name"], "v110a_notif_tpl")  # its own template, not the purpose template
+		self.assertNotEqual(sent["template"]["name"], frappe.db.get_value("WhatsApp Templates", other, "actual_name") or other)
+		comps = {c["type"]: c for c in sent["template"]["components"]}
+		self.assertEqual(comps["body"]["parameters"], [{"type": "text", "text": first}])
+		self.assertEqual(comps["header"]["parameters"][0]["image"]["link"], "https://cdn.example/v110a-brochure.png")
+		self.assertEqual(sent["to"], frappe.db.get_value("CRM Lead", l, "mobile_no").lstrip("+"))
+		r = frappe.get_doc(A, a)
+		self.assertEqual((r.status, r.template, r.notification, r.chosen_option, r.edited, r.sent_message),
+			("Sent", n.template, n.name, None, 0, m))
+		self.assertEqual(r.sent_text, f"Hello {first}, your brochure is attached")
+		msg = frappe.db.get_value(WA, m, ["status", "message_id", "template", "titan_by_person", "message", "template_parameters"], as_dict=True)
+		self.assertEqual((msg.status, msg.message_id, msg.template, msg.titan_by_person), ("Success", "wamid.fake-1", n.template, 1))
+		self.assertEqual(msg.message, r.sent_text)
+		self.assertEqual(json.loads(msg.template_parameters), [first])
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")
+
+	def test_notification_hold_records_its_notification(self):
+		tpl, _other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifRow", tpl)
+		doc = frappe.get_doc("Titan Reply Approval", a)
+		self.assertEqual((doc.notification, doc.template, doc.status), (n.name, tpl, "Pending"))
+		self.assertEqual(json.loads(doc.notification_send)["data"]["template"]["name"], "v110a_notif_tpl")
+		self.assertNotEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")  # nothing sent yet
+		frappe.set_user(self.manager)
+		row = next(r for r in desk.get_approvals() if r["name"] == a)
+		self.assertEqual(row["notification"], n.name)
+		self.assertEqual((row["options"], row["blocked"], row["in_window"]), ([], None, False))
+		self.assertEqual((row["template"]["name"], row["template"]["preview"]), (tpl, doc.draft))
+		p = desk.preview_approval(a, template=_other)  # another template can't be previewed in its place
+		self.assertEqual((p["template"], p["text"], p["notification"]), (tpl, doc.draft, n.name))
+		self.assertEqual(desk.get_conversation(l)["pending_approval"]["notification"], n.name)
+		# Protected: only the hold sets it; it can't be changed or cleared outside the desk, nor set on a new approval.
+		frappe.set_user("Administrator")
+		self.approval_admin_cannot_change(a, {"notification": "", "notification_send": "{}"})
+		frappe.set_user(self.admin)
+		for field, value in (("notification", n.name), ("notification_send", json.dumps({"data": {}}))):
+			self.assertRaises(frappe.PermissionError, frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l,
+				"draft": "x", field: value}).insert)
+		frappe.set_user("Administrator")
+
+	def test_notification_approved_inside_window_sends_its_template(self):
+		tpl, other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifIn", tpl, in_window=True)
+		frappe.set_user(self.manager)
+		row = next(r for r in desk.get_approvals() if r["name"] == a)
+		self.assertTrue(row["in_window"])
+		calls, meta_patched = self.meta_calls()
+		applied, spied = self.set_property_spy()
+		with meta_patched, spied:
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], r["notification"]), ("Sent", n.name))
+		self.assert_sent_as_notification(a, n, l, m, calls, other)
+		self.assertEqual(applied, [(n.name, "CRM Lead", l)])  # once
+		self.assertIn(m, [json.loads(e.data).get("message") for e in self.events(l, "Message out")])
+		# Decided: approving again is refused, nothing more is sent or set.
+		with meta_patched, spied:
+			self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
+		self.assertEqual((len(calls), len(applied)), (1, 1))
+
+	def test_notification_approved_outside_window_sends_its_template(self):
+		tpl, other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifOut", tpl)
+		frappe.set_user(self.manager)
+		self.assertFalse(desk.in_session_window(l))
+		calls, meta_patched = self.meta_calls()
+		applied, spied = self.set_property_spy()
+		with meta_patched, spied:
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual(r["status"], "Sent")
+		self.assert_sent_as_notification(a, n, l, m, calls, other)
+		self.assertEqual(applied, [(n.name, "CRM Lead", l)])
+
+	def test_notification_approval_refuses_text_option_and_template(self):
+		tpl, other = self.notif_template()
+		for in_window in (True, False):
+			l, n, a, m = self.held_notification(f"NotifRefuse{int(in_window)}", tpl, in_window=in_window)
+			frappe.set_user(self.manager)
+			calls, meta_patched = self.meta_calls()
+			applied, spied = self.set_property_spy()
+			with meta_patched, spied:
+				for kw in ({"text": "Edited text"}, {"option": "Standard"}, {"template": other}, {"template": tpl},
+						{"text": "x", "option": "Standard", "template": other}):
+					with self.assertRaisesRegex(frappe.ValidationError, "comes from a WhatsApp Notification and is sent as its template"):
+						desk.decide_approval(a, "Approved", **kw)
+			self.assertEqual((calls, applied), ([], []))
+			self.assertEqual(frappe.db.get_value("Titan Reply Approval", a, "status"), "Pending")
+			self.assertEqual(frappe.db.get_value(WA, m, "status"), "Held")
+			frappe.set_user("Administrator")
+
+	def test_notification_approval_reject(self):
+		tpl, _other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifRej", tpl)
+		frappe.set_user(self.manager)
+		calls, meta_patched = self.meta_calls()
+		applied, spied = self.set_property_spy()
+		with meta_patched, spied:
+			self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected")  # reason required
+			r = desk.decide_approval(a, "Rejected", "Not now")
+		self.assertEqual((r["status"], r["reject_reason"], r["notification"]), ("Rejected", "Not now", n.name))
+		self.assertEqual((calls, applied), ([], []))
+		self.assertEqual(frappe.db.get_value(WA, m, "status"), "Rejected")
+		self.assertNotEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")
+		self.assertEqual(json.loads(self.events(l, "Reply rejected")[0].data)["reason"], "Not now")
+
+	def test_notification_switched_off_since_hold_is_not_sent(self):
+		"""Owner decision (8 Dec 2026): a notification switched off since the hold isn't sent; it can be dismissed."""
+		tpl, _other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifOff", tpl)
+		frappe.db.set_value("WhatsApp Notification", n.name, "disabled", 1)
+		frappe.set_user(self.manager)
+		calls, meta_patched = self.meta_calls()
+		applied, spied = self.set_property_spy()
+		with meta_patched, spied:
+			with self.assertRaisesRegex(frappe.ValidationError, "switched off since this message was held"):
+				desk.decide_approval(a, "Approved")
+			self.assertEqual((calls, applied), ([], []))
+			self.assertEqual(frappe.db.get_value(WA, m, "status"), "Held")
+			r = desk.decide_approval(a, "Rejected", "Notification switched off")
+		self.assertEqual(r["status"], "Rejected")
+		self.assertEqual(frappe.db.get_value(WA, m, "status"), "Rejected")
+		frappe.set_user("Administrator")
+
+	def test_notification_approval_failed_then_retry(self):
+		from unittest.mock import patch
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		tpl, other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifFail", tpl)
+		def boom(self_, data):
+			raise Exception("v110a network down")
+		applied, spied = self.set_property_spy()
+		frappe.set_user(self.manager)
+		with patch.object(WhatsAppMessage, "notify", boom), spied:
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual(r["status"], "Failed")
+		self.assertIn("v110a network down", r["reject_reason"])
+		self.assertEqual(applied, [])  # not sent: no property set
+		self.assertEqual(frappe.db.get_value(WA, m, ["status", "message_id"]), ("Held", None))
+		self.assertNotEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")
+		# Retry: the same request is sent, the property is set once.
+		calls, meta_patched = self.meta_calls()
+		with meta_patched, spied:
+			self.assertRaisesRegex(frappe.ValidationError, "comes from a WhatsApp Notification", desk.decide_approval, a,
+				"Approved", text="Changed on retry")
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], r["reject_reason"]), ("Sent", None))
+		self.assert_sent_as_notification(a, n, l, m, calls, other)
+		self.assertEqual(applied, [(n.name, "CRM Lead", l)])
+
+	def test_notification_set_property_failure_keeps_approval_sent(self):
+		from unittest.mock import patch
+		from titan_desk.overrides import TitanWhatsAppNotification as TWN
+		tpl, _other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifProp", tpl)
+		def broken(self_, doc_data):
+			frappe.db.set_value("CRM Lead", doc_data.get("name"), "job_title", "half-written")
+			raise Exception("v110a property failed")
+		calls, meta_patched = self.meta_calls()
+		frappe.set_user(self.manager)
+		with meta_patched, patch.object(TWN, "_set_property_after_alert", broken):
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], len(calls)), ("Sent", 1))
+		self.assertEqual(frappe.db.get_value(WA, m, "status"), "Success")
+		self.assertNotEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "half-written")  # its partial write undone
+		frappe.set_user("Administrator")
+		logs = frappe.get_all("Error Log", filters={"reference_doctype": "Titan Reply Approval", "reference_name": a},
+			fields=["method", "error"])
+		self.assertTrue(any(x.method == "Titan Desk: approval sent, a later step failed" and "v110a property failed" in x.error
+			for x in logs), logs)
+
+	def test_notification_approved_in_simulated_mode(self):
+		"""Simulated mode: the release is simulated like every desk send (nothing reaches Meta) and the property is set,
+		as TitanWhatsAppNotification._simulate does for an unsupervised notification."""
+		tpl, other = self.notif_template()
+		l, n, a, m = self.held_notification("NotifSim", tpl)
+		self.settings(whatsapp_mode="Simulated", whatsapp_account=None)
+		calls, meta_patched = self.meta_calls()
+		applied, spied = self.set_property_spy()
+		frappe.set_user(self.manager)
+		with meta_patched, spied:
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], calls), ("Sent", []))
+		msg = frappe.db.get_value(WA, m, ["status", "message_id", "template"], as_dict=True)
+		self.assertEqual((msg.status, msg.template), ("Simulated", tpl))
+		self.assertTrue(msg.message_id.startswith("sim-"))
+		self.assertEqual(applied, [(n.name, "CRM Lead", l)])
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")
+
+
 class TestV110FollowupPurposePatch(IntegrationTestCase):
 	"""Owner decision 7 Dec 2026 (question 2): the 1.0 Follow-up template is carried over to the Follow-up purpose."""
 

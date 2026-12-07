@@ -22,7 +22,7 @@
     <!-- decided: read-only summary (a Failed one can be tried again, below) -->
     <template v-if="!actionable">
       <div v-if="a.sent_text || a.draft" class="ap-sent">
-        <span class="mut sm">{{ a.status === 'Sent' ? 'Sent' : 'Draft' }}{{ a.chosen_option ? ` (${a.chosen_option}${a.edited ? ', edited' : ''})` : '' }}{{ a.template ? ` · template ${tplName(a.template)}` : '' }}</span>
+        <span class="mut sm">{{ a.status === 'Sent' ? 'Sent' : 'Draft' }}{{ a.chosen_option ? ` (${a.chosen_option}${a.edited ? ', edited' : ''})` : '' }}{{ a.template ? ` · template ${tplName(a.template)}` : '' }}{{ notification ? ` · WhatsApp Notification ${notification}` : '' }}</span>
         <div>{{ a.sent_text || a.draft }}</div>
       </div>
       <div v-if="a.reject_reason" class="mut sm">Reason: {{ a.reject_reason }}</div>
@@ -42,7 +42,16 @@
         <span class="mut sm ap-hint">{{ useTemplate ? 'Draft for reference' : 'Pick one; you can edit it' }}</span>
       </div>
 
-      <div :id="`${uid}-panel`" role="tabpanel" :aria-labelledby="options.length ? `${uid}-tab-${pick}` : null">
+      <!-- A WhatsApp Notification's send held in supervised mode: sent as its own template, as the notification built it. -->
+      <div v-if="notification" class="ap-notif">
+        <div class="ap-note info" role="note"><span aria-hidden="true">✉</span><span><b>WhatsApp Notification · {{ notification }}:</b> sends its template {{ tplName(a.template) || '—' }} as set up</span></div>
+        <div class="prev">
+          <span class="mut sm">Preview</span>
+          <div class="bub">{{ a.draft || a.template?.preview || '—' }}</div>
+        </div>
+      </div>
+
+      <div v-else :id="`${uid}-panel`" role="tabpanel" :aria-labelledby="options.length ? `${uid}-tab-${pick}` : null">
         <template v-if="!useTemplate && options.length">
           <label class="vh" :for="`${uid}-txt`">Message to send</label>
           <textarea :id="`${uid}-txt`" v-model="texts[pick]" :rows="inline ? 3 : 4"></textarea>
@@ -119,8 +128,10 @@ const actionable = computed(() => pending.value || failed.value)  // a Failed ap
 // A message held in supervised mode with no lead (sent from a deal or contact page): titled by its number.
 const noLead = computed(() => !a.value.lead && !!a.value.held)
 const leadLabel = computed(() => noLead.value ? `No lead · to ${a.value.to || 'unknown number'}` : a.value.organization || a.value.lead_name || a.value.lead || 'lead')
-const options = computed(() => (Array.isArray(a.value.options) && a.value.options.length ? a.value.options : a.value.draft ? [{ label: 'Standard', text: a.value.draft }] : []).filter((o) => o && o.text != null))
-const useTemplate = computed(() => !a.value.in_window || !options.value.length)
+// Held WhatsApp Notification send: no options, no template picker; approving sends the notification's own template.
+const notification = computed(() => (a.value.held && a.value.notification) || '')
+const options = computed(() => notification.value ? [] : (Array.isArray(a.value.options) && a.value.options.length ? a.value.options : a.value.draft ? [{ label: 'Standard', text: a.value.draft }] : []).filter((o) => o && o.text != null))
+const useTemplate = computed(() => !notification.value && (!a.value.in_window || !options.value.length))
 const snippet = computed(() => (a.value.snippet || []).filter((m) => m && m.text))
 
 const title = computed(() => {
@@ -176,6 +187,7 @@ const showBlocked = computed(() => !!a.value.blocked && (!useTemplate.value || !
 const busy = ref(false), err = ref(''), rejecting = ref(false), why = ref(''), whyEl = ref(null)
 const canApprove = computed(() => {
   if (busy.value) return false
+  if (notification.value) return true
   // Template: only the chosen template's own preview counts (approved by Meta, every placeholder filled).
   if (useTemplate.value) return !!tpl.value && previewFor.value === tpl.value && !previewLoading.value && preview.approved === true && !preview.missing?.length
   if (a.value.blocked) return false
@@ -186,7 +198,7 @@ async function approve() {
   if (!canApprove.value) return
   busy.value = true; err.value = ''
   const o = options.value[pick.value]
-  const args = useTemplate.value ? { option: o?.label || null, template: tpl.value } : { option: o?.label || null, text: texts[pick.value] }
+  const args = notification.value ? {} : useTemplate.value ? { option: o?.label || null, template: tpl.value } : { option: o?.label || null, text: texts[pick.value] }
   try {
     const row = await api.decideOption(a.value.name, 'Approved', args)
     if (row?.status === 'Failed') {
@@ -194,7 +206,7 @@ async function approve() {
       if (!failed.value) toast('Not sent. It is under Approvals › Failed, where you can try again.')
       emit('done', row); return
     }
-    toast(useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`)
+    toast(notification.value || useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`)
     emit('done', row)
   } catch (e) {
     err.value = e.message
@@ -256,7 +268,8 @@ textarea{width:100%;font-size:14px;border-radius:10px;padding:8px 10px;resize:ve
 .ap-link:hover{background:none;text-decoration:underline}
 .draftro{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:13.5px;color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere}
 .ap-note{display:flex;gap:8px;align-items:flex-start;border-radius:10px;padding:8px 12px;font-size:13.5px}
-.ap-note.warn{background:var(--warnbg)}.ap-note.bad{background:light-dark(#fff0f0,#3a1a1a);color:var(--hot)}
+.ap-note.warn{background:var(--warnbg)}.ap-note.info{background:var(--soft)}
+.ap-notif{display:grid;gap:8px}.ap-note.bad{background:light-dark(#fff0f0,#3a1a1a);color:var(--hot)}
 .ap-note b{font-weight:600}
 .tplrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px}.tplrow select{max-width:100%}
 .prev .bub{background:light-dark(#dcf8c6,#144d37);border-radius:10px;padding:8px 10px;margin-top:4px;font-size:14px;max-width:520px;white-space:pre-wrap;overflow-wrap:anywhere}

@@ -794,7 +794,10 @@ class TestV110B(IntegrationTestCase):
 			ev = desk._week_leads_with_events(("Spec complete", "Follow-up answered"), monday)
 			for name in ("Spec complete", "Follow-up answered"):
 				self.assertEqual(ev[name][0], desk._leads_with_event(name, *wk))
-				self.assertEqual([ev[name][1].get(d, 0) for d in days], [desk._leads_with_event(name, *bounds(d)) for d in days])
+				# I10: the days add up to the week: a lead is counted once, on its first day in the week
+				self.assertEqual(sum(ev[name][1].values()), ev[name][0])
+			# "hot" has Spec complete on Monday and Tuesday: counted on Monday only; hot2 on Tuesday
+			self.assertEqual([ev["Spec complete"][1].get(d, 0) for d in days], [1, 1, 0, 0, 0, 0, 0])
 			self.assertEqual([w["count"] for w in desk._week_lead_counts(monday)],
 				[frappe.db.count("CRM Lead", {**lead_filters(), "creation": ["between", list(bounds(d))]}) for d in days])
 		frappe.set_user(self.manager)

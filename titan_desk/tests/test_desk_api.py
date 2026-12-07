@@ -144,7 +144,7 @@ class TestDeskApi(IntegrationTestCase):
 		frappe.set_user(self.sales)
 		t = desk.get_today()
 		self.assertIn("needs", t)
-		self.assertEqual(t["setup"]["total"], 8)
+		self.assertEqual(t["setup"]["total"], 9)  # 1.1.0 adds "Secure the WhatsApp webhook"
 
 
 class FakeMetaResponse:

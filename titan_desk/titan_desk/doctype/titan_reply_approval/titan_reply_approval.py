@@ -11,7 +11,11 @@ from frappe.utils import cint, cstr, flt, get_datetime, getdate
 # reopened Sent approval sent twice, a swapped held_message released a message the approver never saw).
 DECISION_FIELDS = ("status", "held_message", "sent_message", "decided_by", "decided_on", "chosen_option", "sent_text",
 	"edited")
-PROTECTED = DECISION_FIELDS + ("template", "lead")
+# A supervised-mode hold of a WhatsApp Notification's send (owner, 7 Dec 2026): which notification, and what it would have
+# sent. Approving sends exactly that (desk._release_notification), so only the hold itself sets them: a new approval
+# from outside the desk can't have them, and once set they never change outside the desk.
+NOTIFICATION_FIELDS = ("notification", "notification_send")
+PROTECTED = DECISION_FIELDS + ("template", "lead") + NOTIFICATION_FIELDS
 # A Pending approval for a supervised-mode held message: the held text is what approving sends (desk._release_held),
 # so its draft (and options) only change through the desk too (1.1.0 security review, follow-up).
 HELD_PROTECTED = PROTECTED + ("draft", "channel")  # a held WhatsApp message is released on WhatsApp only
@@ -40,7 +44,7 @@ class TitanReplyApproval(Document):
 
 	def _refuse_decided_new(self):
 		"""A new approval from outside the desk (e.g. FlowForge's REST insert) is a pending proposal, nothing more."""
-		bad = [f for f in DECISION_FIELDS if f != "status" and _norm(f, self.get(f))]
+		bad = [f for f in DECISION_FIELDS + NOTIFICATION_FIELDS if f != "status" and _norm(f, self.get(f))]
 		if (self.status or "Pending") != "Pending":
 			bad.insert(0, "status")
 		if bad:
@@ -96,7 +100,22 @@ def _norm(field, value, doc=None, strict=False):
 		return str(get_datetime(value)) if value else ""
 	if fieldtype == "Date":
 		return str(getdate(value)) if value else ""
+	if fieldtype == "JSON":
+		return _json_norm(value)
 	return cstr(value) if strict else cstr(value).strip()
+
+
+def _json_norm(value):
+	"""A JSON field as stored, whether it is given as text or as a dict / list."""
+	import json
+	if value in (None, ""):
+		return ""
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			return value.strip()
+	return json.dumps(value, sort_keys=True, default=str)
 
 
 def _options(doc):

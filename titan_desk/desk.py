@@ -169,24 +169,22 @@ def _week_hot_calls(week_start):
 
 
 def _week_leads_with_events(events, week_start):
-	"""{event: (distinct leads in the week, {day: distinct leads that day})}: _leads_with_event for the week and each day,
-	in one grouped query."""
+	"""{event: (distinct leads in the week, {day: leads counted that day})} in one query (I10: one definition; the days
+	add up to the week). A lead with the event on several days of the week is counted once, on the first of them, so
+	the day-by-day chart always adds up to the weekly goal (found 8 Dec 2026 when a lead's events crossed midnight)."""
 	from titan_desk.permissions import lead_sql_conditions
 	days, _ = _week_days(week_start)
-	rows = frappe.db.sql(f"""select ev.event, date(ev.creation) d, count(distinct ev.lead) n,
-			count(distinct case when {_IN_DAY.format(col="ev.creation")} then ev.lead end) n_day
-		from `tabTitan Desk Event` ev join `tabCRM Lead` l on l.name = ev.lead
-		where ev.event in %(events)s and ev.creation between %(start)s and %(end)s and {lead_sql_conditions("l")}
-		group by ev.event, date(ev.creation) with rollup""",
+	rows = frappe.db.sql(f"""select f.event, date(f.first_at) d, count(*) n from (
+			select ev.event, ev.lead, min(ev.creation) first_at
+			from `tabTitan Desk Event` ev join `tabCRM Lead` l on l.name = ev.lead
+			where ev.event in %(events)s and ev.creation between %(start)s and %(end)s and {lead_sql_conditions("l")}
+			group by ev.event, ev.lead) f
+		group by f.event, date(f.first_at)""",
 		{"events": tuple(events), "start": f"{days[0]} 00:00:00", "end": f"{days[-1]} 23:59:59"})
 	out = {e: [0, {}] for e in events}
-	for event, d, n, n_day in rows:
-		if event is None:
-			continue
-		if d is None:
-			out[event][0] = n  # rollup row: distinct leads over the whole week
-		else:
-			out[event][1][getdate(d)] = n_day
+	for event, d, n in rows:
+		out[event][0] += n
+		out[event][1][getdate(d)] = n
 	return {e: tuple(v) for e, v in out.items()}
 
 
@@ -877,7 +875,7 @@ def _no_lead_visible(row, test_only=False, user=None):
 def _approval_row(doc, lead_row=None, ctx=None):
 	"""One approval (= one customer message, BR5) as the Approvals page and the Inbox card show it.
 	ctx: _approval_context() when building many rows (same output, fewer queries)."""
-	from titan_desk.wa_templates import resolve, template_info
+	from titan_desk.wa_templates import resolve
 	lead_row = lead_row or (frappe.db.get_value("CRM Lead", doc.lead, ["organization", "lead_name"], as_dict=True) if doc.lead else None) or {}
 	no_lead = _no_lead_held(doc)
 	to = None
@@ -893,19 +891,22 @@ def _approval_row(doc, lead_row=None, ctx=None):
 		in_window = in_session_window(doc.lead)
 	options = _approval_options(doc)
 	tpl, blocked = None, None
-	if doc.status == "Pending" and doc.channel == "WhatsApp" and (doc.lead or no_lead) and (not in_window or not options):
+	notification = doc.get("notification") if doc.get("held_message") else None
+	if notification:
+		# A held WhatsApp Notification send (owner, 7 Dec 2026): it is sent as its own template, as the notification
+		# built it, inside or outside the 24-hour window. No options to pick, no template to choose.
+		options = []
+		info = _template_info_cached(doc.template, ctx)
+		tpl = {"name": doc.template, "purpose": doc.purpose, "approved": bool(info.get("approved")), "status": info.get("status"),
+			"preview": doc.sent_text if doc.status == "Sent" and doc.sent_text else doc.draft}
+	elif doc.status == "Pending" and doc.channel == "WhatsApp" and (doc.lead or no_lead) and (not in_window or not options):
 		r = resolve(doc.lead, purpose=doc.purpose, template=doc.template, rows=ctx.rows if ctx else None,
 			settings=ctx.settings if ctx else None, no_lead=no_lead)
 		blocked = r["blocked"]
 		if r["name"]:
 			tpl = {"name": r["name"], "purpose": r["purpose"], "approved": r["approved"], "status": r["status"], "preview": r["preview"]}
 	elif doc.template:
-		if ctx is not None:
-			if doc.template not in ctx.templates:
-				ctx.templates[doc.template] = template_info(doc.template) or {}
-			info = ctx.templates[doc.template]
-		else:
-			info = template_info(doc.template) or {}
+		info = _template_info_cached(doc.template, ctx)
 		tpl = {"name": doc.template, "purpose": doc.purpose, "approved": bool(info.get("approved")), "status": info.get("status"),
 			"preview": doc.sent_text}
 	return {
@@ -917,7 +918,20 @@ def _approval_row(doc, lead_row=None, ctx=None):
 		"decided_by": doc.decided_by, "decided_on": doc.decided_on, "reject_reason": doc.reject_reason,
 		"chosen_option": doc.chosen_option, "edited": cint(doc.edited), "sent_text": doc.sent_text, "sent_message": doc.sent_message,
 		"held": bool(doc.held_message), "held_message": doc.held_message, "flowforge_run_id": doc.flowforge_run_id,
+		"notification": notification,
 	}
+
+
+def _template_info_cached(template, ctx=None):
+	"""wa_templates.template_info, read once per template per request when building many rows (ctx)."""
+	from titan_desk.wa_templates import template_info
+	if not template:
+		return {}
+	if ctx is None:
+		return template_info(template) or {}
+	if template not in ctx.templates:
+		ctx.templates[template] = template_info(template) or {}
+	return ctx.templates[template]
 
 
 def _visible_approval_leads(lead_names, test_only=False):
@@ -986,7 +1000,7 @@ def get_approvals(status="Pending", filter=None):
 # Every field _approval_row reads (get_approvals loads them in one query instead of one get_doc per row).
 APPROVAL_ROW_FIELDS = ["name", "lead", "lead_name", "channel", "status", "purpose", "contains_price", "is_test", "source", "creation",
 	"draft", "template", "decided_by", "decided_on", "reject_reason", "chosen_option", "edited", "sent_text", "sent_message",
-	"held_message", "flowforge_run_id"]
+	"held_message", "flowforge_run_id", "notification"]
 
 
 def _approval_option_rows(names):
@@ -1020,6 +1034,11 @@ def preview_approval(name, template=None):
 	"""The template that will be sent for this approval, filled from the lead (C1/C4). {text, missing, approved}."""
 	from titan_desk.wa_templates import resolve
 	doc = _get_approval_for_action(name)
+	if _notification_send(doc) is not None:
+		# Sent as the WhatsApp Notification built it: its own template and values, whatever template is asked about.
+		info = _template_info_cached(doc.template)
+		return {"text": doc.draft or "", "missing": [], "approved": bool(info.get("approved")), "template": doc.template,
+			"purpose": doc.purpose, "blocked": None, "notification": doc.notification}
 	r = resolve(doc.lead, purpose=doc.purpose, template=template or doc.template, no_lead=_no_lead_held(doc))
 	return {"text": r["preview"], "missing": r["missing"], "approved": bool(r["approved"]), "template": r["name"],
 		"purpose": r["purpose"], "blocked": r["blocked"]}
@@ -1034,6 +1053,11 @@ def _release_held(name, text, template=None, body_param=None):
 	m.use_template = 1 if template else 0
 	m.message_type = "Template" if template else "Manual"
 	m.body_param = body_param if template else None
+	return _send_held(m)
+
+
+def _send_held(m):
+	"""Send a held message (now approved by a person) through frappe_whatsapp's normal send, and record it as sent."""
 	m.titan_by_person = 1
 	m.flags.titan_by_person = True
 	m.flags.titan_release = True
@@ -1051,6 +1075,50 @@ def _release_held(name, text, template=None, body_param=None):
 	from titan_desk.events import on_whatsapp_message
 	on_whatsapp_message(m)
 	return m.name
+
+
+NOTIFICATION_ONLY = "This message comes from a WhatsApp Notification and is sent as its template."
+
+
+def _notification_send(doc):
+	"""For an approval of a held WhatsApp Notification send (owner, 7 Dec 2026): what the notification would have sent,
+	{"data": <its WhatsApp request>, "reference": {"doctype", "name"} | None}, recorded at the hold. None otherwise."""
+	if not (doc.get("notification") and doc.get("held_message")):
+		return None
+	raw = doc.get("notification_send")
+	if isinstance(raw, str):
+		try:
+			raw = json.loads(raw or "{}")
+		except ValueError:
+			raw = {}
+	return raw if isinstance(raw, dict) else {}
+
+
+def _release_notification(doc, send):
+	"""Send the held message of a WhatsApp Notification exactly as the notification built it (its template, its filled
+	body values, header / attachment and buttons: overrides.TitanWhatsAppMessage._send_notification_request), whatever
+	the 24-hour window (a template). The held message's own text (the filled template, the approval's draft) is kept."""
+	m = frappe.get_doc(WA, doc.held_message)
+	if send.get("data"):
+		m.flags.titan_notification_send = send
+	return _send_held(m)
+
+
+def _apply_notification_property(doc, send, message=None):
+	"""After the send: the notification's "Set property after alert" on its reference document, as frappe_whatsapp's
+	notify applies it (overrides.TitanWhatsAppNotification._set_property_after_alert, also used in Simulated mode).
+	The message went out, so a failure here is logged (like other steps after a send) and never fails the approval."""
+	ref = send.get("reference") or {}
+	if not (ref.get("doctype") and ref.get("name")):
+		return
+	frappe.db.savepoint("titan_notification_property")
+	try:
+		n = frappe.get_doc("WhatsApp Notification", doc.notification)
+		n._set_property_after_alert(frappe._dict(doctype=ref["doctype"], name=ref["name"]))
+	except Exception as e:
+		frappe.db.rollback(save_point="titan_notification_property")
+		frappe.local.message_log = []
+		_log_after_send(doc, frappe._dict(name=message, message_id=frappe.db.get_value(WA, message, "message_id") if message else None), e)
 
 
 def _deliver(doc, text, template=None, body_param=None):
@@ -1109,7 +1177,9 @@ def _reject(doc, reason):
 def decide_approval(name, decision, reason=None, text=None, option=None, template=None):
 	"""Approve: in the window the chosen option is sent (edited text if given); outside it (or for a template proposal)
 	only an APPROVED, fully filled template is sent, else this throws and nothing is sent (C1, BR6).
-	A held supervised-mode message is sent itself (G10). Reject: reason required; the lead is never touched (B1)."""
+	A held supervised-mode message is sent itself (G10). Reject: reason required; the lead is never touched (B1).
+	A held WhatsApp Notification send (owner, 7 Dec 2026) is sent as the notification built it, inside or outside the
+	window; text / option / template are refused; after the send its "Set property after alert" is applied."""
 	from titan_desk.api import supervised_mode_active
 	from titan_desk.wa_templates import resolve
 	if decision not in ("Approved", "Rejected"):
@@ -1132,10 +1202,27 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 		_reject(doc, reason.strip())
 		return _approval_row(doc)
 
-	options = _approval_options(doc)
+	notif = _notification_send(doc)
+	options = _approval_options(doc) if notif is None else []
 	text = (text or "").strip()
 	chosen, send_text, edited = None, None, 0
-	if options:
+	t = None
+	if notif is not None:
+		# Owner decision (7 Dec 2026): a held WhatsApp Notification send goes out as the notification built it (its
+		# template and values), not by the desk's rules: no text inside the window, no purpose template outside it.
+		if text or option or template:
+			frappe.throw(NOTIFICATION_ONLY, title="Can't send this reply")
+		if doc.notification and (not frappe.db.exists("WhatsApp Notification", doc.notification)
+				or frappe.db.get_value("WhatsApp Notification", doc.notification, "disabled")):
+			# Owner decision (8 Dec 2026): a notification switched off (or removed) since the hold isn't sent.
+			# Dismiss the approval instead; if Meta refuses the template, the approval shows Failed.
+			frappe.throw(f"The WhatsApp Notification {doc.notification} has been switched off since this message was held, "
+				"so it isn't sent. Dismiss it with a reason.", title="Can't send this reply")
+		held = frappe.db.get_value(WA, doc.held_message, ["status", "message"], as_dict=True) or frappe._dict()
+		if held.status != HELD:
+			frappe.throw("The held message of this approval is no longer waiting, so there is nothing to send.")
+		send_text = held.message or doc.draft
+	elif options:
 		pick = next((o for o in options if option and o["label"] == option), None)
 		if option and not pick:
 			frappe.throw(f"Option {option} is not one of this approval's options.")
@@ -1145,8 +1232,9 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 		edited = 1 if text and text != pick["text"].strip() else 0
 	elif text:
 		send_text, edited = text, 1
-	t = None
-	if doc.channel == "WhatsApp":
+	if notif is not None:
+		pass  # sent as the notification built it: no window check, no template choice
+	elif doc.channel == "WhatsApp":
 		if no_lead:
 			# BR13: no lead, so the window comes from frappe_whatsapp's last incoming message from the held message's number.
 			held = frappe.db.get_value(WA, doc.held_message, ["to", "status"], as_dict=True) or frappe._dict()
@@ -1174,7 +1262,10 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 	frappe.db.savepoint("titan_approval_send")
 	sent = False
 	try:
-		if doc.channel == "WhatsApp":
+		if notif is not None:
+			doc.sent_message = _release_notification(doc, notif)
+			doc.sent_text = send_text
+		elif doc.channel == "WhatsApp":
 			if t:
 				doc.sent_message = _deliver(doc, t["preview"], template=t["name"], body_param=t["body_param"])
 				doc.template, doc.sent_text = t["name"], t["preview"]
@@ -1208,6 +1299,8 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 			doc.status = "Failed"
 			doc.reject_reason = (frappe.utils.strip_html(str(e)) or "Send failed")[:300]
 	frappe.flags.titan_wa_accepted = None
+	if sent and notif is not None:
+		_apply_notification_property(doc, notif, doc.sent_message)
 	if sent:
 		doc.status = "Sent"
 		if retry:
@@ -1224,7 +1317,7 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 		_log_after_send(doc, None, e)
 	try:
 		log_event("Approval decided", doc.lead, {"approval": name, "decision": decision, "status": doc.status, "option": chosen,
-			"edited": edited, "template": doc.template if t else None})
+			"edited": edited, "template": doc.template if (t or notif is not None) else None, "notification": doc.get("notification")})
 	except Exception as e:
 		if not sent:
 			raise

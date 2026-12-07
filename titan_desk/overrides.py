@@ -129,7 +129,26 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 
 	def send_template(self):
 		self._refuse_unreleased_send()
+		send = self.flags.get("titan_notification_send")
+		if send:
+			return self._send_notification_request(send)
 		return super().send_template()
+
+	def _send_notification_request(self, send):
+		"""Owner decision (7 Dec 2026): a WhatsApp Notification's send that was held in supervised mode is sent, once
+		approved, exactly as the notification built it: the WhatsApp request it would have posted (its template, body
+		values, header / attachment and buttons), recorded when it was held (TitanWhatsAppNotification._hold). Only the
+		number is this held message's (the one the approver saw, checked for its country code). desk._release_notification
+		sets the in-process flag; clients can't."""
+		from frappe_whatsapp.utils import format_number
+		data = json.loads(json.dumps(send.get("data") or {}))
+		if not (data.get("template") or {}).get("name"):
+			frappe.throw("The held WhatsApp Notification message has no template to send.")
+		data["to"] = format_number(self.to)
+		body = next((c for c in data["template"].get("components") or [] if c.get("type") == "body"), None)
+		params = [p.get("text") for p in (body or {}).get("parameters") or [] if p.get("type") == "text"]
+		self.template_parameters = json.dumps(params, default=str) if params else None
+		return self.notify(data)
 
 	def notify(self, data):
 		"""The only call to Meta. In Simulated mode it is skipped; nothing else changes.
@@ -187,6 +206,10 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 		a = frappe.get_doc({"doctype": "Titan Reply Approval", "lead": lead, "channel": "WhatsApp", "draft": text or None,
 			"purpose": purpose, "template": self.template or None, "held_message": self.name,
 			"source": self.flags.get("titan_source") or "Supervised hold"})
+		if self.flags.get("titan_notification") and frappe.db.exists("WhatsApp Notification", self.flags.titan_notification):
+			# Held WhatsApp Notification send (owner, 7 Dec 2026): approving sends it as the notification built it.
+			a.notification = self.flags.titan_notification
+			a.notification_send = json.dumps(self.flags.get("titan_notification_send") or {}, default=str)
 		from titan_desk.titan_desk.doctype.titan_reply_approval.titan_reply_approval import desk_write
 		desk_write(a).insert(ignore_permissions=True)
 		log_event("Reply held", lead, {"message": self.name, "template": self.template, "approval": a.name,
@@ -210,7 +233,9 @@ class TitanWhatsAppNotification(WhatsAppNotification):
 	template straight to Meta in notify().
 	- While supervised mode is active (BR13) that send is held instead: an outgoing WhatsApp Message is created with the
 	  same template, parameters, number and reference and no message id, so TitanWhatsAppMessage holds it and creates
-	  its approval (one approval = one message, BR5). Nothing reaches Meta.
+	  its approval (one approval = one message, BR5). Nothing reaches Meta. The approval records this notification and
+	  the WhatsApp request it built; approving sends exactly that request (inside or outside the 24-hour window) and then
+	  applies "Set property after alert" (owner, 7 Dec 2026; desk.decide_approval).
 	- Simulated mode (E1, BR12): the same message is created through the normal insert path, so TitanWhatsAppMessage
 	  simulates the send like every desk send (status "Simulated", a sim-… message id, all events fire) and the
 	  WhatsApp Notification Log is written. Nothing reaches Meta.
@@ -295,10 +320,16 @@ class TitanWhatsAppNotification(WhatsAppNotification):
 
 	def _hold(self, data, doc_data=None):
 		msg = self._message(data, doc_data)
+		# Owner decision (7 Dec 2026): approving this hold sends exactly what this notification would have sent now
+		# (desk._release_notification), then applies its "Set property after alert" to the reference document.
+		# Kept on the approval (Titan Reply Approval.notification / notification_send), written by the desk only.
+		msg.flags.titan_notification = self.name
+		msg.flags.titan_notification_send = {"data": data, "reference": {"doctype": msg.reference_doctype,
+			"name": msg.reference_name} if doc_data else None}
 		msg.insert(ignore_permissions=True)
 		frappe.get_doc({"doctype": "WhatsApp Notification Log", "template": self.template,
 			"meta_data": {"held_for_approval": msg.name, "status": msg.status}}).insert(ignore_permissions=True)
-		# "Set property after alert" is not applied: nothing was sent yet.
+		# "Set property after alert" is not applied: nothing was sent yet. It is applied when the approval sends it.
 		frappe.msgprint("WhatsApp message held for approval in Titan Desk (supervised mode)", indicator="orange", alert=True)
 		return msg
 
