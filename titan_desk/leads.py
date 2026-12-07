@@ -75,6 +75,9 @@ def restore_lead(lead):
 	if not cint(l.titan_archived):
 		return {"name": lead, "archived": False}
 	previous = _status_before_archive(lead) or "Paused"
+	if previous == "Paused (escalated)":
+		# Archive ended the escalation (BR3), so there's no reason left: back on hold (owner, 7 Dec 2026).
+		previous = "Paused"
 	frappe.db.set_value("CRM Lead", lead, {"titan_archived": 0, "titan_archived_on": None})
 	set_lead(lead, {"titan_ai_status": previous}, how="Restored")
 	log_event("Restored", lead, {"ai_status": previous})

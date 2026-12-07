@@ -194,6 +194,11 @@ class TestV110B(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["titan_archived", "titan_ai_status"]), (0, "Active"))
 		self.assertTrue(self.events(l, "Restored"))
 		self.assertIn(l, [x.name for x in desk.get_pipeline()["leads"]])
+		# An escalated lead comes back on hold, not "Paused (escalated)" with no reason (owner, 7 Dec 2026).
+		set_lead(l, {"titan_ai_status": "Paused (escalated)", "titan_escalation_reason": "Asked for price"})
+		leads.archive_lead(l)
+		leads.restore_lead(l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["titan_ai_status", "titan_escalation_reason"]), ("Paused", None))
 
 	# ------------------------------------------------------------ E5
 	def test_e5_delete_and_reset_test_lead_admin_only_real_leads_refused(self):
