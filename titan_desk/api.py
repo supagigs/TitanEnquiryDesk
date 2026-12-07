@@ -43,10 +43,9 @@ def supervised_mode_active(s=None):
 @frappe.whitelist(methods=["POST"])
 def take_over(lead):
 	"""A person takes the lead: owner = me, AI on hold. An escalation stays until Mark handled / Resume AI."""
-	from titan_desk.desk import _ai_state, _refuse_if_archived
 	from titan_desk.events import set_lead
 	require_lead_access(lead)
-	_refuse_if_archived(_ai_state(lead))  # BR10: an archived lead's AI status isn't changed until it is restored
+	# Allowed on an archived lead too (owner, 7 Dec 2026): it stays archived and hidden; the AI stays off (not Active).
 	set_lead(lead, {"lead_owner": frappe.session.user, "titan_ai_status": "Paused (human)"}, how="Take over")
 	log_event("Taken over", lead)
 	zoho.push_lead(lead)

@@ -34,7 +34,7 @@
           <div v-if="!(c.messages || []).length" class="wsys">No messages yet.</div>
           <InboxMessage v-for="(m, i) in c.messages || []" :key="m.name || i" :m="m" :can-act="!!c.can_act" :busy="unignoring === m.name" @unignore="unignore" />
           <div v-if="escalated && c.lead.titan_escalation_reason" class="wsys">AI on hold · escalated to sales: {{ c.lead.titan_escalation_reason }}</div>
-          <div v-if="archived" class="wsys">Archived lead: the AI stays off. {{ c.can_archive ? 'Restore it from ⋯ to work on it.' : 'A manager can restore it.' }}</div>
+          <div v-if="archived" class="wsys">Archived lead: hidden from lists and the AI stays off. You can still reply, take over or book a call. {{ c.can_archive ? 'Restore it from ⋯ to hand it back to the AI.' : 'A manager can restore it.' }}</div>
           <div v-else-if="!escalated && aiState === 'AI on hold'" class="wsys">AI on hold{{ c.lead.lead_owner ? ` · ${c.lead.lead_owner} is handling this chat` : '' }}</div>
         </div>
 
@@ -99,7 +99,7 @@ const isAdmin = computed(() => !!(c.value?.is_admin ?? boot.value.is_admin))
 const menuItems = computed(() => {
   const x = c.value; if (!x) return []
   const L = x.lead || {}, out = []
-  if (!L.titan_archived) out.push({ key: 'takeover', label: 'Take over (assign to me)', disabled: !x.can_act })
+  out.push({ key: 'takeover', label: 'Take over (assign to me)', disabled: !x.can_act })  // allowed on archived leads too (owner, 7 Dec)
   if (x.can_archive) out.push(L.titan_archived ? { key: 'restore', label: 'Restore lead' } : { key: 'archive', label: 'Archive lead' })
   if (isAdmin.value) {
     out.push(L.titan_is_test ? { key: 'untest', label: 'Unmark as test lead' } : { key: 'test', label: 'Mark as test lead' })

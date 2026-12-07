@@ -25,7 +25,7 @@ Open **/titan-desk** on the site. A short tour runs on your first visit; restart
 - WhatsApp needs the country code. When it is missing the desk adds the code of the lead's country (the lead's Country field, its organization's address, or the site default, India). If the number is unclear or does not fit that country, the desk asks you to fix the number or the Country first.
 - Reply on **WhatsApp** or **Email**. **AI keeps handling this lead** under the message box decides what happens after your reply: ticked, the AI carries on (and an escalation ends); unticked, the AI goes on hold. It is ticked by default, and unticked when the lead is escalated.
 - WhatsApp rule: within 24 hours of the customer's last message you can write freely; after that choose an approved template.
-- The chat header has one main button that follows the lead's state: **Mark handled** (escalated: ends the escalation and hands the lead back to the AI), **Resume AI** (on hold) or **Pause AI** (AI active). The **⋯** menu has **Take over** and, for managers, **Archive** / **Restore**.
+- The chat header has one main button that follows the lead's state: **Mark handled** (escalated: ends the escalation and hands the lead back to the AI), **Resume AI** (on hold) or **Pause AI** (AI active). The **⋯** menu has **Take over** and, for managers, **Archive** / **Restore**. An archived lead's chat can still be opened: you can reply, take over or book a call, but the AI stays off until a manager restores it.
 - A reply waiting for approval shows above the message box, as on the Approvals page.
 - **Requirement sheet**: choose the product line and fill the details as you learn them; the percentage updates automatically.
 

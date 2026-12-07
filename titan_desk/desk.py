@@ -639,7 +639,7 @@ def pause_ai(lead):
 	"""Pause AI (B2): a person's hold ("Paused"); the escalation, if any, stays."""
 	from titan_desk.events import set_lead
 	require_lead_access(lead)
-	_refuse_if_archived(_ai_state(lead))
+	# Allowed on an archived lead (owner, 7 Dec 2026): a hold never switches the AI on.
 	if frappe.db.get_value("CRM Lead", lead, "titan_ai_status") != "Paused":
 		set_lead(lead, {"titan_ai_status": "Paused"}, how="Pause AI")
 		log_event("AI paused", lead, {"how": "Pause AI"})
@@ -741,7 +741,7 @@ def get_calendar(start, end):
 @frappe.whitelist(methods=["POST"])
 def book_call(lead, start, minutes=30):
 	require_lead_access(lead)
-	_refuse_if_archived(_ai_state(lead))  # BR10: booking a call would switch an archived lead's AI status
+	# Allowed on an archived lead (owner, 7 Dec 2026): the lead stays archived; "Paused (call booked)" never switches the AI on.
 	start = get_datetime(start)
 	end = add_to_date(start, minutes=cint(minutes) or 30)
 	clash = frappe.db.sql("""select e.name from `tabEvent` e where e.owner=%s and e.status!='Cancelled' and e.starts_on < %s and e.ends_on > %s""",

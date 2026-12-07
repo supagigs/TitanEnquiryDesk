@@ -557,8 +557,10 @@ class TestV110A(IntegrationTestCase):
 		self.incoming(l, "hello")
 		frappe.db.set_value("CRM Lead", l, {"titan_archived": 1, "titan_ai_status": "Stopped"})
 		frappe.set_user(self.manager)
+		# Anything that would switch the AI on is refused (BR10); take over, pause and booking a call are allowed
+		# (owner, 7 Dec 2026) and never make it Active.
 		for fn, args in ((desk.send_reply, (l, "Hi", "WhatsApp", None, None, 1)), (desk.resume_ai, (l,)), (desk.resolve_escalation, (l,)),
-				(desk.pause_ai, (l,)), (api.toggle_ai, (l,)), (api.take_over, (l,))):
+				(api.toggle_ai, (l,))):
 			with self.assertRaises(frappe.ValidationError) as cm:
 				fn(*args)
 			self.assertIn("Restore the lead first", str(cm.exception))
@@ -568,6 +570,10 @@ class TestV110A(IntegrationTestCase):
 		# A reply without keeping the AI is allowed and leaves the AI Stopped.
 		c = desk.send_reply(l, "Just reading back", "WhatsApp", None, None, 0)
 		self.assertEqual(c["lead"]["titan_ai_status"], "Stopped")
+		api.take_over(l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["lead_owner", "titan_archived", "titan_ai_status"]), (self.manager, 1, "Paused (human)"))
+		desk.pause_ai(l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["titan_archived", "titan_ai_status"]), (1, "Paused"))
 
 	def test_stopped_lead_defaults_and_escalation(self):
 		l = self.lead("Stop")
@@ -928,15 +934,13 @@ class TestV110A(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Titan Reply Approval", pending))
 		self.assertEqual(frappe.db.count("Titan Reply Option", {"parent": pending}), 2)
 
-	# ---------------------------------------------------------------- 6a. archived lead: no call booking
-	def test_book_call_on_archived_lead_is_refused(self):
+	# ---------------------------------------------------------------- 6a. archived lead: booking a call is allowed (owner, 7 Dec)
+	def test_book_call_on_archived_lead_keeps_it_archived(self):
 		l = self.lead("ArchCall")
 		frappe.db.set_value("CRM Lead", l, {"titan_archived": 1, "titan_ai_status": "Stopped"})
 		frappe.set_user(self.manager)
-		with self.assertRaises(frappe.ValidationError) as cm:
-			desk.book_call(l, add_to_date(now_datetime(), days=2))
-		self.assertIn("Restore the lead first.", str(cm.exception))
-		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_ai_status"), "Stopped")
+		desk.book_call(l, add_to_date(now_datetime(), days=2))
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["titan_archived", "titan_ai_status"]), (1, "Paused (call booked)"))
 
 	# ---------------------------------------------------------------- 6b, 6c. held and rejected messages were never sent
 	def test_held_and_rejected_are_not_sent_messages(self):
