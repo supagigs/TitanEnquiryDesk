@@ -20,27 +20,32 @@ import { useRouter } from 'vue-router'
 import { store } from '../store'
 
 const router = useRouter()
-const steps = [
+const all = [
   { to: '/today', sel: null, title: 'Welcome to Titan Enquiry Desk', body: 'Every enquiry from Zoho, WhatsApp and email in one place, with what to do next. This tour takes about two minutes.' },
+  { to: '/today', sel: '.side', title: 'Find your way', body: 'Today and Calendar at the top. Sell: Inbox, Pipeline and Approvals. Automate: WhatsApp templates and Knowledge. Run: Settings.' },
   { to: '/today', sel: '.hero', title: 'Response time', body: 'How fast customers got their first reply this week.' },
   { to: '/today', sel: '[data-tour=needs]', title: 'Needs a person', body: 'Enquiries the desk escalated: price, delivery dates, drawings, complaints. Hottest first.' },
+  { to: '/today', sel: '[data-tour=escalations]', title: 'Escalations this week', body: 'Escalations by reason and how fast someone replied, against the response target in Settings.' },
   { to: '/inbox', sel: '.lst', title: 'Inbox', body: 'All WhatsApp chats and emails per lead. Filter to the ones that need a person.' },
-  { to: '/inbox', sel: '.thr', title: 'Conversation', body: 'Reply, take over or pause automatic follow-ups. After 24 hours WhatsApp only allows approved templates.' },
+  { to: '/inbox', sel: '.thr', title: 'Conversation', body: 'Reply, hand back to the AI or pause it. After 24 hours WhatsApp only allows approved templates.' },
   { to: '/inbox', sel: '.spec', title: 'Requirement sheet', body: 'What has been captured for this product line and what is missing. Fill it in as you learn more.' },
-  { to: '/pipeline', sel: '.board', title: 'Pipeline', body: 'Drag a lead between stages. Changes are sent back to Zoho.' },
+  { to: '/pipeline', sel: '.board', title: 'Pipeline', body: 'Sales set the stage; the AI sets Hot, Warm or Cold. Drag a lead between stages, filter the board, and use the card menu to resume the AI or archive a lead.' },
   { to: '/calendar', sel: '.calw', title: 'Calendar', body: 'Drag a lead from Calls to schedule onto a time to book a call. Follow-ups pause until then.' },
-  { to: '/approvals', sel: '.wrap', title: 'Approvals', body: 'In supervised mode, automatic follow-ups wait here until someone approves them.' },
+  { to: '/approvals', sel: '.wrap', title: 'Approvals', body: 'Drafted replies and automatic messages wait here until someone approves them.' },
+  { to: '/flowforge', sel: '.ff', title: 'FlowForge', body: 'The workflows and agents that run the automation, with their recent runs and failures. Read-only here.', ff: true },
+  { to: '/whatsapp', sel: '[data-tour=templates]', title: 'Templates by purpose', body: 'Choose the template for welcomes, follow-ups, quote reminders and late replies, and map its placeholders to lead fields.' },
   { to: '/knowledge', sel: '.kb', title: 'Knowledge', body: 'The product catalogue from ERPNext with specs, prices and stock, plus FAQs, notes, documents and policies the automation may use. Managers keep it up to date.' },
-  { to: '/settings', sel: '.wrap', title: 'Your follow-up timing', body: 'Set how often your leads are followed up and your quiet hours.' },
+  { to: '/settings', sel: '.wrap', title: 'Settings', body: 'Your follow-up timing and quiet hours. Managers also set the escalation target, who gets notified and the company details used in messages.' },
 ]
+const steps = computed(() => all.filter((x) => !x.ff || store.boot?.flowforge_page))
 const i = ref(0)
-const s = computed(() => steps[i.value] || steps[0])
+const s = computed(() => steps.value[i.value] || steps.value[0])
 const spot = ref({ display: 'none' })
 const pos = ref({ left: '50%', top: '30%', transform: 'translateX(-50%)' })
 const card = ref(null)
 async function go(n) {
   i.value = n; store.tour = n
-  if (router.currentRoute.value.path !== steps[n].to) await router.push(steps[n].to)
+  if (router.currentRoute.value.path !== steps.value[n].to) await router.push(steps.value[n].to)
   setTimeout(place, 350)
 }
 function place() {
@@ -55,7 +60,7 @@ function place() {
   pos.value = { left: Math.max(12, Math.min(x, W - cw - 12)) + 'px', top: Math.max(12, y) + 'px' }
 }
 function end() { store.tour = -1; if (!sessionStorage.getItem('titan.gsShown')) { sessionStorage.setItem('titan.gsShown', '1'); store.gsOpen = true } }
-function key(e) { if (store.tour < 0 || e.target.closest('input,textarea,select')) return; if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') (i.value === steps.length - 1 ? end() : go(i.value + 1)); if (e.key === 'ArrowLeft' && i.value) go(i.value - 1) }
+function key(e) { if (store.tour < 0 || e.target.closest('input,textarea,select')) return; if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') (i.value === steps.value.length - 1 ? end() : go(i.value + 1)); if (e.key === 'ArrowLeft' && i.value) go(i.value - 1) }
 watch(() => store.tour, (v) => { if (v >= 0 && v !== i.value) go(v); else if (v === 0) nextTick(() => go(0)) })
 onMounted(() => { addEventListener('keydown', key); addEventListener('resize', () => store.tour >= 0 && place()); if (store.tour >= 0) go(store.tour) })
 onBeforeUnmount(() => removeEventListener('keydown', key))

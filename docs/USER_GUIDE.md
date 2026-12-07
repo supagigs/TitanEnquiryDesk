@@ -4,37 +4,61 @@ Open **/titan-desk** on the site. A short tour runs on your first visit; restart
 
 ## Sidebar
 - Top menu (company name): **Apps ›** lists the other apps on the site you can open, then Toggle theme and Log out.
-- Bottom: **Open in CRM**, **Settings**, **Get started** (setup steps and the tour) and **Collapse** (icons only; hover for names).
+- Sections (1.1.0): **Today**, **Calendar** · **Sell:** Inbox, Pipeline, Approvals · **Automate:** FlowForge (managers), WhatsApp, Knowledge · **Run:** Settings.
+- Bottom: **Open in CRM**, **Get started** (setup steps and the tour) and **Collapse** (icons only; hover for names).
+- While supervised mode is on, a yellow banner on every page says until when automated WhatsApp messages wait in Approvals.
 
 ## Today
 - **Needs a person**: enquiries the desk escalated (price, delivery date, drawing, complaint, hot lead). Open the chat to answer.
 - **Being followed up**: leads still on automatic follow-up, how much of the requirement is captured and what is missing.
 - Goals, sources and product lines for the week, and a 7-day chart of hot leads called, requirements fully captured and follow-ups answered each day.
 - When FlowForge runs the automation, a note at the top says so.
+- **Escalations this week** (1.1.0): escalations by reason, the median and worst time to the first reply by a person, and the share answered within the response target (Settings). Managers see the team; salespeople see their own leads.
 
 ## Inbox
 - Filter chats: *Needs human*, *Following up*, *All*, and by **Hot / Warm / Cold**. Search by name, company or number.
 - The requirement panel shows the original **enquiry message** and **source reference** (for example the IndiaMART ID) when FlowForge provides them.
 - In simulated mode, messages you send are marked **Simulated, not sent**.
+- Photos and files the customer sends show in the chat (photos as thumbnails: click to open). Messages FlowForge marked as needing no reply are greyed with the reason; **Un-ignore** brings them back.
+- The enquiry, requirement details and AI summary show in **English**; **View original** shows the customer's own words. If no English is stored yet, the original shows with a note.
+- The AI summary and the escalation reason are at the top of the requirement sheet, and the **Activity** list shows every change of AI status, temperature, escalation reason, product line and stage, with who did it (a person or the automation) and the old and new value.
 - WhatsApp needs the country code. When it is missing the desk adds the code of the lead's country (the lead's Country field, its organization's address, or the site default, India). If the number is unclear or does not fit that country, the desk asks you to fix the number or the Country first.
-- Reply on **WhatsApp** or **Email**. Anything you send pauses automatic follow-ups for that lead.
+- Reply on **WhatsApp** or **Email**. **AI keeps handling this lead** under the message box decides what happens after your reply: ticked, the AI carries on (and an escalation ends); unticked, the AI goes on hold. It is ticked by default, and unticked when the lead is escalated.
 - WhatsApp rule: within 24 hours of the customer's last message you can write freely; after that choose an approved template.
-- **Take over** makes you the owner. **Pause/Resume follow-ups** controls automation for the lead. **Mark handled** clears an escalation.
+- The chat header has one main button that follows the lead's state: **Mark handled** (escalated: ends the escalation and hands the lead back to the AI), **Resume AI** (on hold) or **Pause AI** (AI active). The **⋯** menu has **Take over** and, for managers, **Archive** / **Restore**.
+- A reply waiting for approval shows above the message box, as on the Approvals page.
 - **Requirement sheet**: choose the product line and fill the details as you learn them; the percentage updates automatically.
 
 ## Pipeline
-Drag a card to another stage (or use the stage menu). Filter by Hot / Warm / Cold. Changes go to Zoho (simulated until FlowForge provides live sync).
+Drag a card to another stage (or use the stage menu); stages only change when sales move them. Cards show the requirement %, Hot/Warm/Cold, AI status, escalation reason, the customer's last message and the next follow-up. Filter by temperature, AI status, escalated, owner and product line. The card's **⋯** menu has **Resume AI** and, for managers, **Archive**; **Archived** lists archived leads with **Restore**. Changes go to Zoho (simulated until FlowForge provides live sync).
 
 ## Calendar
 Drag a lead from **Calls to schedule** onto a time. A 30-minute call is booked, you are assigned, and follow-ups pause.
 
 ## Approvals
-While supervised mode is on (5 weeks by default; the end date shows on Today), follow-ups and drafts from FlowForge wait here. Edit the text, then **Approve & send** or **Reject** with a reason.
+While supervised mode is on (5 weeks by default; the end date shows in the banner), every automated WhatsApp message and every draft from FlowForge waits here; messages you send yourself from the desk go out directly.
+- One card per customer message, with the latest messages, and up to three options (**Short**, **Standard**, **Detailed**). Pick one, edit it if needed, then **Approve & send**; only that one is sent. **Reject** closes all options and asks for a reason; it never changes the lead.
+- **Contains a price** marks drafts with a price: check the figures.
+- More than 24 hours after the customer's last message, WhatsApp only allows an approved template: the card shows which template will be sent and a preview filled from the lead. If no approved template is set for that purpose, the card says so and nothing can be sent until a manager sets one on the WhatsApp page.
+- Filters: All, Outside 24 h. Managers can tick several cards and reject them together.
 
 ## Settings
-Set your own follow-up intervals (hours, comma separated), maximum follow-ups and quiet hours.
+- Set your own follow-up intervals (hours, comma separated), maximum follow-ups and quiet hours. When FlowForge runs the automation it uses these too ("Used by FlowForge").
+- Managers: the **Escalations** card (response target and **Managers to notify**: only Titan Sales Managers; if none are chosen, every Titan Sales Manager is notified), company website and email (used in templates), and how often knowledge entries are reviewed.
+
+## WhatsApp
+The templates approved by Meta and what each is **used for** (Welcome, Follow-up, Quote reminder, Late reply; one template per purpose). Managers map each placeholder ({{1}}, {{2}} …) to a lead field or a company detail and see a live preview. A template Meta has not approved yet can be assigned but is not sent.
+
+## FlowForge (managers)
+A read-only list of Titan's automations in FlowForge (workflows, their last runs and failures, and agents), with **Open FlowForge**. If FlowForge is not installed or not yet connected, the page says so.
 
 ## Knowledge
 - **Catalogue:** search Titan's products from ERPNext; open one to see its specifications, current prices (marked Internal: never sent to customers without approval), stock available per warehouse and the notes, FAQs and documents linked to it.
 - **FAQs, Product notes, Documents, Policies:** approved answers and reference material the automation may use. Entries marked Internal only are for staff.
 - Sales Managers add and change entries with **Add entry** or **Add note for this item**; everyone else can read them.
+- Lists scroll inside their own panel, so the item details stay in view. When the catalogue is empty, the page says why (ERPNext missing, no Item Groups chosen, no enabled sales items in the chosen groups, or no match).
+- Items show their **Titan catalogue** fields (grade and equivalents, size range, supply condition, testing and documents, product line), filled on the Item in ERPNext.
+- Entries have keywords, an owner, a source and a last-reviewed date. Entries not reviewed for 90 days (Settings) are marked **Review due** and their owner gets a notification; **Mark reviewed** clears it.
+
+## Test leads (Titan Desk Admins only)
+Leads from the test phone numbers in Settings, or ticked **Test** by an admin, are test leads. Only Titan Desk Admins see and work on them; they show a **Test** chip, are left out of every count and report, and are never sent to Zoho. In the chat's **⋯** menu an admin can **Reset** a test lead (clear messages, requirement and status) or **Delete** it with all its records. Real leads are archived, not deleted.

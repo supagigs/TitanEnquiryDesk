@@ -42,9 +42,9 @@ LEAD_FIELDS = [
 
 # 1.1.0 (G4): messages FlowForge marked as needing no reply
 WHATSAPP_FIELDS = [
-	dict(fieldname="titan_ignored", fieldtype="Check", label="Ignored by Titan desk", insert_after="reference_name"),
+	dict(fieldname="titan_ignored", fieldtype="Check", label="Ignored by Titan desk", no_copy=1, insert_after="reference_name"),
 	dict(fieldname="titan_ignore_reason", fieldtype="Data", label="Ignore reason", insert_after="titan_ignored"),
-	dict(fieldname="titan_by_person", fieldtype="Check", label="Sent by a person in the Titan desk", read_only=1, insert_after="titan_ignore_reason"),
+	dict(fieldname="titan_by_person", fieldtype="Check", label="Sent by a person in the Titan desk", read_only=1, no_copy=1, insert_after="titan_ignore_reason"),
 ]
 
 # 1.1.0 (F2): structured catalogue fields on ERPNext Item (only if ERPNext is installed)

@@ -37,7 +37,7 @@ with sync_playwright() as p:
         pg.goto(B+'/titan-desk/knowledge');pg.wait_for_timeout(1500)
         check(f'knowledge catalogue lists ERPNext items ({tag})',pg.locator('.catrow').count()>=1)
         pg.locator('.catrow',has_text='Weld neck').first.click();pg.wait_for_timeout(1000)
-        check(f'item shows internal price and stock ({tag})','Internal' in pg.locator('.catdet').inner_text() and 'Available' in pg.locator('.catdet').inner_text())
+        check(f'item shows internal price and stock ({tag})','Internal' in pg.locator('.kb-det').inner_text() and 'Available' in pg.locator('.kb-det').inner_text())
         pg.screenshot(path=f'{OUT}/75-knowledge-{tag}.png',full_page=tag=='mobile')
         if tag=='desktop':
             pg.click('text=Add note for this item');pg.wait_for_timeout(300)
@@ -47,7 +47,7 @@ with sync_playwright() as p:
             pg.fill('.pick input','slip');pg.wait_for_timeout(800);pg.locator('.pickres button').first.click()
             pg.screenshot(path=f'{OUT}/76-knowledge-editor.png')
             pg.click('.kbform button.blk');pg.wait_for_timeout(1200)
-            check('manager saves FAQ linked to items','EN 10204 3.1' in pg.locator('.catdet').inner_text())
+            check('manager saves FAQ linked to items','EN 10204 3.1' in pg.locator('.kb-det').inner_text())
             pg.click('.kbtabs >> text=FAQs');pg.wait_for_timeout(1000)
             check('FAQ listed with both linked items',pg.locator('.kbentry',has_text='EN 10204 3.1').locator('text=Slip-on flange').count()>=1)
             pg.screenshot(path=f'{OUT}/77-knowledge-faqs.png')

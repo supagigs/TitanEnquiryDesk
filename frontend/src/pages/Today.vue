@@ -3,7 +3,7 @@
   <div v-else-if="error" class="err">{{ error }}</div>
   <div v-else-if="d">
     <div v-if="boot.automation_engine === 'FlowForge'" class="note"><span>ⓘ</span><span>Automation runs in FlowForge. The desk's own follow-ups and Zoho pull are off; keyword escalation stays on as a safety net.</span></div>
-    <div v-if="d.supervised" class="note"><span>ⓘ</span><span>Supervised mode is on{{ boot.supervised_end ? ` until ${fmtDate(boot.supervised_end)}` : '' }}: automatic follow-ups wait in <router-link to="/approvals">Approvals</router-link> until someone approves them.</span></div>
+    <!-- the supervised-mode banner is shown on every page by App.vue (G10) -->
     <div class="mut">{{ new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }}</div>
     <h2 class="hello">{{ greet }}, {{ first }}. {{ d.needs.length }} {{ d.needs.length === 1 ? 'enquiry needs' : 'enquiries need' }} a person today.</h2>
     <p class="lede">Escalated enquiries first, then leads being followed up automatically, and how the week is going.</p>
@@ -57,6 +57,24 @@
         <div class="pad"><div v-for="(n, k) in d.lines" :key="k" class="hb"><span>{{ k }}</span><div><i :style="{ width: (100 * n) / maxLine + '%' }"></i></div><b>{{ n }}</b></div>
         <div v-if="!Object.keys(d.lines).length" class="mut">Set a product line on a lead's requirement sheet to see it here.</div></div></div>
     </div>
+    <section v-if="esc" class="card td-esc" data-tour="escalations" aria-labelledby="td-esc-h">
+      <div class="hd" style="flex-wrap:wrap;gap:8px">
+        <h2 id="td-esc-h" style="font-size:18px">Escalations this week <span class="chip" style="font-weight:500;vertical-align:2px">{{ esc.scope === 'mine' ? 'Your leads' : 'Team' }}</span></h2>
+        <span class="mut sm">{{ esc.target_minutes ? `Target: first reply within ${esc.target_minutes} min` : 'No response target set' }}</span>
+      </div>
+      <div v-if="!esc.count" class="empty">No escalations this week.</div>
+      <div v-else class="td-escg">
+        <ul class="td-escb" aria-label="Escalations by reason">
+          <li v-for="r in esc.by_reason || []" :key="r.reason"><span>{{ r.reason || 'Other' }}</span><div aria-hidden="true"><i :style="{ width: (100 * r.count) / maxReason + '%' }"></i></div><b>{{ r.count }}</b></li>
+        </ul>
+        <dl class="td-escm">
+          <div><dt>Escalations</dt><dd>{{ esc.count }}</dd></div>
+          <div><dt>Median first reply</dt><dd>{{ mins(esc.median_minutes) }}</dd></div>
+          <div><dt>Slowest</dt><dd>{{ mins(esc.worst_minutes) }}</dd></div>
+          <div><dt>Within target</dt><dd>{{ esc.within_target_pct != null ? Math.round(esc.within_target_pct) + '%' : '—' }}</dd></div>
+        </dl>
+      </div>
+    </section>
   </div>
 </template>
 <script setup>
@@ -65,7 +83,6 @@ import { api } from '../api'
 import { store } from '../store'
 import { useLoad } from '../use'
 const boot = computed(() => store.boot)
-const fmtDate = (x) => new Date(String(x).slice(0, 10)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const series = [
   { key: 'hot_calls', label: 'Hot leads called', color: '#d43d2a' },
   { key: 'specs_complete', label: 'Specs fully captured', color: '#2b63c6' },
@@ -77,6 +94,10 @@ const greet = computed(() => { const h = new Date().getHours(); return h < 12 ? 
 const maxSrc = computed(() => Math.max(1, ...Object.values(d.value?.sources || {})))
 const dailyMax = computed(() => Math.max(1, ...(d.value?.daily || []).flatMap((x) => series.map((s) => x[s.key] || 0))))
 const maxLine = computed(() => Math.max(1, ...Object.values(d.value?.lines || {})))
+// G13: this week's escalations (test and archived leads already left out by the server)
+const esc = computed(() => d.value?.escalations || null)
+const maxReason = computed(() => Math.max(1, ...(esc.value?.by_reason || []).map((r) => r.count || 0)))
+const mins = (m) => { if (m == null || m === '') return '—'; const n = Math.round(Number(m)); if (isNaN(n)) return '—'; if (n < 60) return `${n} min`; const h = Math.floor(n / 60), r = n % 60; return r ? `${h} h ${r} min` : `${h} h` }
 </script>
 
 <style>
@@ -88,4 +109,12 @@ const maxLine = computed(() => Math.max(1, ...Object.values(d.value?.lines || {}
 .bar .v{font-size:10.5px;color:var(--mut);line-height:1.4}
 .dl{text-align:center;font-size:12.5px;color:var(--mut);margin-top:6px}.dcol.now .dl{color:var(--blue);font-weight:600}
 @media(max-width:600px){.bar{width:8px}.bar .v{display:none}}
+.td-esc{margin-top:14px}
+.td-escg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:18px;padding:16px 20px}
+.td-escb{list-style:none;margin:0;padding:0}
+.td-escb li{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr) 28px;gap:8px;align-items:center;font-size:13.5px;margin-bottom:7px}
+.td-escb li div{height:8px;background:var(--line);border-radius:4px}.td-escb i{display:block;height:100%;border-radius:4px;background:var(--hot)}.td-escb b{text-align:right;font-weight:500}
+.td-escm{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0}
+.td-escm dt{color:var(--mut);font-size:13px}.td-escm dd{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}
+@media(max-width:900px){.td-escg{grid-template-columns:1fr}}
 </style>

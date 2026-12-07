@@ -34,7 +34,7 @@
    "fieldtype": "Link",
    "label": "Lead",
    "options": "CRM Lead",
-   "reqd": 1,
+   "description": "Empty for a message held in supervised mode that is not linked to a lead (managers see it, titled by its number).",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -66,7 +66,7 @@
    "fieldname": "draft",
    "fieldtype": "Small Text",
    "label": "Draft reply",
-   "reqd": 1
+   "description": "Single-draft approvals. Approvals with options keep the text in Options; template proposals have none."
   },
   {
    "fieldname": "source",
@@ -177,7 +177,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 20:40:00.000000",
+ "modified": "2026-12-07 23:10:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",
@@ -209,8 +209,7 @@
   },
   {
    "role": "Titan Sales User",
-   "read": 1,
-   "write": 1
+   "read": 1
   }
  ],
  "sort_field": "modified",

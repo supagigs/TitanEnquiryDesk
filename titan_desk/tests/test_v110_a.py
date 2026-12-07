@@ -1,0 +1,995 @@
+"""1.1.0 Backend A: conversation, approvals, templates by purpose and the send path (B1-B4, C1, C2, C4, C5, D1, E1,
+G1, G3, G4, G5, G10, G11)."""
+
+import json
+import random
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_to_date, now_datetime
+
+from titan_desk import api, desk, wa_templates
+from titan_desk.tests.test_desk import make_user
+
+ACCOUNT = "V110A Sim"
+WA = "WhatsApp Message"
+
+
+def make_template(name, body, status="APPROVED"):
+	"""WhatsApp Templates call Meta in after_insert: write the row directly."""
+	docname = f"{name}-en"
+	if not frappe.db.exists("WhatsApp Templates", docname):
+		t = frappe.get_doc({"doctype": "WhatsApp Templates", "template_name": name, "language_code": "en", "template": body,
+			"status": status, "category": "UTILITY", "sample_values": "x"})
+		t.name = docname
+		t.db_insert()
+	else:
+		frappe.db.set_value("WhatsApp Templates", docname, {"template": body, "status": status})
+	return docname
+
+
+class TestV110A(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.sales = make_user("v110a.sales@example.com", ["Titan Sales User"])
+		cls.sales2 = make_user("v110a.sales2@example.com", ["Titan Sales User"])
+		cls.manager = make_user("v110a.mgr@example.com", ["Titan Sales Manager"])
+		cls.admin = make_user("v110a.admin@example.com", ["Titan Desk Admin", "Titan Sales Manager"])
+		if not frappe.db.exists("WhatsApp Account", ACCOUNT):
+			frappe.get_doc({"doctype": "WhatsApp Account", "account_name": ACCOUNT, "token": "v110a-secret", "url": "https://graph.facebook.com",
+				"version": "v23.0", "phone_id": "V110APHONE"}).insert(ignore_permissions=True)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.settings(whatsapp_mode="Simulated", whatsapp_account=None, simulated_whatsapp_account=ACCOUNT, supervised_mode=0,
+			automation_engine="FlowForge", template_purposes=[], default_escalation_user=None, flowforge_user=None, company_website="https://titan.example", company_email="sales@titan.example")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def settings(self, **kw):
+		s = frappe.get_single("Titan Desk Settings")
+		purposes = kw.pop("template_purposes", None)
+		s.update(kw)
+		if purposes is not None:
+			s.set("template_purposes", purposes)
+		s.save(ignore_permissions=True)
+		return s
+
+	def lead(self, label="Lead", owner=None, **kw):
+		mobile = kw.pop("mobile_no", None) or f"+9197{random.randint(10000000, 99999999)}"
+		return frappe.get_doc({"doctype": "CRM Lead", "first_name": f"V110A {label}", "organization": f"V110A {label} Co",
+			"mobile_no": mobile, "lead_owner": owner, **kw}).insert(ignore_permissions=True).name
+
+	def incoming(self, lead, text="Hello"):
+		user = frappe.session.user
+		frappe.set_user(self.manager)
+		desk.simulate_incoming(lead, text)
+		frappe.set_user(user)
+		return frappe.get_all(WA, filters={"reference_name": lead, "type": "Incoming"}, pluck="name", order_by="creation desc", limit=1)[0]
+
+	def events(self, lead, event):
+		return frappe.get_all("Titan Desk Event", filters={"lead": lead, "event": event}, fields=["data", "field", "old_value", "new_value"])
+
+	def escalated_lead(self, **kw):
+		l = self.lead("Esc", **kw)
+		msg = self.incoming(l, "What is your best price?")
+		v = frappe.db.get_value("CRM Lead", l, ["titan_escalation_reason", "titan_ai_status"], as_dict=True)
+		self.assertEqual(v.titan_ai_status, "Paused (escalated)")
+		self.assertTrue(v.titan_escalation_reason)
+		return l, msg, v.titan_escalation_reason
+
+	# ---------------------------------------------------------------- B1
+	def test_reject_keeps_escalation_reason(self):
+		l, _, reason = self.escalated_lead()
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Our price is on request")
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a["name"], "Rejected")
+		r = desk.decide_approval(a["name"], "Rejected", "Wrong tone")
+		self.assertEqual(r["status"], "Rejected")
+		self.assertEqual(r["reject_reason"], "Wrong tone")
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_escalation_reason"), reason)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_ai_status"), "Paused (escalated)")
+		ev = self.events(l, "Reply rejected")
+		self.assertEqual(json.loads(ev[0].data)["reason"], "Wrong tone")
+
+	# ---------------------------------------------------------------- B2, B3, G5, G1
+	def test_mark_handled_resume_and_pause(self):
+		l, _, reason = self.escalated_lead()
+		frappe.set_user(self.sales)
+		c = desk.get_conversation(l)
+		self.assertEqual(c["state"]["primary"], "Mark handled")
+		self.assertTrue(c["state"]["escalated"])
+		self.assertFalse(c["state"]["keep_ai_default"])
+		self.assertEqual(c["state"]["reason"], reason)
+		c = desk.resolve_escalation(l)
+		self.assertIsNone(c["lead"]["titan_escalation_reason"])
+		self.assertEqual(c["lead"]["titan_ai_status"], "Active")
+		self.assertEqual(c["state"]["primary"], "Pause AI")
+		self.assertTrue(c["state"]["keep_ai_default"])
+		ended = self.events(l, "Escalation ended")
+		self.assertEqual(json.loads(ended[0].data)["how"], "Mark handled")
+		changed = frappe.get_all("Titan Desk Event", filters={"lead": l, "event": "Field changed", "data": ["like", "%Mark handled%"]},
+			fields=["field", "old_value", "new_value"])
+		self.assertEqual({(e.field, e.old_value, e.new_value) for e in changed},
+			{("titan_ai_status", "Paused (escalated)", "Active"), ("titan_escalation_reason", reason, "")})
+		ev = c["events"]
+		self.assertTrue(ev and {"event", "at", "by", "actor", "field", "label", "old_value", "new_value", "how"} <= set(ev[0]))
+		self.assertIn("Escalation ended", [e["event"] for e in ev])
+		c = desk.pause_ai(l)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Paused")
+		self.assertEqual(c["state"]["primary"], "Resume AI")
+		c = desk.resume_ai(l)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Active")
+
+	def test_toggle_ai_resumes_escalated_and_take_over_is_logged(self):
+		l, _, _ = self.escalated_lead()
+		frappe.set_user(self.sales)
+		st = api.toggle_ai(l)
+		self.assertEqual(st.titan_ai_status, "Active")
+		self.assertIsNone(st.titan_escalation_reason)
+		self.assertEqual(api.toggle_ai(l).titan_ai_status, "Paused")
+		st = api.take_over(l)
+		self.assertEqual((st.lead_owner, st.titan_ai_status), (self.sales, "Paused (human)"))
+		self.assertIn("Paused (human)", [e.new_value for e in self.events(l, "Field changed")])
+
+	# ---------------------------------------------------------------- B4
+	def test_send_reply_keep_ai(self):
+		l, _, reason = self.escalated_lead()
+		frappe.set_user(self.sales)
+		c = desk.send_reply(l, "Let me check the price", "WhatsApp", None, None, 0)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Paused (human)")
+		self.assertEqual(c["lead"]["titan_escalation_reason"], reason)
+		out = [m for m in c["messages"] if m["out"]]
+		self.assertTrue(out[-1]["by_person"])
+		self.assertEqual(frappe.db.get_value(WA, out[-1]["name"], "titan_by_person"), 1)
+		c = desk.send_reply(l, "Price sent by email", "WhatsApp", None, None, 1)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Active")
+		self.assertIsNone(c["lead"]["titan_escalation_reason"])
+		self.assertEqual(json.loads(self.events(l, "Escalation ended")[0].data)["how"], "Reply with AI kept")
+		# Not given (callers before 1.1.0): AI on hold, as before.
+		c = desk.send_reply(l, "One more thing")
+		self.assertEqual(c["lead"]["titan_ai_status"], "Paused (human)")
+
+	# ---------------------------------------------------------------- C2, C5 row shape
+	def test_options_chosen_and_edited_are_recorded(self):
+		l = self.lead("Opt")
+		self.incoming(l, "Need 40 flanges")
+		frappe.set_user(self.manager)
+		opts = [{"label": "Short", "text": "Which class?"}, {"label": "Standard", "text": "Which pressure class do you need?"},
+			{"label": "Detailed", "text": "Which pressure class and facing do you need?"}]
+		a = desk.create_approval(l, None, "WhatsApp", "V110A-RUN-OPT", "FlowForge", json.dumps(opts), "Reply", 1)
+		self.assertEqual(a["draft"], "Which pressure class do you need?")
+		rows = [r for r in desk.get_approvals() if r["name"] == a["name"]]
+		self.assertEqual(len(rows), 1)
+		row = rows[0]
+		self.assertEqual([o["label"] for o in row["options"]], ["Short", "Standard", "Detailed"])
+		self.assertTrue(row["in_window"])
+		self.assertIsNone(row["template"])
+		self.assertEqual(row["contains_price"], 1)
+		self.assertEqual(row["snippet"][-1]["text"], "Need 40 flanges")
+		for k in ("purpose", "is_test", "blocked", "chosen_option", "edited", "sent_text", "held", "organization"):
+			self.assertIn(k, row)
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a["name"], "Approved", None, None, "Huge")
+		r = desk.decide_approval(a["name"], "Approved", None, "Which pressure class and facing, please?", "Detailed")
+		self.assertEqual(r["status"], "Sent")
+		self.assertEqual((r["chosen_option"], r["edited"], r["sent_text"]), ("Detailed", 1, "Which pressure class and facing, please?"))
+		self.assertEqual(frappe.db.get_value(WA, r["sent_message"], ["message", "titan_by_person"]), ("Which pressure class and facing, please?", 1))
+		# Unedited pick: edited stays 0
+		b = desk.create_approval(l, None, "WhatsApp", None, "FlowForge", json.dumps(opts))
+		r = desk.decide_approval(b["name"], "Approved", None, None, "Short")
+		self.assertEqual((r["chosen_option"], r["edited"], r["sent_text"]), ("Short", 0, "Which class?"))
+		self.assertRaises(frappe.ValidationError, desk.create_approval, l, None, "WhatsApp", None, "FlowForge", json.dumps(opts + opts[:1]))
+
+	def test_single_draft_create_approval_still_works(self):
+		l = self.lead("Single")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which grade?", "WhatsApp", "V110A-RUN-1")
+		self.assertEqual(desk.create_approval(l, "Which grade?", "WhatsApp", "V110A-RUN-1")["name"], a["name"])
+		row = [r for r in desk.get_approvals() if r["name"] == a["name"]][0]
+		self.assertEqual(row["options"], [{"label": "Standard", "text": "Which grade?"}])
+		self.assertEqual(row["purpose"], "Reply")
+		self.assertEqual(desk.decide_approval(a["name"], "Approved")["sent_text"], "Which grade?")
+		self.assertRaises(frappe.ValidationError, desk.create_approval, l, None)
+
+	# ---------------------------------------------------------------- C1, C4
+	def test_outside_window_needs_an_approved_filled_template(self):
+		l = self.lead("Out")
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Following up on your flanges")
+		row = [r for r in desk.get_approvals(filter="outside") if r["name"] == a["name"]][0]
+		self.assertFalse(row["in_window"])
+		self.assertIn("No approved WhatsApp template for Follow-up", row["blocked"])
+		with self.assertRaises(frappe.ValidationError):
+			desk.decide_approval(a["name"], "Approved")
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", a["name"], "status"), "Pending")
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
+		# Assigned but not approved by Meta: still blocked.
+		tpl = make_template("v110a_followup", "Hello {{1}}, any update? See {{2}}", status="PENDING")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name", "2": "company_website"}))
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a["name"], "Approved")
+		self.assertIn("not approved", desk.preview_approval(a["name"])["blocked"])
+		frappe.db.set_value("WhatsApp Templates", tpl, "status", "APPROVED")
+		p = desk.preview_approval(a["name"])
+		self.assertEqual(p["text"], "Hello V110A Out, any update? See https://titan.example")
+		self.assertEqual((p["missing"], p["approved"]), ([], True))
+		row = [r for r in desk.get_approvals(filter="outside") if r["name"] == a["name"]][0]
+		self.assertEqual((row["template"]["name"], row["template"]["purpose"], row["blocked"]), (tpl, "Follow-up", None))
+		r = desk.decide_approval(a["name"], "Approved")
+		self.assertEqual(r["status"], "Sent")
+		self.assertEqual(r["template"]["name"], tpl)
+		m = frappe.db.get_value(WA, r["sent_message"], ["template", "use_template", "body_param", "message", "status"], as_dict=True)
+		self.assertEqual((m.template, m.use_template, m.status), (tpl, 1, "Simulated"))
+		self.assertEqual(json.loads(m.body_param), {"1": "V110A Out", "2": "https://titan.example"})
+		self.assertEqual(m.message, "Hello V110A Out, any update? See https://titan.example")
+		# A placeholder with no value is never sent half-filled.
+		self.settings(company_website="")
+		frappe.set_user(self.manager)
+		b = desk.create_approval(l, "Again")
+		self.assertIn("{{2}}", [r for r in desk.get_approvals() if r["name"] == b["name"]][0]["blocked"])
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, b["name"], "Approved")
+
+	def test_purpose_proposal_and_template_purposes_api(self):
+		tpl = make_template("v110a_welcome", "Welcome {{1}} from {{2}}")
+		l = self.lead("Wel")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, wa_templates.save_template_purpose, "Welcome", tpl, "{}")
+		tp = wa_templates.get_template_purposes()
+		self.assertEqual([p["purpose"] for p in tp["purposes"]], wa_templates.PURPOSES)
+		self.assertIn("company_website", [f["value"] for f in tp["fields"]])
+		t = [x for x in tp["templates"] if x["name"] == tpl][0]
+		self.assertEqual((t["placeholders"], t["approved"]), (2, True))
+		frappe.set_user(self.manager)
+		self.assertRaises(frappe.ValidationError, wa_templates.save_template_purpose, "Welcome", tpl, json.dumps({"3": "first_name"}))
+		self.assertRaises(frappe.ValidationError, wa_templates.save_template_purpose, "Welcome", tpl, json.dumps({"1": "password"}))
+		tp = wa_templates.save_template_purpose("Welcome", tpl, json.dumps({"1": "first_name"}))
+		w = [p for p in tp["purposes"] if p["purpose"] == "Welcome"][0]
+		self.assertEqual((w["template"], w["placeholder_map"], w["approved"]), (tpl, {"1": "first_name"}, True))
+		self.assertEqual([x for x in desk.get_whatsapp_status()["templates"] if x["name"] == tpl][0]["purpose"], "Welcome")
+		p = wa_templates.preview_template(tpl, None, l)
+		self.assertEqual((p["text"], p["missing"]), ("Welcome V110A Wel from {{2}}", ["{{2}}"]))
+		self.assertEqual(wa_templates.preview_template(tpl, json.dumps({"1": "first_name", "2": "organization"}))["text"],
+			"Welcome [First name] from [Customer's company]")
+		# A Welcome proposal with no draft proposes the Welcome template; it can't go while {{2}} is unmapped.
+		a = desk.create_approval(l, None, "WhatsApp", None, "FlowForge", None, "Welcome")
+		row = [r for r in desk.get_approvals() if r["name"] == a["name"]][0]
+		self.assertEqual((row["options"], row["template"]["name"], row["template"]["purpose"]), ([], tpl, "Welcome"))
+		self.assertIn("{{2}}", row["blocked"])
+		wa_templates.save_template_purpose("Welcome", tpl, json.dumps({"1": "first_name", "2": "company_email"}))
+		self.incoming(l)  # in the window, a proposal with no text still goes as the template
+		r = desk.decide_approval(a["name"], "Approved")
+		self.assertEqual((r["status"], r["sent_text"]), ("Sent", "Welcome V110A Wel from sales@titan.example"))
+		# A purpose without a template is blocked, not switched to another purpose's template.
+		q = desk.create_approval(self.lead("Late"), None, "WhatsApp", None, "FlowForge", None, "Late reply")
+		self.assertIn("No approved WhatsApp template for Late reply", desk.preview_approval(q["name"])["blocked"])
+		# Clearing a purpose
+		tp = wa_templates.save_template_purpose("Welcome", None)
+		self.assertIsNone([p for p in tp["purposes"] if p["purpose"] == "Welcome"][0]["template"])
+
+	# ---------------------------------------------------------------- C5, E2, E4
+	def test_bulk_reject_is_for_managers(self):
+		l, _, reason = self.escalated_lead()
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "One")
+		b = desk.create_approval(l, "Two")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, desk.bulk_reject, json.dumps([a["name"], b["name"]]), "Duplicate")
+		frappe.set_user(self.manager)
+		self.assertRaises(frappe.ValidationError, desk.bulk_reject, json.dumps([a["name"]]), " ")
+		self.assertEqual(desk.bulk_reject(json.dumps([a["name"], b["name"], "nope"]), "Duplicate"), {"rejected": 2})
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", a["name"], ["status", "reject_reason"]), ("Rejected", "Duplicate"))
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_escalation_reason"), reason)
+
+	def test_approvals_hide_test_and_archived_leads(self):
+		real, test, archived = self.lead("Real"), self.lead("Test"), self.lead("Arch")
+		frappe.db.set_value("CRM Lead", test, "titan_is_test", 1)
+		frappe.set_user(self.manager)
+		names = {l: desk.create_approval(l, "Draft")["name"] for l in (real, test, archived)}
+		frappe.db.set_value("CRM Lead", archived, "titan_archived", 1)
+		seen = {r["name"] for r in desk.get_approvals()}
+		self.assertIn(names[real], seen)
+		self.assertNotIn(names[test], seen)
+		self.assertNotIn(names[archived], seen)
+		self.assertRaises(frappe.PermissionError, desk.get_approvals, "Pending", "test")
+		self.assertRaises(frappe.PermissionError, desk.decide_approval, names[test], "Rejected", "x")
+		self.assertEqual(desk.bulk_reject(json.dumps([names[test]]), "x"), {"rejected": 0})
+		frappe.set_user(self.admin)
+		self.assertIn(names[test], {r["name"] for r in desk.get_approvals()})
+		only_test = desk.get_approvals("Pending", "test")
+		self.assertEqual({r["name"] for r in only_test} & set(names.values()), {names[test]})
+		self.assertTrue(all(r["is_test"] for r in only_test))
+		self.assertNotIn(names[archived], {r["name"] for r in desk.get_approvals()})
+		# Sales users see approvals of their own and unassigned leads only.
+		other = self.lead("Other", owner=self.sales2)
+		frappe.set_user(self.manager)
+		on = desk.create_approval(other, "Draft")["name"]
+		frappe.set_user(self.sales)
+		self.assertNotIn(on, {r["name"] for r in desk.get_approvals()})
+		self.assertIn(names[real], {r["name"] for r in desk.get_approvals()})
+
+	# ---------------------------------------------------------------- E1
+	def test_simulated_mode_uses_the_normal_insert(self):
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		l = self.lead("Sim")
+		calls = []
+		orig = WhatsAppMessage.notify
+		WhatsAppMessage.notify = lambda self_, data: calls.append(data)
+		try:
+			msg = self.incoming(l, "Hello there")
+			m = frappe.get_doc(WA, msg)
+			self.assertEqual((m.whatsapp_account, m.status), (ACCOUNT, "received"))
+			self.assertTrue(m.message_id.startswith("sim-"))
+			self.assertTrue(self.events(l, "Message in"))  # after_insert hook ran
+			frappe.set_user(self.sales)
+			c = desk.send_reply(l, "Hi, which size?")
+			out = frappe.get_doc(WA, [x for x in c["messages"] if x["out"]][-1]["name"])
+			self.assertEqual(out.status, "Simulated")
+			self.assertTrue(out.message_id.startswith("sim-"))
+			self.assertEqual(out.whatsapp_account, ACCOUNT)
+			self.assertTrue(self.events(l, "Message out"))
+			# Any other sender (e.g. FlowForge through the REST API) gets the same treatment.
+			frappe.set_user("Administrator")
+			ff = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": "Auto",
+				"content_type": "text", "reference_doctype": "CRM Lead", "reference_name": l, "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+			self.assertEqual(ff.status, "Simulated")
+		finally:
+			WhatsAppMessage.notify = orig
+		self.assertEqual(calls, [])  # nothing reached Meta
+
+	def test_simulated_incoming_escalates_through_hooks(self):
+		l, msg, _ = self.escalated_lead()
+		esc = self.events(l, "Escalated")
+		self.assertEqual(json.loads(esc[0].data)["message"], msg)
+
+	# ---------------------------------------------------------------- G10
+	def test_supervised_mode_holds_automated_sends_until_approved(self):
+		self.settings(supervised_mode=1, supervised_start=frappe.utils.today(), supervised_weeks=5)
+		l = self.lead("Sup")
+		self.incoming(l, "Need pipes")
+		# An automated send (FlowForge, scheduler): held, not sent, approval created.
+		held = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": "Which size?",
+			"content_type": "text", "reference_doctype": "CRM Lead", "reference_name": l}).insert(ignore_permissions=True)
+		self.assertEqual(held.status, "Held")
+		self.assertFalse(held.message_id)
+		a = frappe.get_all("Titan Reply Approval", filters={"lead": l, "held_message": held.name}, fields=["name", "draft", "status", "source"])
+		self.assertEqual(len(a), 1)
+		self.assertEqual((a[0].draft, a[0].status), ("Which size?", "Pending"))
+		self.assertTrue(self.events(l, "Reply held"))
+		# A person's reply goes out directly.
+		frappe.set_user(self.sales)
+		c = desk.send_reply(l, "Hello from sales", "WhatsApp", None, None, 1)
+		self.assertEqual([m for m in c["messages"] if m["out"]][-1]["status"], "Simulated")
+		self.assertTrue([m for m in c["messages"] if m["name"] == held.name][0]["held"])
+		self.assertEqual(c["pending_approval"]["name"], a[0].name)
+		self.assertTrue(c["pending_approval"]["held"])
+		self.assertNotIn(held.name, [h["name"] for h in desk.get_history(l)])
+		before = frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"})
+		r = desk.decide_approval(a[0].name, "Approved", None, "Which size and grade?")
+		self.assertEqual((r["status"], r["sent_message"], r["edited"]), ("Sent", held.name, 1))
+		m = frappe.get_doc(WA, held.name)
+		self.assertEqual((m.status, m.titan_by_person, m.message), ("Simulated", 1, "Which size and grade?"))
+		self.assertTrue(m.message_id.startswith("sim-"))
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), before)  # released, not re-created
+		# Rejecting a held message: never sent, marked so.
+		frappe.set_user("Administrator")
+		h2 = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": m.to, "message": "Spam?", "content_type": "text",
+			"reference_doctype": "CRM Lead", "reference_name": l}).insert(ignore_permissions=True)
+		a2 = frappe.db.get_value("Titan Reply Approval", {"held_message": h2.name}, "name")
+		frappe.set_user(self.manager)
+		desk.decide_approval(a2, "Rejected", "Not needed")
+		self.assertEqual(frappe.db.get_value(WA, h2.name, "status"), "Rejected")
+		# Supervised mode off: automated sends go out.
+		self.settings(supervised_mode=0)
+		frappe.set_user("Administrator")
+		free = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": m.to, "message": "Auto", "content_type": "text",
+			"reference_doctype": "CRM Lead", "reference_name": l}).insert(ignore_permissions=True)
+		self.assertEqual(free.status, "Simulated")
+
+	def test_held_message_outside_window_needs_template(self):
+		self.settings(supervised_mode=1, supervised_start=frappe.utils.today(), supervised_weeks=5)
+		l = self.lead("SupOut")
+		held = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": "Hi",
+			"content_type": "text", "reference_doctype": "CRM Lead", "reference_name": l}).insert(ignore_permissions=True)
+		a = frappe.db.get_value("Titan Reply Approval", {"held_message": held.name}, "name")
+		frappe.set_user(self.manager)
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
+		self.assertEqual(frappe.db.get_value(WA, held.name, "status"), "Held")
+		tpl = make_template("v110a_nudge", "Hello {{1}}")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name"}))
+		r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], r["sent_message"]), ("Sent", held.name))
+		m = frappe.db.get_value(WA, held.name, ["template", "status", "message"], as_dict=True)
+		self.assertEqual((m.template, m.status, m.message), (tpl, "Simulated", "Hello V110A SupOut"))
+
+	# ---------------------------------------------------------------- G4
+	def test_mark_ignored_ends_the_escalation_it_caused(self):
+		l, msg, reason = self.escalated_lead()
+		other = self.incoming(l, "thanks")
+		frappe.set_user(self.sales)
+		self.assertEqual(desk.mark_ignored(other, "Small talk"), {"name": other, "ignored": True})
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_escalation_reason"), reason)  # not the one that escalated
+		desk.mark_ignored(msg, "Spam")
+		v = frappe.db.get_value("CRM Lead", l, ["titan_escalation_reason", "titan_ai_status"], as_dict=True)
+		self.assertEqual((v.titan_escalation_reason, v.titan_ai_status), (None, "Active"))
+		self.assertEqual(json.loads(self.events(l, "Escalation ended")[0].data)["how"], "Message ignored")
+		self.assertEqual(len(self.events(l, "Message ignored")), 2)
+		c = desk.get_conversation(l)
+		m = [x for x in c["messages"] if x["name"] == msg][0]
+		self.assertEqual((m["ignored"], m["ignore_reason"]), (True, "Spam"))
+		self.assertEqual(desk.unignore(msg), {"name": msg, "ignored": False})
+		self.assertTrue(self.events(l, "Message un-ignored"))
+		self.assertEqual(frappe.db.get_value(WA, msg, "titan_ignored"), 0)
+		# Someone else's lead: refused.
+		mine_not = self.lead("NotMine", owner=self.sales2)
+		x = self.incoming(mine_not, "hi")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, desk.mark_ignored, x, "no")
+
+	def test_flowforge_user_can_mark_ignored(self):
+		ff = make_user("v110a.flowforge@example.com", ["Titan Desk Admin"])
+		self.settings(flowforge_user=ff)
+		l = self.lead("FF", owner=self.sales2)
+		msg = self.incoming(l, "ok")
+		frappe.set_user(ff)
+		self.assertTrue(desk.mark_ignored(msg, "Acknowledgement")["ignored"])
+		self.assertEqual(frappe.get_all("Titan Desk Event", filters={"lead": l, "event": "Message ignored"}, pluck="actor"), ["Automation"])
+
+	# ---------------------------------------------------------------- G11, G3
+	def test_get_history_shape(self):
+		l = self.lead("Hist")
+		self.incoming(l, "first")
+		frappe.set_user(self.sales)
+		desk.send_reply(l, "second")
+		frappe.set_user("Administrator")
+		photo = frappe.get_doc({"doctype": WA, "type": "Incoming", "from": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": "drawing",
+			"content_type": "image", "attach": "/private/files/v110a.jpg", "reference_doctype": "CRM Lead", "reference_name": l,
+			"whatsapp_account": ACCOUNT, "message_id": "sim-v110a-photo"})
+		photo.flags.titan_reference = ("CRM Lead", l)
+		photo.insert(ignore_permissions=True)
+		frappe.set_user(self.sales)
+		h = desk.get_history(l)
+		self.assertEqual([x["direction"] for x in h], ["in", "out", "in"])
+		self.assertEqual(set(h[0]), {"name", "channel", "at", "direction", "text", "original", "attach_type", "caption", "ignored"})
+		self.assertEqual((h[2]["attach_type"], h[2]["caption"]), ("image", "drawing"))
+		self.assertIsNone(h[0]["attach_type"])
+		self.assertEqual([x["text"] for x in desk.get_history(l, 2)], ["second", "drawing"])
+		c = desk.get_conversation(l)
+		m = [x for x in c["messages"] if x["name"] == photo.name][0]
+		self.assertEqual((m["attach"], m["content_type"], m["caption"]), ("/private/files/v110a.jpg", "image", "drawing"))
+		mine_not = self.lead("HistNot", owner=self.sales2)
+		self.assertRaises(frappe.PermissionError, desk.get_history, mine_not)
+
+	# ---------------------------------------------------------------- D1, permissions
+	def test_conversation_english_original_and_test_lead_access(self):
+		l = self.lead("Eng", titan_product_line="Flange", titan_enquiry_message="Need 40 flanges", titan_enquiry_original="40 flange chahiye",
+			titan_ai_summary="Wants flanges", titan_summary_original="Flange chahiye")
+		frappe.db.set_value("CRM Lead", l, {"titan_spec_json": json.dumps({"quantity": "40"}), "titan_spec_original_json": json.dumps({"quantity": "chalis"})})
+		frappe.set_user(self.sales)
+		c = desk.get_conversation(l)
+		self.assertEqual((c["lead"]["titan_enquiry_message"], c["lead"]["titan_enquiry_original"]), ("Need 40 flanges", "40 flange chahiye"))
+		self.assertEqual(c["lead"]["titan_summary_original"], "Flange chahiye")
+		q = [f for f in c["spec"] if f["fieldname"] == "quantity"][0]
+		self.assertEqual((q["value"], q["original"]), ("40", "chalis"))
+		self.assertEqual(c["completeness"], frappe.db.get_value("CRM Lead", l, "titan_spec_completeness") or 0)
+		self.assertFalse(c["can_archive"])
+		self.assertFalse(c["is_admin"])
+		self.assertIsNone(c["pending_approval"])
+		frappe.db.set_value("CRM Lead", l, "titan_is_test", 1)
+		self.assertRaises(frappe.PermissionError, desk.get_conversation, l)
+		self.assertRaises(frappe.PermissionError, desk.get_history, l)
+		frappe.set_user(self.admin)
+		c = desk.get_conversation(l)
+		self.assertTrue(c["is_admin"] and c["can_archive"] and c["lead"]["titan_is_test"])
+
+	def test_followup_outside_window_uses_follow_up_template(self):
+		from titan_desk import followups
+		self.settings(automation_engine="Desk", business_hours_start="00:00:00", business_hours_end="23:59:59",
+			working_days="Mon,Tue,Wed,Thu,Fri,Sat,Sun", followup_template=None)
+		l = self.lead("Fu")
+		frappe.db.set_value("CRM Lead", l, {"titan_ai_status": "Active", "titan_next_followup": add_to_date(now_datetime(), minutes=-5)})
+		followups.run()
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)  # no template: skipped
+		tpl = make_template("v110a_fu", "Hi {{1}}, any news?")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name"}))
+		frappe.set_user("Administrator")
+		followups.run()
+		m = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing"}, fields=["template", "message", "body_param", "titan_by_person"])
+		self.assertEqual(len(m), 1)
+		self.assertEqual((m[0].template, m[0].message, m[0].titan_by_person), (tpl, "Hi V110A Fu, any news?", 0))
+
+	# ================================================================ independent review of 1.1.0 (numbers are the review's)
+	# ---------------------------------------------------------------- 1. BR13: only the desk decides "a person's send"
+	def test_supervised_mode_ignores_client_by_person_flag(self):
+		ff = make_user("v110a.flowforge@example.com", ["Titan Desk Admin"])
+		self.settings(supervised_mode=1, supervised_start=frappe.utils.today(), supervised_weeks=5, flowforge_user=ff)
+		l = self.lead("SupFlag")
+		self.incoming(l, "Need pipes")
+		to = frappe.db.get_value("CRM Lead", l, "mobile_no")
+		# A REST client setting titan_by_person=1 itself: still held, and the flag is not kept.
+		m = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Pretending to be a person", "content_type": "text",
+			"reference_doctype": "CRM Lead", "reference_name": l, "titan_by_person": 1}).insert(ignore_permissions=True)
+		self.assertEqual((m.status, m.titan_by_person), ("Held", 0))
+		self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": m.name, "status": "Pending"}))
+		# ... nor can a later save set it.
+		m.reload()
+		m.titan_by_person = 1
+		m.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(WA, m.name, "titan_by_person"), 0)
+		# A text with a message id set by the client is still held (frappe_whatsapp would send it): see
+		# test_client_message_id_does_not_bypass_supervised_mode for the template recorded by WhatsApp Notification.
+		d = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Notification", "content_type": "text",
+			"reference_doctype": "CRM Lead", "reference_name": l, "message_id": "wamid.v110a-delivered"}).insert(ignore_permissions=True)
+		self.assertEqual((d.status, d.message_id), ("Held", None))
+		self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": d.name}))
+		# send_reply by the FlowForge API user is automation: held.
+		frappe.set_user(ff)
+		c = desk.send_reply(l, "Automated hello", "WhatsApp", None, None, 1)
+		out = [x for x in c["messages"] if x["out"]][-1]
+		self.assertEqual((out["text"], out["status"], out["by_person"]), ("Automated hello", "Held", False))
+		a = frappe.db.get_value("Titan Reply Approval", {"held_message": out["name"]}, "name")
+		self.assertTrue(a)
+		# ... and the automation can't approve its own reply while supervised mode is on.
+		self.assertRaises(frappe.PermissionError, desk.decide_approval, a, "Approved")
+		# A person's send from the desk still goes out.
+		frappe.set_user(self.manager)
+		c = desk.send_reply(l, "From sales", "WhatsApp", None, None, 1)
+		out = [x for x in c["messages"] if x["out"]][-1]
+		self.assertEqual((out["status"], out["by_person"]), ("Simulated", True))
+
+	# ---------------------------------------------------------------- 2. BR10: archived / Stopped leads keep the AI off
+	def test_archived_lead_ai_is_not_switched_back_on(self):
+		l = self.lead("Arch2")
+		self.incoming(l, "hello")
+		frappe.db.set_value("CRM Lead", l, {"titan_archived": 1, "titan_ai_status": "Stopped"})
+		frappe.set_user(self.manager)
+		for fn, args in ((desk.send_reply, (l, "Hi", "WhatsApp", None, None, 1)), (desk.resume_ai, (l,)), (desk.resolve_escalation, (l,)),
+				(desk.pause_ai, (l,)), (api.toggle_ai, (l,)), (api.take_over, (l,))):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				fn(*args)
+			self.assertIn("Restore the lead first", str(cm.exception))
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
+		c = desk.get_conversation(l)
+		self.assertEqual((c["state"]["primary"], c["state"]["keep_ai_default"], c["state"]["archived"]), (None, False, True))
+		# A reply without keeping the AI is allowed and leaves the AI Stopped.
+		c = desk.send_reply(l, "Just reading back", "WhatsApp", None, None, 0)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Stopped")
+
+	def test_stopped_lead_defaults_and_escalation(self):
+		l = self.lead("Stop")
+		frappe.db.set_value("CRM Lead", l, "titan_ai_status", "Stopped")
+		self.incoming(l, "What is your best price?")
+		v = frappe.db.get_value("CRM Lead", l, ["titan_escalation_reason", "titan_ai_status"], as_dict=True)
+		self.assertTrue(v.titan_escalation_reason)
+		self.assertEqual(v.titan_ai_status, "Stopped")  # not turned into "Paused (escalated)"
+		frappe.set_user(self.sales)
+		c = desk.get_conversation(l)
+		self.assertFalse(c["state"]["keep_ai_default"])
+		c = desk.resolve_escalation(l)  # Mark handled ends the escalation but doesn't switch the AI on
+		self.assertEqual((c["lead"]["titan_escalation_reason"], c["lead"]["titan_ai_status"]), (None, "Stopped"))
+		self.assertEqual((c["state"]["primary"], c["state"]["keep_ai_default"]), ("Resume AI", False))
+		c = desk.send_reply(l, "Thanks", "WhatsApp", None, None, 0)
+		self.assertEqual(c["lead"]["titan_ai_status"], "Stopped")
+		self.assertEqual(desk.resume_ai(l)["lead"]["titan_ai_status"], "Active")  # a person's explicit choice
+
+	# ---------------------------------------------------------------- 3. re-check under lock
+	def test_decide_rechecks_status(self):
+		l = self.lead("Race")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which grade?")["name"]
+		b = desk.create_approval(l, "Which size?")["name"]
+		# Someone else sent them in the meantime.
+		frappe.db.set_value("Titan Reply Approval", a, "status", "Sent")
+		frappe.db.set_value("Titan Reply Approval", b, "status", "Sent")
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected", "x")
+		self.assertEqual(desk.bulk_reject(json.dumps([b]), "dup"), {"rejected": 0})
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
+
+	# ---------------------------------------------------------------- 4. C1/BR6: window closed after the approver picked a text
+	def test_window_closed_after_pick_never_sends_unseen_template(self):
+		tpl = make_template("v110a_closed", "Hello {{1}}")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name"}))
+		l = self.lead("Closed")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, None, "WhatsApp", None, "FlowForge", json.dumps([{"label": "Standard", "text": "Which size?"}]))["name"]
+		frappe.db.set_value("CRM Lead", l, "titan_last_inbound", add_to_date(now_datetime(), hours=-30))
+		for args in ((None, None, "Standard"), (None, "Which size, please?", None)):
+			with self.assertRaises(frappe.ValidationError) as cm:
+				desk.decide_approval(a, "Approved", *args)
+			self.assertIn("The 24-hour window has closed. Reload to choose a template.", str(cm.exception))
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", a, "status"), "Pending")
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
+		# After reloading, the approver sees and picks the template.
+		r = desk.decide_approval(a, "Approved", None, None, "Standard", tpl)
+		self.assertEqual((r["status"], r["sent_text"]), ("Sent", "Hello V110A Closed"))
+
+	# ---------------------------------------------------------------- 6. product line audited and clearable
+	def test_update_spec_product_line_is_audited_and_clearable(self):
+		l = self.lead("Spec")
+		frappe.set_user(self.sales)
+		c = desk.update_spec(l, "Flange", json.dumps({"quantity": "40"}))
+		self.assertEqual(c["lead"]["titan_product_line"], "Flange")
+		pct = desk.completeness("Flange", {"quantity": "40"})
+		self.assertEqual(c["completeness"], pct)
+		ev = frappe.get_all("Titan Desk Event", filters={"lead": l, "event": "Field changed", "field": "titan_product_line"},
+			fields=["old_value", "new_value", "actor"], order_by="creation asc")
+		self.assertEqual([(e.old_value, e.new_value, e.actor) for e in ev], [("", "Flange", "Person")])
+		c = desk.update_spec(l, None, json.dumps({"size": "2 inch"}))  # not given: unchanged
+		self.assertEqual(c["lead"]["titan_product_line"], "Flange")
+		c = desk.update_spec(l, "", None)  # explicit empty: cleared
+		self.assertIsNone(c["lead"]["titan_product_line"])
+		self.assertEqual(c["completeness"], 0)
+		ev = frappe.get_all("Titan Desk Event", filters={"lead": l, "event": "Field changed", "field": "titan_product_line"},
+			fields=["old_value", "new_value"], order_by="creation desc", limit=1)
+		self.assertEqual((ev[0].old_value, ev[0].new_value), ("Flange", ""))
+		self.assertRaises(frappe.ValidationError, desk.update_spec, l, "No such line", None)
+
+	# ---------------------------------------------------------------- 7. BR14: ignoring withdraws the message's metrics events
+	def test_mark_ignored_withdraws_answered_and_escalated_events(self):
+		l = self.lead("Wd")
+		self.incoming(l, "hi")
+		frappe.set_user(self.sales)
+		desk.send_reply(l, "Which size?", "WhatsApp", None, None, 1)
+		msg = self.incoming(l, "What is your best price?")
+		for ev in ("Follow-up answered", "Escalated"):
+			self.assertEqual([json.loads(e.data)["message"] for e in self.events(l, ev)], [msg])
+		frappe.set_user(self.sales)
+		desk.mark_ignored(msg, "Spam")
+		self.assertEqual(self.events(l, "Follow-up answered"), [])
+		self.assertEqual(self.events(l, "Escalated"), [])
+		ign = json.loads(self.events(l, "Message ignored")[0].data)
+		self.assertEqual(sorted(w["event"] for w in ign["withdrawn"]), ["Escalated", "Follow-up answered"])
+		self.assertEqual(json.loads(self.events(l, "Escalation ended")[0].data)["how"], "Message ignored")
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_escalation_reason"))
+
+	# ---------------------------------------------------------------- 8. failed send: Error Log kept, retry
+	def test_failed_send_keeps_error_log_and_can_be_retried(self):
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		l = self.lead("Fail")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which grade?")["name"]
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		orig = WhatsAppMessage.notify
+		def boom(self_, data):
+			raise Exception("v110a network down")
+		WhatsAppMessage.notify = boom
+		try:
+			frappe.set_user(self.manager)
+			r = desk.decide_approval(a, "Approved")
+		finally:
+			WhatsAppMessage.notify = orig
+		self.assertEqual(r["status"], "Failed")
+		log = r["reject_reason"].split("Error Log ")[1].split(".")[0].strip()
+		self.assertTrue(frappe.db.exists("Error Log", log), r["reject_reason"])
+		failed = [json.loads(e.data) for e in self.events(l, "Message out")]
+		self.assertIn(log, [d.get("error_log") for d in failed if d.get("failed")])
+		self.assertEqual(frappe.db.count(WA, {"reference_name": l, "type": "Outgoing"}), 0)
+		# Only a retry is possible on a Failed approval.
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected", "x")
+		self.settings(whatsapp_mode="Simulated", whatsapp_account=None)
+		frappe.set_user(self.manager)
+		r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], r["reject_reason"], r["sent_text"]), ("Sent", None, "Which grade?"))
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
+
+	# ---------------------------------------------------------------- 9, 10. badge count and the list agree; batched rows unchanged
+	def test_count_matches_list_and_batched_rows_are_identical(self):
+		l1, l2, other = self.lead("Cnt1"), self.lead("Cnt2"), self.lead("Cnt3", owner=self.sales2)
+		self.incoming(l1, "need flanges")
+		tpl = make_template("v110a_cnt", "Hi {{1}}")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name"}))
+		for l in (l1, l2, other):
+			desk.create_approval(l, "Draft for " + l)
+		desk.create_approval(l2, None, "WhatsApp", None, "FlowForge", None, "Welcome")
+		desk.decide_approval(desk.create_approval(l1, "Old")["name"], "Rejected", "x")
+		for user in (self.manager, self.sales, self.admin):
+			frappe.set_user(user)
+			rows = desk.get_approvals()
+			if len(rows) < 100:
+				self.assertEqual(desk.count_visible_pending_approvals(), len(rows), user)
+			for row in rows[:20]:
+				self.assertEqual(row, desk._approval_row(frappe.get_doc("Titan Reply Approval", row["name"])), row["name"])
+			for row in desk.get_approvals("All")[:20]:
+				self.assertEqual(row, desk._approval_row(frappe.get_doc("Titan Reply Approval", row["name"])), row["name"])
+
+	# ---------------------------------------------------------------- 11. one action, one activity row
+	def test_activity_collapses_one_action(self):
+		l, _, reason = self.escalated_lead()
+		frappe.set_user(self.sales)
+		desk.resolve_escalation(l)
+		ev = desk.get_conversation(l)["events"]
+		self.assertEqual(ev[0]["event"], "Escalation ended")
+		self.assertEqual(ev[0]["how"], "Mark handled")
+		self.assertEqual(sorted((c["label"], c["old_value"], c["new_value"]) for c in ev[0]["changes"]),
+			[("AI status", "Paused (escalated)", "Active"), ("Escalation reason", reason, "")])
+		self.assertNotIn("AI resumed", [e["event"] for e in ev[:1]])
+		self.assertEqual([e["event"] for e in ev].count("Escalation ended"), 1)
+		# Next action more than 2 seconds later: its own row.
+		frappe.db.sql("update `tabTitan Desk Event` set creation = creation - interval 10 second where lead = %s", l)
+		ev = desk.pause_ai(l)["events"]
+		self.assertEqual(ev[0]["event"], "AI paused")
+		self.assertEqual(ev[0]["changes"], [{"label": "AI status", "old_value": "Active", "new_value": "Paused"}])
+		self.assertEqual(ev[1]["event"], "Escalation ended")
+		self.assertTrue({"event", "at", "by", "actor", "field", "label", "old_value", "new_value", "how"} <= set(ev[0]))
+
+
+	# ================================================================ second review of 1.1.0
+	def supervised(self):
+		self.settings(supervised_mode=1, supervised_start=frappe.utils.today(), supervised_weeks=5)
+
+	def meta_calls(self):
+		"""Record every call that would reach Meta (frappe_whatsapp's notify), without sending."""
+		from unittest.mock import patch
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		calls = []
+		def fake(self_, data):
+			calls.append(data)
+			self_.message_id = f"wamid.fake-{len(calls)}"
+		return calls, patch.object(WhatsAppMessage, "notify", fake)
+
+	def number(self):
+		return f"+9196{random.randint(10000000, 99999999)}"
+
+	# ---------------------------------------------------------------- 1. BR13: a client-set message_id can't bypass a hold
+	def test_client_message_id_does_not_bypass_supervised_mode(self):
+		self.supervised()
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		l = self.lead("MsgId")
+		to = frappe.db.get_value("CRM Lead", l, "mobile_no")
+		tpl = make_template("v110a_msgid", "Hello there")
+		calls, patched = self.meta_calls()
+		with patched:
+			# A text with a client-set id: frappe_whatsapp would send it, so it is held, and the fake id is dropped.
+			t = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Sneaky", "content_type": "text",
+				"reference_doctype": "CRM Lead", "reference_name": l, "message_id": "x", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+			self.assertEqual((t.status, t.message_id), ("Held", None))
+			self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": t.name, "status": "Pending"}))
+			# A template with a client-set id (as WhatsApp Notification records one it already sent): frappe_whatsapp never
+			# sends it, so there is nothing to hold.
+			n = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "{'name': 'x'}", "content_type": "text",
+				"message_type": "Template", "use_template": 1, "template": tpl, "reference_doctype": "CRM Lead",
+				"reference_name": l, "message_id": "wamid.v110a-notified", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+			self.assertNotEqual(n.status, "Held")
+			self.assertEqual(n.message_id, "wamid.v110a-notified")
+			self.assertFalse(frappe.db.exists("Titan Reply Approval", {"held_message": n.name}))
+			# message_type "Template" with no template and an id: not sent by frappe_whatsapp either.
+			n2 = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "x", "content_type": "text",
+				"message_type": "Template", "reference_doctype": "CRM Lead", "reference_name": l, "message_id": "y", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+			self.assertNotEqual(n2.status, "Held")
+			# The same template without an id would be sent: held.
+			h = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Hello there", "content_type": "text",
+				"use_template": 1, "template": tpl, "reference_doctype": "CRM Lead", "reference_name": l, "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+			self.assertEqual(h.status, "Held")
+		self.assertEqual(calls, [])  # nothing reached Meta
+		self.assertTrue(type(t).frappe_whatsapp_will_not_send(n))
+		self.assertFalse(type(t).frappe_whatsapp_will_not_send(frappe._dict(message_id="x", template=None, message_type="Manual")))
+
+	# ---------------------------------------------------------------- 2. BR13: a held message with no lead gets an approval
+	def test_held_message_without_lead_is_an_approval_for_managers(self):
+		from frappe.client import get_count
+		self.supervised()
+		to = self.number()
+		m = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Deal update", "content_type": "text"}).insert(ignore_permissions=True)
+		self.assertEqual(m.status, "Held")
+		self.assertFalse(m.reference_name)
+		a = frappe.db.get_value("Titan Reply Approval", {"held_message": m.name}, ["name", "lead", "status", "draft"], as_dict=True)
+		self.assertEqual((a.lead, a.status, a.draft), (None, "Pending", "Deal update"))
+		# An approval with neither a lead nor a held message is still refused.
+		self.assertRaises(frappe.ValidationError, frappe.get_doc({"doctype": "Titan Reply Approval", "draft": "x"}).insert, ignore_permissions=True)
+		# Managers and admins see it, titled by its number; sales users never.
+		for user in (self.manager, self.admin):
+			frappe.set_user(user)
+			row = next(r for r in desk.get_approvals() if r["name"] == a.name)
+			self.assertEqual((row["lead"], row["to"], row["held"], row["in_window"]), (None, m.to, True, False))
+			self.assertEqual(row, desk._approval_row(frappe.get_doc("Titan Reply Approval", a.name)))
+			self.assertIn(a.name, [r["name"] for r in desk.get_approvals(filter="outside")])
+			if len(desk.get_approvals()) < 100:
+				self.assertEqual(desk.count_visible_pending_approvals(), len(desk.get_approvals()))
+			self.assertTrue(frappe.has_permission("Titan Reply Approval", "read", doc=a.name, user=user))
+			self.assertEqual(get_count("Titan Reply Approval", filters={"name": a.name}), 1)
+		frappe.set_user(self.sales)
+		self.assertNotIn(a.name, [r["name"] for r in desk.get_approvals()])
+		self.assertFalse(frappe.has_permission("Titan Reply Approval", "read", doc=a.name, user=self.sales))
+		self.assertEqual(get_count("Titan Reply Approval", filters={"name": a.name}), 0)
+		self.assertRaises(frappe.PermissionError, desk.decide_approval, a.name, "Approved")
+		# Outside the window (no incoming message from that number): a template is required.
+		frappe.set_user(self.manager)
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a.name, "Approved")
+		with_lead_field = make_template("v110a_nolead_name", "Hi {{1}}")
+		plain = make_template("v110a_nolead_plain", "We have an update for you.")
+		wa_templates.save_template_purpose("Follow-up", with_lead_field, json.dumps({"1": "first_name"}))
+		with self.assertRaises(frappe.ValidationError) as cm:
+			desk.decide_approval(a.name, "Approved")
+		self.assertIn("has no lead", str(cm.exception))
+		self.assertEqual(frappe.db.get_value(WA, m.name, "status"), "Held")
+		r = desk.decide_approval(a.name, "Approved", None, None, None, plain)
+		self.assertEqual((r["status"], r["sent_message"], r["sent_text"]), ("Sent", m.name, "We have an update for you."))
+		sent = frappe.db.get_value(WA, m.name, ["status", "template", "titan_by_person"], as_dict=True)
+		self.assertEqual((sent.status, sent.template, sent.titan_by_person), ("Simulated", plain, 1))
+		# The customer writes from that number: the window is open, so the draft goes as text.
+		frappe.get_doc({"doctype": WA, "type": "Incoming", "from": to.lstrip("+"), "message": "hi", "content_type": "text",
+			"whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+		frappe.set_user("Administrator")
+		m2 = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Your order ships today", "content_type": "text"}).insert(ignore_permissions=True)
+		a2 = frappe.db.get_value("Titan Reply Approval", {"held_message": m2.name}, "name")
+		frappe.set_user(self.manager)
+		self.assertTrue(next(r for r in desk.get_approvals() if r["name"] == a2)["in_window"])
+		r = desk.decide_approval(a2, "Approved")
+		self.assertEqual((r["status"], r["sent_text"]), ("Sent", "Your order ships today"))
+		self.assertEqual(frappe.db.get_value(WA, m2.name, "status"), "Simulated")
+		# Reject: marked Rejected, never sent.
+		frappe.set_user("Administrator")
+		m3 = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Spam", "content_type": "text"}).insert(ignore_permissions=True)
+		a3 = frappe.db.get_value("Titan Reply Approval", {"held_message": m3.name}, "name")
+		frappe.set_user(self.manager)
+		self.assertEqual(desk.decide_approval(a3, "Rejected", "Not needed")["status"], "Rejected")
+		self.assertEqual(frappe.db.get_value(WA, m3.name, "status"), "Rejected")
+
+	# ---------------------------------------------------------------- 3. a template chosen inside the window is what is sent
+	def test_template_chosen_inside_window_is_sent_not_the_draft(self):
+		tpl = make_template("v110a_inwin", "Hello {{1}}, we will call you.")
+		frappe.set_user(self.manager)
+		wa_templates.save_template_purpose("Follow-up", tpl, json.dumps({"1": "first_name"}))
+		l = self.lead("InWin")
+		self.incoming(l)
+		self.assertTrue(desk.in_session_window(l))
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which size do you need?")["name"]
+		r = desk.decide_approval(a, "Approved", None, None, "Standard", tpl)
+		self.assertEqual((r["status"], r["template"]["name"], r["sent_text"], r["chosen_option"]),
+			("Sent", tpl, "Hello V110A InWin, we will call you.", None))
+		msg = frappe.db.get_value(WA, r["sent_message"], ["template", "message"], as_dict=True)
+		self.assertEqual((msg.template, msg.message), (tpl, "Hello V110A InWin, we will call you."))
+
+	# ---------------------------------------------------------------- 4. a failure after the send keeps the approval Sent
+	def test_failure_after_send_keeps_the_approval_sent(self):
+		from unittest.mock import patch
+		l = self.lead("After")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which grade?")["name"]
+		logs = frappe.db.count("Error Log", {"method": "Titan Desk: approval sent, a later step failed"})
+		with patch("titan_desk.events.on_whatsapp_message", side_effect=Exception("v110a hook down")):
+			r = desk.decide_approval(a, "Approved")
+		self.assertEqual((r["status"], r["sent_text"], r["reject_reason"]), ("Sent", "Which grade?", None))
+		m = frappe.db.get_value(WA, r["sent_message"], ["status", "message_id", "titan_by_person", "message"], as_dict=True)
+		self.assertEqual((m.status, m.titan_by_person, m.message), ("Simulated", 1, "Which grade?"))
+		self.assertTrue(m.message_id.startswith("sim-"))
+		self.assertEqual(frappe.db.count("Error Log", {"method": "Titan Desk: approval sent, a later step failed"}), logs + 1)
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", a, "status"), "Sent")
+		# A held message released by the approval: the same.
+		self.supervised()
+		frappe.set_user("Administrator")
+		held = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": "Size?",
+			"content_type": "text", "reference_doctype": "CRM Lead", "reference_name": l}).insert(ignore_permissions=True)
+		a2 = frappe.db.get_value("Titan Reply Approval", {"held_message": held.name}, "name")
+		frappe.set_user(self.manager)
+		with patch("titan_desk.events.on_whatsapp_message", side_effect=Exception("v110a hook down")):
+			r = desk.decide_approval(a2, "Approved")
+		self.assertEqual((r["status"], r["sent_message"]), ("Sent", held.name))
+		m = frappe.db.get_value(WA, held.name, ["status", "message_id", "titan_by_person"], as_dict=True)
+		self.assertEqual((m.status, m.titan_by_person), ("Simulated", 1))
+		self.assertTrue(m.message_id.startswith("sim-"))
+		# The send itself failing still marks it Failed (test_failed_send_keeps_error_log_and_can_be_retried).
+
+	def test_decide_loads_the_approval_under_the_lock(self):
+		from unittest.mock import patch
+		l = self.lead("Lock")
+		self.incoming(l)
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Which grade?")["name"]
+		seen = []
+		orig = frappe.get_doc
+		def spy(*args, **kw):
+			if args[:2] == ("Titan Reply Approval", a):
+				seen.append(kw.get("for_update"))
+			return orig(*args, **kw)
+		with patch("frappe.get_doc", spy):
+			desk.decide_approval(a, "Approved")
+		self.assertIn(True, seen)
+
+	# ---------------------------------------------------------------- 5. retention removes the options with the approval
+	def test_retention_deletes_options_with_old_approvals(self):
+		from titan_desk.retention import purge_old_records
+		l = self.lead("Ret")
+		frappe.set_user(self.manager)
+		opts = json.dumps([{"label": "Short", "text": "a"}, {"label": "Standard", "text": "b"}])
+		old = desk.create_approval(l, None, "WhatsApp", None, "FlowForge", opts)["name"]
+		pending = desk.create_approval(l, None, "WhatsApp", None, "FlowForge", opts)["name"]
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Titan Reply Approval", old, "status", "Rejected")
+		long_ago = add_to_date(now_datetime(), days=-4000)
+		frappe.db.sql("update `tabTitan Reply Approval` set creation = %s where name in %s", (long_ago, (old, pending)))
+		purge_old_records()
+		self.assertFalse(frappe.db.exists("Titan Reply Approval", old))
+		self.assertEqual(frappe.db.count("Titan Reply Option", {"parent": old}), 0)
+		self.assertTrue(frappe.db.exists("Titan Reply Approval", pending))
+		self.assertEqual(frappe.db.count("Titan Reply Option", {"parent": pending}), 2)
+
+	# ---------------------------------------------------------------- 6a. archived lead: no call booking
+	def test_book_call_on_archived_lead_is_refused(self):
+		l = self.lead("ArchCall")
+		frappe.db.set_value("CRM Lead", l, {"titan_archived": 1, "titan_ai_status": "Stopped"})
+		frappe.set_user(self.manager)
+		with self.assertRaises(frappe.ValidationError) as cm:
+			desk.book_call(l, add_to_date(now_datetime(), days=2))
+		self.assertIn("Restore the lead first.", str(cm.exception))
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_ai_status"), "Stopped")
+
+	# ---------------------------------------------------------------- 6b, 6c. held and rejected messages were never sent
+	def test_held_and_rejected_are_not_sent_messages(self):
+		l = self.lead("NotSent")
+		self.incoming(l, "Any news?")
+		frappe.set_user(self.manager)
+		before = desk.get_whatsapp_status()["today"]["out"]
+		frappe.set_user("Administrator")
+		for st in ("Held", "Rejected"):
+			d = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": frappe.db.get_value("CRM Lead", l, "mobile_no"), "message": st,
+				"content_type": "text", "reference_doctype": "CRM Lead", "reference_name": l, "status": st})
+			d.db_insert()
+		frappe.set_user(self.manager)
+		self.assertEqual(desk.get_whatsapp_status()["today"]["out"], before)
+		last = desk._last_messages([l])[l]
+		self.assertEqual((last.type, last.message), ("Incoming", "Any news?"))
+		desk.send_reply(l, "Sent for real", "WhatsApp", None, None, 1)
+		self.assertEqual(desk.get_whatsapp_status()["today"]["out"], before + 1)
+		self.assertEqual(desk._last_messages([l])[l].message, "Sent for real")
+
+	# ---------------------------------------------------------------- 6e. WhatsApp messages follow CRM's own lead permissions
+	def test_whatsapp_messages_follow_crm_lead_permission(self):
+		from frappe.client import get_count
+		crm_sales = make_user("v110a.crmsales@example.com", ["Titan Sales User", "Sales User"])
+		l = self.lead("CrmPerm", owner=self.sales2)
+		msg = self.incoming(l, "photo please")
+		f = frappe.get_doc({"doctype": "File", "file_name": "v110a-crm.jpg", "is_private": 1,
+			"file_url": f"/private/files/v110a-crm-{frappe.generate_hash(length=6)}.jpg", "attached_to_doctype": WA, "attached_to_name": msg})
+		f.db_insert()
+
+		def can(user):
+			frappe.set_user(user)
+			listed = msg in frappe.get_list(WA, filters={"name": msg}, pluck="name")
+			perm = frappe.has_permission(WA, "read", doc=msg, user=user)
+			self.assertEqual(listed, perm)
+			self.assertEqual(get_count(WA, filters={"name": msg}), int(perm))
+			self.assertEqual(frappe.has_permission("File", "read", doc=f.name, user=user), perm)
+			frappe.set_user("Administrator")
+			return perm
+
+		# Owned by someone else, not assigned: neither CRM nor the desk lets this sales user open it.
+		self.assertFalse(can(crm_sales))
+		# CRM assigns it to them (ToDo): CRM opens the lead, so its messages (and their files) follow, and CRM's panel works.
+		frappe.get_doc({"doctype": "ToDo", "allocated_to": crm_sales, "reference_type": "CRM Lead", "reference_name": l,
+			"description": "v110a", "status": "Open"}).insert(ignore_permissions=True)
+		self.assertTrue(frappe.has_permission("CRM Lead", "read", doc=l, user=crm_sales))
+		self.assertTrue(can(crm_sales))
+		from crm.api.whatsapp import react_on_whatsapp_message
+		frappe.set_user(crm_sales)
+		r = react_on_whatsapp_message("👍", msg)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(WA, r, "content_type"), "reaction")
+		# Managers keep the desk rule (every non-test lead).
+		self.assertTrue(can(self.manager))
+		# Never on a test lead, even one CRM gives them.
+		t = self.lead("CrmPermTest", owner=crm_sales)
+		frappe.set_user(self.admin)
+		from titan_desk import leads
+		leads.set_test_lead(t, 1)  # as an admin does it (CRM's share with the owner is revoked)
+		frappe.set_user("Administrator")
+		tm = frappe.get_doc({"doctype": WA, "type": "Incoming", "from": "919000000001", "message": "t", "content_type": "text",
+			"reference_doctype": "CRM Lead", "reference_name": t, "status": "received"})
+		tm.db_insert()
+		frappe.set_user(crm_sales)
+		self.assertFalse(frappe.has_permission(WA, "read", doc=tm.name, user=crm_sales))
+		self.assertNotIn(tm.name, frappe.get_list(WA, filters={"name": tm.name}, pluck="name"))
+		frappe.set_user(self.manager)
+		self.assertFalse(frappe.has_permission(WA, "read", doc=tm.name, user=self.manager))

@@ -1,0 +1,170 @@
+"""Lead housekeeping for the desk (1.1.0): requirement % recalculation (A1), test leads (E2, E5) and archive (E4)."""
+
+import json
+
+import frappe
+from frappe.utils import cint, now_datetime
+
+from titan_desk import zoho
+from titan_desk.events import log_event, set_lead, spec_dict, sync_approval_test_flag
+from titan_desk.permissions import require_admin, require_lead_access, require_manager
+
+WA = "WhatsApp Message"
+
+
+def _has(doctype):
+	return bool(frappe.db.exists("DocType", doctype))
+
+
+# ---------------------------------------------------------------- A1: requirement %
+def recalculate_product_line(product_line):
+	"""Background job after a Spec Template is saved: store the requirement % for every lead on that product line."""
+	from titan_desk.desk import completeness
+
+	changed = 0
+	for row in frappe.get_all("CRM Lead", filters={"titan_product_line": product_line},
+			fields=["name", "titan_spec_json", "titan_spec_completeness"]):
+		pct = completeness(product_line, spec_dict(row.titan_spec_json))
+		if (row.titan_spec_completeness or 0) != pct:
+			frappe.db.set_value("CRM Lead", row.name, "titan_spec_completeness", pct, update_modified=False)
+			changed += 1
+	return changed
+
+
+# ---------------------------------------------------------------- E4: archive and restore
+def _lead(lead):
+	if not frappe.db.exists("CRM Lead", lead):
+		frappe.throw("Lead not found.", frappe.DoesNotExistError)
+	return frappe.db.get_value("CRM Lead", lead, ["name", "titan_archived", "titan_ai_status", "titan_escalation_reason",
+		"titan_is_test"], as_dict=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def archive_lead(lead):
+	"""Managers (BR10): hide the lead, stop the AI, end any escalation; every record is kept. Restore undoes it."""
+	require_manager()
+	require_lead_access(lead)
+	l = _lead(lead)
+	if cint(l.titan_archived):
+		return {"name": lead, "archived": True}
+	from titan_desk.escalation import end_escalation
+
+	end_escalation(lead, "Archived", ai_status="Stopped")
+	frappe.db.set_value("CRM Lead", lead, {"titan_archived": 1, "titan_archived_on": now_datetime()})
+	log_event("Archived", lead, {"ai_status": l.titan_ai_status, "escalation_reason": l.titan_escalation_reason})
+	zoho.push_lead(lead)
+	return {"name": lead, "archived": True}
+
+
+def _status_before_archive(lead):
+	for data in frappe.get_all("Titan Desk Event", filters={"lead": lead, "event": "Archived"}, pluck="data",
+			order_by="creation desc", limit=1):
+		try:
+			return (json.loads(data or "{}") or {}).get("ai_status")
+		except Exception:
+			return None
+	return None
+
+
+@frappe.whitelist(methods=["POST"])
+def restore_lead(lead):
+	"""Managers (BR10): show the lead again and put back the AI status it had before it was archived."""
+	require_manager()
+	require_lead_access(lead)
+	l = _lead(lead)
+	if not cint(l.titan_archived):
+		return {"name": lead, "archived": False}
+	previous = _status_before_archive(lead) or "Paused"
+	frappe.db.set_value("CRM Lead", lead, {"titan_archived": 0, "titan_archived_on": None})
+	set_lead(lead, {"titan_ai_status": previous}, how="Restored")
+	log_event("Restored", lead, {"ai_status": previous})
+	zoho.push_lead(lead)
+	return {"name": lead, "archived": False}
+
+
+# ---------------------------------------------------------------- E2 / E5: test leads (admins only)
+@frappe.whitelist(methods=["POST"])
+def set_test_lead(lead, is_test):
+	require_admin()
+	old = cint(_lead(lead).titan_is_test)
+	new = 1 if cint(is_test) else 0
+	if old != new:
+		frappe.db.set_value("CRM Lead", lead, "titan_is_test", new)
+		sync_approval_test_flag(lead, new)
+		if new:
+			from titan_desk.events import revoke_test_lead_shares
+			revoke_test_lead_shares(lead)
+		log_event("Field changed", lead, {"label": "Test lead", "how": "Set by admin"}, field="titan_is_test", old=old, new=new)
+	return {"name": lead, "is_test": bool(new)}
+
+
+def _require_test_lead(lead):
+	require_admin()
+	if not cint(_lead(lead).titan_is_test):
+		frappe.throw("This is a real lead. Only test leads can be deleted or reset; archive a real lead instead.",
+			frappe.PermissionError)
+
+
+def _delete_messages(lead):
+	if _has(WA):
+		for name in frappe.get_all(WA, filters={"reference_doctype": "CRM Lead", "reference_name": lead}, pluck="name"):
+			frappe.delete_doc(WA, name, ignore_permissions=True, force=True, delete_permanently=True)
+	for name in frappe.get_all("Communication", filters={"reference_doctype": "CRM Lead", "reference_name": lead}, pluck="name"):
+		frappe.delete_doc("Communication", name, ignore_permissions=True, force=True, delete_permanently=True)
+
+
+def _delete_titan_records(lead):
+	"""Delete the lead's Titan records with their child rows (e.g. an approval's Titan Reply Option rows), no orphans."""
+	from titan_desk.events import linked_titan_fields
+
+	for doctype, field in linked_titan_fields():
+		tables = [df.options for df in frappe.get_meta(doctype).get_table_fields()]
+		if tables:
+			names = frappe.get_all(doctype, filters={field: lead}, pluck="name")
+			for child in tables:
+				if names:
+					frappe.db.delete(child, {"parenttype": doctype, "parent": ["in", names]})
+		frappe.db.delete(doctype, {field: lead})
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_test_lead(lead):
+	"""Admins only, test leads only (E5, BR9): delete the lead with its messages, approvals, events, sync logs,
+	calls, notes and tasks."""
+	_require_test_lead(lead)
+	_delete_messages(lead)
+	_delete_titan_records(lead)
+	from titan_desk.events import remove_lead_from_events
+	remove_lead_from_events(lead)
+	for doctype in ("FCRM Note", "CRM Task"):
+		if _has(doctype):
+			for name in frappe.get_all(doctype, filters={"reference_doctype": "CRM Lead", "reference_docname": lead}, pluck="name"):
+				frappe.delete_doc(doctype, name, ignore_permissions=True, force=True, delete_permanently=True)
+	frappe.db.delete("ToDo", {"reference_type": "CRM Lead", "reference_name": lead})
+	frappe.delete_doc("CRM Lead", lead, ignore_permissions=True, force=True, delete_permanently=True)
+	return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def reset_test_lead(lead):
+	"""Admins only, test leads only (E5): clear messages, approvals, events, the captured requirement, stage, AI status
+	and escalation, so the lead can be tested again from the first message."""
+	_require_test_lead(lead)
+	_delete_messages(lead)
+	_delete_titan_records(lead)
+	source = frappe.db.get_value("CRM Lead", lead, "source")
+	from titan_desk.events import automation_sources
+
+	first_stage = (frappe.get_all("CRM Lead Status", order_by="position asc", pluck="name", limit=1) or [None])[0] \
+		if _has("CRM Lead Status") else None
+	values = {
+		"titan_spec_json": None, "titan_spec_original_json": None, "titan_spec_completeness": 0,
+		"titan_escalation_reason": None, "titan_ai_status": "Active" if source and source in automation_sources() else "Paused",
+		"titan_ai_summary": None, "titan_summary_original": None, "titan_next_followup": None, "titan_followup_count": 0,
+		"titan_last_inbound": None,
+	}
+	if first_stage:
+		values["status"] = first_stage
+	frappe.db.set_value("CRM Lead", lead, values)
+	log_event("Test lead reset", lead)
+	return {"ok": True}

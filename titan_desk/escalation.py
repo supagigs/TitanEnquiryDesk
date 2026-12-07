@@ -43,7 +43,8 @@ def apply_rules_for_temperature(lead, temperature):
 
 def escalate(lead, rule, message=None):
 	values = {"titan_escalation_reason": rule.reason_label}
-	if rule.action_pause_ai:
+	# BR10: a Stopped AI (archived, Lost, Converted) stays Stopped; "Paused (escalated)" would let Mark handled switch it back on.
+	if rule.action_pause_ai and frappe.db.get_value("CRM Lead", lead, "titan_ai_status") != "Stopped":
 		values["titan_ai_status"] = "Paused (escalated)"
 	set_lead(lead, values, how=f"Rule {rule.name}")
 	assignee = rule.assign_to or frappe.db.get_value("CRM Lead", lead, "lead_owner") or frappe.db.get_single_value("Titan Desk Settings", "default_escalation_user")
