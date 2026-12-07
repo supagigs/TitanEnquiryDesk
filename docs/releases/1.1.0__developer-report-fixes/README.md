@@ -5,7 +5,7 @@ Also known as: "Titan Desk developer report", "Titan Desk — Issues, Probable C
 
 | File | What |
 |---|---|
-| [plan.md](plan.md) | Every report item: code findings, owner decisions Q1–Q22, design, defect vs change request, WBS and hours (34 h defects, 125 h change requests) |
+| [plan.md](plan.md) | Every report item: code findings, owner decisions Q1–Q22, design, defect vs change request, WBS and hours (34 h defects, 127 h change requests) |
 | [contract.md](contract.md) | FlowForge requirements: business requirements (GR1–GR10, FR1–FR9), escalation reasons, acceptance criteria and dependencies. What the automations must achieve, not how to build them |
 | [research/developer-report/report.md](research/developer-report/report.md) | The source report as received (07-Dec-2026, second version) |
 

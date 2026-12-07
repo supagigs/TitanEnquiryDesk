@@ -19,7 +19,7 @@ Titan Desk is where sales work, where business rules are set, and where every me
 
 | ID | Requirement |
 |---|---|
-| GR1 | **One source of rules.** Every automated action follows the rules as currently set in Titan Desk: business hours, follow-up timing (company default and each salesperson's own), templates by purpose, supervised mode, response target and test numbers. A change made in Titan Desk takes effect without any change in FlowForge. |
+| GR1 | **One source of rules.** Every automated action follows the rules as currently set in Titan Desk: business hours, follow-up timing (company default and each salesperson's own), templates by purpose, supervised mode, response target, the managers to notify for late escalations, and test numbers. A change made in Titan Desk takes effect without any change in FlowForge. |
 | GR2 | **Act only when the AI is in charge.** The automation acts on a lead only while the lead is handed to the AI, is not archived, and is not won or lost. It stops as soon as a person takes over, pauses the AI, or the lead is escalated. |
 | GR3 | **People approve what customers receive.** The automation never sends a message to a customer by itself. Every welcome, reply and follow-up is proposed to sales in Titan Desk, and sales decide what is sent. |
 | GR4 | **Commercial limits.** The automation never quotes prices or discounts, never states stock, production or delivery dates, and never confirms orders or quotations. Questions about these go to sales. Prices in the knowledge base are for internal use only; a proposed reply that mentions a price is clearly marked as such. |
@@ -60,7 +60,7 @@ For each incoming customer message:
 
 ### FR4 Escalation hand-off
 1. When a lead is escalated, the assigned salesperson is notified with the reason and the summary.
-2. If nobody responds within the response target set in Titan Desk, the managers are notified.
+2. If the salesperson doesn't respond within the response target set in Titan Desk, the managers listed in Titan Desk's Settings for escalations are notified, with the same reason and summary. If that list is empty, no manager is notified.
 3. The automation does not change the lead's status, owner or escalation reason; Titan Desk manages those.
 4. When the escalation ends and the lead is handed back to the AI, any customer message still unanswered is handled as in FR2.
 
@@ -123,7 +123,7 @@ All of these are checked in Titan Desk's Simulated mode with test numbers, then 
 
 1. A new IndiaMART lead shows the enquiry in English and the original, a requirement %, a Hot/Warm/Cold rating, and one welcome proposal. Outside the 24-hour window, that proposal shows the Welcome template preview.
 2. A Hinglish reply with a quantity updates the requirement sheet in English. The % updates in both the Inbox and the Pipeline, and one proposal with three options appears.
-3. "Rate kya hai?" escalates as "Asked for price" with no proposal. The salesperson is notified, and the managers once the response target passes.
+3. "Rate kya hai?" escalates as "Asked for price" with no proposal. The salesperson is notified, and the managers on Titan Desk's escalation list once the response target passes.
 4. A photo followed by "same chahiye" escalates as "Photo + query", and the photo is visible in the chat.
 5. A promotional broadcast is greyed out as ignored and causes nothing else.
 6. After sales reply and hand the lead back to the AI, the customer's next message is handled automatically.
@@ -143,6 +143,7 @@ All of these are checked in Titan Desk's Simulated mode with test numbers, then 
   - the conversation history;
   - the knowledge base contents;
   - follow-up timing per salesperson;
+  - the list of managers to notify for late escalations;
   - the test-lead flag;
   - storage for English and original text.
 
