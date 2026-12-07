@@ -60,7 +60,7 @@ For each incoming customer message:
 
 ### FR4 Escalation hand-off
 1. When a lead is escalated, the assigned salesperson is notified with the reason and the summary.
-2. If the salesperson doesn't respond within the response target set in Titan Desk, the managers listed in Titan Desk's Settings for escalations are notified, with the same reason and summary. If that list is empty, no manager is notified.
+2. If the salesperson doesn't respond within the response target set in Titan Desk, the managers chosen in Titan Desk's Settings for escalations are notified, with the same reason and summary. Only Titan Sales Managers can be chosen; if none are chosen, every Titan Sales Manager is notified.
 3. The automation does not change the lead's status, owner or escalation reason; Titan Desk manages those.
 4. When the escalation ends and the lead is handed back to the AI, any customer message still unanswered is handled as in FR2.
 
@@ -123,7 +123,7 @@ All of these are checked in Titan Desk's Simulated mode with test numbers, then 
 
 1. A new IndiaMART lead shows the enquiry in English and the original, a requirement %, a Hot/Warm/Cold rating, and one welcome proposal. Outside the 24-hour window, that proposal shows the Welcome template preview.
 2. A Hinglish reply with a quantity updates the requirement sheet in English. The % updates in both the Inbox and the Pipeline, and one proposal with three options appears.
-3. "Rate kya hai?" escalates as "Asked for price" with no proposal. The salesperson is notified, and the managers on Titan Desk's escalation list once the response target passes.
+3. "Rate kya hai?" escalates as "Asked for price" with no proposal. The salesperson is notified, and once the response target passes, the chosen managers (or, if none are chosen, every Titan Sales Manager).
 4. A photo followed by "same chahiye" escalates as "Photo + query", and the photo is visible in the chat.
 5. A promotional broadcast is greyed out as ignored and causes nothing else.
 6. After sales reply and hand the lead back to the AI, the customer's next message is handled automatically.
