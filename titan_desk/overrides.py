@@ -207,21 +207,68 @@ def _supervised():
 
 class TitanWhatsAppNotification(WhatsAppNotification):
 	"""frappe_whatsapp's WhatsApp Notification (doc-event, scheduled and call_trigger_notifications sends) posts its
-	template straight to Meta in notify(). While supervised mode is active (BR13) that send is held instead: an outgoing
-	WhatsApp Message is created with the same template, parameters, number and reference and no message id, so
-	TitanWhatsAppMessage holds it and creates its approval (one approval = one message, BR5). Nothing reaches Meta.
-	Outside supervised mode nothing changes."""
+	template straight to Meta in notify().
+	- While supervised mode is active (BR13) that send is held instead: an outgoing WhatsApp Message is created with the
+	  same template, parameters, number and reference and no message id, so TitanWhatsAppMessage holds it and creates
+	  its approval (one approval = one message, BR5). Nothing reaches Meta.
+	- Simulated mode (E1, BR12): the same message is created through the normal insert path, so TitanWhatsAppMessage
+	  simulates the send like every desk send (status "Simulated", a sim-… message id, all events fire) and the
+	  WhatsApp Notification Log is written. Nothing reaches Meta.
+	- Live mode outside supervised mode: frappe_whatsapp's own notify, unchanged."""
 
 	def notify(self, data, doc_data=None):
-		if not _supervised():
-			return super().notify(data, doc_data)
-		return self._hold(data, doc_data)
+		if _supervised():
+			return self._hold(data, doc_data)
+		if whatsapp_mode() == SIMULATED:
+			return self._simulate(data, doc_data)
+		return super().notify(data, doc_data)
 
-	def _hold(self, data, doc_data=None):
+	def _simulate(self, data, doc_data=None):
+		"""Simulated mode: record the message as the desk's simulated sends do; frappe_whatsapp's notify (the POST to the
+		account's URL) is never called. As in frappe_whatsapp's notify, a failure is reported and logged, not raised, so
+		the save that triggered the notification goes on."""
+		msg, error = None, None
+		frappe.db.savepoint("titan_simulated_notification")
+		try:
+			params = self._body_params(data)
+			msg = self._message(data, doc_data)
+			# The parameters exactly as given (none: "{}"), so the template is never re-filled from another record.
+			msg.body_param = json.dumps({str(i + 1): v for i, v in enumerate(params)})
+			msg.insert(ignore_permissions=True)
+			self._set_property_after_alert(doc_data)
+			frappe.msgprint("WhatsApp message recorded (simulated mode, not sent)", indicator="green", alert=True)
+		except Exception as e:
+			frappe.db.rollback(save_point="titan_simulated_notification")  # no half-recorded message or events
+			error = cstr(e) or "Simulated send failed"
+			frappe.msgprint(f"Failed to trigger whatsapp message: {error}", indicator="red", alert=True)
+		meta = {"error": error} if error else {"simulated": True, "message": msg.name, "message_id": msg.message_id,
+			"status": msg.status}
+		frappe.get_doc({"doctype": "WhatsApp Notification Log", "template": self.template, "meta_data": meta}).insert(
+			ignore_permissions=True)
+		return msg if not error else None
+
+	def _set_property_after_alert(self, doc_data):
+		"""frappe_whatsapp's "Set property after alert", applied after a (simulated) send as its own notify does."""
+		if not (doc_data and self.set_property_after_alert and self.property_value):
+			return
+		doctype, name = doc_data.get("doctype"), doc_data.get("name")
+		if not (doctype and name):
+			return
+		df = frappe.get_meta(doctype).get_field(self.set_property_after_alert)
+		if df:
+			value = cint(self.property_value) if df.fieldtype in frappe.model.numeric_fieldtypes else self.property_value
+			frappe.db.set_value(doctype, name, self.set_property_after_alert, value)
+
+	def _body_params(self, data):
+		tpl = data.get("template") or {}
+		body = next((c for c in tpl.get("components") or [] if c.get("type") == "body"), None)
+		return [cstr(p.get("text")) for p in (body or {}).get("parameters") or [] if p.get("type") == "text"]
+
+	def _message(self, data, doc_data=None):
+		"""An unsent outgoing WhatsApp Message with the notification's template, parameters, header, number and reference."""
 		tpl = data.get("template") or {}
 		components = tpl.get("components") or []
-		body = next((c for c in components if c.get("type") == "body"), None)
-		params = [cstr(p.get("text")) for p in (body or {}).get("parameters") or [] if p.get("type") == "text"]
+		params = self._body_params(data)
 		attach = None
 		for c in components:
 			if c.get("type") == "header":
@@ -244,6 +291,10 @@ class TitanWhatsAppNotification(WhatsAppNotification):
 			msg.reference_doctype, msg.reference_name = doc_data.get("doctype"), doc_data.get("name")
 			msg.flags.titan_reference = (msg.reference_doctype, msg.reference_name)
 		msg.flags.titan_source = f"WhatsApp Notification: {self.name}"[:140]
+		return msg
+
+	def _hold(self, data, doc_data=None):
+		msg = self._message(data, doc_data)
 		msg.insert(ignore_permissions=True)
 		frappe.get_doc({"doctype": "WhatsApp Notification Log", "template": self.template,
 			"meta_data": {"held_for_approval": msg.name, "status": msg.status}}).insert(ignore_permissions=True)

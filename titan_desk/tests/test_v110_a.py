@@ -1191,8 +1191,8 @@ class TestV110A(IntegrationTestCase):
 		a = frappe.get_doc("Titan Reply Approval", {"held_message": m.name})
 		self.assertEqual((a.status, a.lead, a.template, a.draft), ("Pending", l, tpl, m.message))
 		self.assertTrue(a.source.startswith("WhatsApp Notification"))
-		# Outside supervised mode it sends straight to Meta as before (and its record is not held).
-		self.settings(supervised_mode=0)
+		# Outside supervised mode, in Live mode, it sends straight to Meta as before (and its record is not held).
+		self.settings(supervised_mode=0, whatsapp_mode="Live", whatsapp_account=ACCOUNT)
 		posts, patched = self.post_mock()
 		with patched:
 			self.notification(tpl).send_template_message(lead_doc)
@@ -1289,6 +1289,7 @@ class TestV110A(IntegrationTestCase):
 				self.assertFalse(frappe.has_permission(A, ptype, user=user), (user, ptype))
 			self.assertTrue(frappe.has_permission(A, "read", user=user))
 		self.assertFalse(frappe.has_permission(A, "delete", user=self.admin))
+		self.assertFalse(frappe.has_permission(A, "share", user=self.admin))
 
 	def test_sec5_decided_fields_only_change_through_the_desk(self):
 		A = "Titan Reply Approval"
@@ -1335,3 +1336,184 @@ class TestV110A(IntegrationTestCase):
 		self.assertEqual(desk.decide_approval(pending, "Rejected", reason="no")["status"], "Rejected")
 		self.assertEqual(desk.bulk_reject(json.dumps([frappe.db.get_value(A, {"draft": "proposal", "lead": l}, "name")]), "x"), {"rejected": 1})
 		frappe.set_user("Administrator")
+
+	# ---------------------------------------------------------------- 5b. a decided approval is a record: frozen outside the desk
+	def approval_admin_cannot_change(self, name, changes, users=None):
+		"""Each change, saved without the desk's flag by a Titan Desk Admin (write permission) and by Administrator,
+		is refused and nothing is stored."""
+		A = "Titan Reply Approval"
+		stored = frappe.get_doc(A, name).as_dict()
+		for user in users or (self.admin, "Administrator"):
+			frappe.set_user(user)
+			for field, value in changes.items():
+				d = frappe.get_doc(A, name)
+				self.assertNotEqual(d.get(field), value, field)
+				d.set(field, value)
+				self.assertRaises(frappe.PermissionError, d.save, ignore_permissions=user == "Administrator")
+		frappe.set_user("Administrator")
+		now = frappe.get_doc(A, name).as_dict()
+		for field in list(changes) + ["status", "sent_text", "decided_by"]:
+			self.assertEqual(now.get(field), stored.get(field), (name, field))
+
+	def test_sec5b_sent_and_rejected_approvals_cannot_be_edited(self):
+		A = "Titan Reply Approval"
+		l = self.lead("Frozen")
+		self.incoming(l, "Hi")
+		frappe.set_user(self.manager)
+		sent = desk.create_approval(l, draft="The reply that went out")["name"]
+		self.assertEqual(desk.decide_approval(sent, "Approved")["status"], "Sent")
+		rejected = desk.create_approval(l, options=json.dumps([{"label": "Short", "text": "A"}, {"label": "Standard", "text": "B"}]))["name"]
+		self.assertEqual(desk.decide_approval(rejected, "Rejected", "Wrong tone")["status"], "Rejected")
+		frappe.set_user("Administrator")
+		for name in (sent, rejected):
+			draft = frappe.db.get_value(A, name, "draft")
+			self.approval_admin_cannot_change(name, {"draft": "Rewritten after the fact", "channel": "Email",
+				"reject_reason": "A different reason", "purpose": "Welcome", "source": "Tampered", "contains_price": 1,
+				"flowforge_run_id": f"v110a-run-{frappe.generate_hash(length=6)}"})
+			self.approval_admin_cannot_change(name, {"draft": draft + " "})  # whitespace too
+			for user in (self.admin, "Administrator"):
+				frappe.set_user(user)
+				d = frappe.get_doc(A, name)
+				d.append("options", {"label": "Detailed", "text": "Added later"})
+				self.assertRaises(frappe.PermissionError, d.save, ignore_permissions=user == "Administrator")
+			frappe.set_user(self.admin)
+			frappe.get_doc(A, name).save()  # a save that changes nothing is not refused
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(A, rejected, ["status", "reject_reason", "channel"]), ("Rejected", "Wrong tone", "WhatsApp"))
+		self.assertEqual([o.text for o in frappe.get_doc(A, rejected).options], ["A", "B"])
+		self.assertEqual(frappe.db.get_value(A, sent, ["status", "draft", "sent_text"]),
+			("Sent", "The reply that went out", "The reply that went out"))
+
+	def test_sec5b_held_pending_approval_text_cannot_be_edited(self):
+		A = "Titan Reply Approval"
+		l = self.lead("HeldFrozen")
+		self.incoming(l, "Hi")
+		frappe.set_user("Administrator")
+		self.supervised()
+		held = self.forged(l, message="Automated reply", message_type="Manual", message_id=None, status=None)
+		self.assertEqual(held.status, "Held")
+		a = frappe.db.get_value(A, {"held_message": held.name}, "name")
+		self.assertTrue(a)  # the hold created its approval (desk flow)
+		self.approval_admin_cannot_change(a, {"draft": "Swapped text"})
+		self.approval_admin_cannot_change(a, {"channel": "Email"})  # a held WhatsApp message is released on WhatsApp only
+		for user in (self.admin, "Administrator"):
+			frappe.set_user(user)
+			d = frappe.get_doc(A, a)
+			d.append("options", {"label": "Short", "text": "Swapped option"})
+			self.assertRaises(frappe.PermissionError, d.save, ignore_permissions=user == "Administrator")
+		# The other fields of a pending approval save as before.
+		frappe.set_user(self.admin)
+		d = frappe.get_doc(A, a)
+		d.contains_price = 1
+		d.save()
+		# Approving sends the held text itself.
+		frappe.set_user(self.manager)
+		r = desk.decide_approval(a, "Approved")
+		frappe.set_user("Administrator")
+		self.assertEqual((r["status"], r["sent_text"], r["sent_message"]), ("Sent", "Automated reply", held.name))
+		self.assertEqual(frappe.db.get_value(WA, held.name, ["status", "message"]), ("Simulated", "Automated reply"))
+
+	def test_sec5b_desk_flows_still_write_approvals(self):
+		from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+		A = "Titan Reply Approval"
+		l = self.lead("Flows")
+		self.incoming(l, "Hi")
+		frappe.set_user(self.manager)
+		# create_approval is idempotent on the run id, also once that approval was decided.
+		run = f"v110a-flow-{frappe.generate_hash(length=8)}"
+		a = desk.create_approval(l, draft="First", flowforge_run_id=run)["name"]
+		self.assertEqual(desk.create_approval(l, draft="Again", flowforge_run_id=run)["name"], a)
+		# decide_approval with an edited text.
+		r = desk.decide_approval(a, "Approved", text="First, edited")
+		self.assertEqual((r["status"], r["sent_text"], r["edited"]), ("Sent", "First, edited", 1))
+		self.assertEqual(desk.create_approval(l, draft="Again", flowforge_run_id=run)["name"], a)
+		self.assertEqual(frappe.db.get_value(A, a, "draft"), "First")
+		# bulk_reject.
+		b1 = desk.create_approval(l, draft="Bulk 1")["name"]
+		b2 = desk.create_approval(l, draft="Bulk 2")["name"]
+		self.assertEqual(desk.bulk_reject(json.dumps([b1, b2, a]), "Not needed"), {"rejected": 2})
+		self.assertEqual({frappe.db.get_value(A, n, "reject_reason") for n in (b1, b2)}, {"Not needed"})
+		# A failed send (Failed approval) is retried by approving again.
+		f = desk.create_approval(l, draft="Retry me")["name"]
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		def boom(self_, data):
+			raise Exception("v110a network down")
+		from unittest.mock import patch
+		with patch.object(WhatsAppMessage, "notify", boom):
+			frappe.set_user(self.manager)
+			self.assertEqual(desk.decide_approval(f, "Approved")["status"], "Failed")
+		frappe.set_user("Administrator")
+		self.settings(whatsapp_mode="Simulated", whatsapp_account=None)
+		frappe.set_user(self.manager)
+		r = desk.decide_approval(f, "Approved")
+		self.assertEqual((r["status"], r["reject_reason"], r["sent_text"]), ("Sent", None, "Retry me"))
+		# A Failed approval is frozen outside the desk as well.
+		frappe.set_user("Administrator")
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		frappe.set_user(self.manager)
+		g = desk.create_approval(l, draft="Fails again")["name"]
+		with patch.object(WhatsAppMessage, "notify", boom):
+			self.assertEqual(desk.decide_approval(g, "Approved")["status"], "Failed")
+		frappe.set_user("Administrator")
+		self.settings(whatsapp_mode="Simulated", whatsapp_account=None)
+		self.approval_admin_cannot_change(g, {"draft": "Different text", "reject_reason": "cleared"})
+
+	# ---------------------------------------------------------------- 3b. WhatsApp Notification in Simulated mode
+	def test_sec3b_whatsapp_notification_simulated_mode_never_calls_meta(self):
+		tpl = make_template("v110a_sim_notif", "Hello {{1}}, your enquiry is with us")
+		l = self.lead("SimNotif")
+		lead_doc = frappe.get_doc("CRM Lead", l)
+		logs = frappe.db.count("WhatsApp Notification Log")
+		posts, patched = self.post_mock()
+		calls, meta_patched = self.meta_calls()
+		with patched, meta_patched:
+			self.notification(tpl).send_template_message(lead_doc)
+		self.assertEqual((posts, calls), ([], []))  # no POST to the account URL, no Meta call
+		m = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing"}, fields=["name", "status", "template",
+			"message_id", "body_param", "message", "titan_by_person"])
+		self.assertEqual(len(m), 1)
+		m = m[0]
+		self.assertEqual((m.status, m.template, m.titan_by_person), ("Simulated", tpl, 0))
+		self.assertTrue(m.message_id.startswith("sim-"), m.message_id)
+		self.assertEqual(json.loads(m.body_param), {"1": lead_doc.first_name})
+		self.assertEqual(m.message, f"Hello {lead_doc.first_name}, your enquiry is with us")
+		# Normal insert path: the desk's events fired; no approval (not supervised); the notification log is written.
+		self.assertIn(m.name, [json.loads(e.data).get("message") for e in self.events(l, "Message out")])
+		self.assertFalse(frappe.db.exists("Titan Reply Approval", {"held_message": m.name}))
+		self.assertEqual(frappe.db.count("WhatsApp Notification Log"), logs + 1)
+		log = frappe.get_last_doc("WhatsApp Notification Log")
+		meta = log.meta_data if isinstance(log.meta_data, dict) else json.loads(log.meta_data)
+		self.assertEqual((log.template, meta.get("message"), meta.get("status")), (tpl, m.name, "Simulated"))
+		# Live mode outside supervised mode: frappe_whatsapp's notify, one POST, as before.
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		posts, patched = self.post_mock()
+		calls, meta_patched = self.meta_calls()
+		with patched, meta_patched:
+			self.notification(tpl).send_template_message(lead_doc)
+		self.assertEqual((len(posts), calls), (1, []))
+		self.assertEqual(posts[0]["template"]["components"][0]["parameters"][0]["text"], lead_doc.first_name)
+		sent = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing", "name": ["!=", m.name]},
+			fields=["status", "message_id"])
+		self.assertEqual([(x.status, x.message_id) for x in sent], [(None, "wamid.notif-1")])
+
+
+class TestV110FollowupPurposePatch(IntegrationTestCase):
+	"""Owner decision 7 Dec 2026 (question 2): the 1.0 Follow-up template is carried over to the Follow-up purpose."""
+
+	def test_patch_seeds_followup_purpose_once(self):
+		from titan_desk.patches import seed_followup_template_purpose as patch
+
+		frappe.set_user("Administrator")
+		tpl = make_template("v110_patch_followup", "Hello {{1}}, any update on your enquiry?")
+		s = frappe.get_single("Titan Desk Settings")
+		s.set("template_purposes", [])
+		s.followup_template = tpl
+		s.save(ignore_permissions=True)
+		patch.execute()
+		rows = [r for r in frappe.get_single("Titan Desk Settings").template_purposes if r.purpose == "Follow-up"]
+		self.assertEqual([(r.template, r.placeholder_map) for r in rows], [(tpl, "{}")])
+		patch.execute()  # idempotent; an existing Follow-up row wins
+		self.assertEqual(len([r for r in frappe.get_single("Titan Desk Settings").template_purposes if r.purpose == "Follow-up"]), 1)
+		# Until a manager maps {{1}}, the template can't be sent half-filled.
+		from titan_desk import wa_templates
+		self.assertEqual(wa_templates.fill(tpl, {})["missing"], ["{{1}}"])

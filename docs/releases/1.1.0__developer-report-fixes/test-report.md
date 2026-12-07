@@ -8,7 +8,7 @@ Users: `mirza@titan.test` (Titan Sales Manager + Titan Desk Admin), `lead@titan.
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit tests (whole app) | `bench --site titan-staging.localhost run-tests --app titan_desk` | **126 / 126 pass** (50 from 1.0, 76 new in `test_v110_a.py` and `test_v110_b.py`) |
+| Unit tests (whole app) | `bench --site titan-staging.localhost run-tests --app titan_desk` | **133 / 133 pass** (50 from 1.0, 83 new in `test_v110_a.py` and `test_v110_b.py`) |
 | HTTP checks, 1.0 | `python3 tests/e2e/http_test.py` | **15 / 15** |
 | HTTP checks, 1.1.0 (every new or changed call, with sales / manager / admin) | `python3 tests/e2e/http_v110_test.py` | **47 / 47** |
 | Browser checks, 1.0 (desktop + mobile) | `python3 tests/e2e/ui_test.py` | **27 / 27** |
@@ -64,7 +64,7 @@ A second independent pass checked each fix: 13 were complete, 3 partly (supervis
 | 21 | Retention left option rows | Low | Deleted with their approvals |
 | 22 | Booking a call on an archived lead changed its AI; held/rejected messages counted as sent or showed delivered ticks; CRM's own WhatsApp panel reply broke for sales users; approvals list still loaded each row separately; scheduled jobs labelled Person | Low | Fixed |
 
-A third, narrow security re-check attacked the running staging site as each role and as an anonymous caller. It found that supervised mode could still be bypassed through records forged by the standard record API, the WhatsApp app's bulk retry and scheduled notifications, and its unsigned webhook (which could flip a held message); that managers could reset decided approvals and send them again through the record API; and that customer photos were stored as public files. All fixed with tests: client-set send state is ignored; every path to Meta refuses an unreleased send during supervised mode; notifications are held as approvals; Titan roles are read only on WhatsApp messages and approvals; decided approvals can't be edited outside the desk; incoming media is private (patch for existing files). Each attack was re-run and refused.
+A third, narrow security re-check attacked the running staging site as each role and as an anonymous caller. It found that supervised mode could still be bypassed through records forged by the standard record API, the WhatsApp app's bulk retry and scheduled notifications, and its unsigned webhook (which could flip a held message); that managers could reset decided approvals and send them again through the record API; and that customer photos were stored as public files. All fixed with tests: client-set send state is ignored; every path to Meta refuses an unreleased send during supervised mode; notifications are held as approvals; Titan roles are read only on WhatsApp messages and approvals; decided approvals can't be edited outside the desk; incoming media is private (patch for existing files). Each attack was re-run and refused. A final check found two last gaps (a Titan Desk Admin could still edit some fields of a decided approval through the record API; WhatsApp Notifications called the account URL in Simulated mode); both fixed with tests.
 
 Known and unchanged from 1.0: when a manual reply's WhatsApp send fails (outside an approval), the whole request is rolled back, so its Error Log entry is lost; the error message itself is still shown to the user.
 

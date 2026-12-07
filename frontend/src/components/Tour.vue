@@ -32,7 +32,7 @@ const all = [
   { to: '/pipeline', sel: '.board', title: 'Pipeline', body: 'Sales set the stage; the AI sets Hot, Warm or Cold. Drag a lead between stages, filter the board, and use the card menu to resume the AI or archive a lead.' },
   { to: '/calendar', sel: '.calw', title: 'Calendar', body: 'Drag a lead from Calls to schedule onto a time to book a call. Follow-ups pause until then.' },
   { to: '/approvals', sel: '.wrap', title: 'Approvals', body: 'Drafted replies and automatic messages wait here until someone approves them.' },
-  { to: '/flowforge', sel: '.ff', title: 'FlowForge', body: 'The workflows and agents that run the automation, with their recent runs and failures. Read-only here.', ff: true },
+  { to: '/flowforge', sel: '.ff', title: 'FlowForge', body: 'The workflows that run the automation, with their recent runs and failures. Read-only here.', ff: true },
   { to: '/whatsapp', sel: '[data-tour=templates]', title: 'Templates by purpose', body: 'Choose the template for welcomes, follow-ups, quote reminders and late replies, and map its placeholders to lead fields.' },
   { to: '/knowledge', sel: '.kb', title: 'Knowledge', body: 'The product catalogue from ERPNext with specs, prices and stock, plus FAQs, notes, documents and policies the automation may use. Managers keep it up to date.' },
   { to: '/settings', sel: '.wrap', title: 'Settings', body: 'Your follow-up timing and quiet hours. Managers also set the escalation target, who gets notified and the company details used in messages.' },

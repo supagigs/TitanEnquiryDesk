@@ -6,7 +6,7 @@ Developer report fixes and improvements; plan and status in [docs/releases/1.1.0
 - Approvals with options, edit and price warning, in the Approvals page and the Inbox; templates by purpose with placeholder mapping and preview; bulk reject; "AI keeps handling this lead" on manual replies (B4, C2–C5, G12).
 - English and original text; activity list with old/new values and Person/Automation; photos and files in the chat; ignored messages; summary and reason on top; conversation history for FlowForge (D1, G1, G3–G5, G11).
 - Test leads for admins only, archive and restore, admin tools for test leads, richer Pipeline, sidebar sections (E2, E4, E5, G2, G15).
-- Catalogue fields on ERPNext Item, knowledge fields, listing and review reminders, timing shared with FlowForge, escalations card on Today, FlowForge page, escalation managers (F2, G6–G9, G13, G14, G16).
+- Catalogue fields on ERPNext Item, knowledge fields, listing and review reminders, timing shared with FlowForge, escalations card on Today, FlowForge page (workflows), escalation managers (F2, G6–G9, G13, G14, G16).
 
 ## 1.0.1 — released (live on titansteelengineers.frappe.cloud, confirmed 7 Dec 2026)
 - Inbox updates live: a WhatsApp message received (or a status change) shows in the open chat and the list without refreshing the page, through the site's realtime server; the sidebar counts update too. If the realtime connection is down, the Inbox checks every 20 seconds and when the tab becomes visible again.

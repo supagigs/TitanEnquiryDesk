@@ -436,8 +436,11 @@ class TestV110B(IntegrationTestCase):
 		self.assertEqual((b["is_admin"], b["flowforge_page"]), (False, False))
 		frappe.set_user(self.manager)
 		out = flowforge.get_flowforge_overview()
-		self.assertEqual((out["installed"], out["configured"], out["workflows"], out["agents"]), (False, False, [], []))
-		self.assertTrue(out["notice"])
+		installed = "flowforge" in frappe.get_installed_apps()
+		self.assertEqual((out["installed"], out["configured"]), (installed, True))
+		self.assertNotIn("agents", out)  # owner, 7 Dec: workflows only
+		if not installed:
+			self.assertEqual((out["workflows"], out["notice"]), ([], "FlowForge isn't installed on this site."))
 		self.assertTrue(api.get_boot()["flowforge_page"])
 		frappe.set_user(self.admin)
 		self.assertTrue(api.get_boot()["is_admin"])
@@ -446,7 +449,6 @@ class TestV110B(IntegrationTestCase):
 		mapping = {
 			"workflow": {"doctype": "FF Workflow", "id": "wid", "name": "title", "trigger": "trig", "enabled": "on"},
 			"run": {"doctype": "FF Run", "workflow": "wf", "at": "started", "status": "state", "success": ["Done"], "link": "/app/ff-run/{name}"},
-			"agent": {"doctype": "FF Agent", "name": "agent_name", "model": "llm", "skills": "skill_list"},
 		}
 		now = "2026-12-07 12:00:00"
 		workflows = [{"wid": "W1", "title": "Welcome", "trig": "Lead created", "on": 1}, {"wid": "W2", "title": "Idle", "trig": "Daily", "on": 0}]
@@ -455,15 +457,51 @@ class TestV110B(IntegrationTestCase):
 			{"name": "R2", "wf": "W1", "started": "2026-12-06 11:00:00", "state": "Failed"},
 			{"name": "R3", "wf": "W1", "started": "2026-12-05 11:00:00", "state": "Done"},
 			{"name": "R4", "wf": "W1", "started": "2026-11-01 11:00:00", "state": "Failed"},  # older than 7 days
+			{"name": "R5", "wf": "W1", "started": "2026-12-07 11:30:00", "state": "Running"},  # not finished: not counted as a failure
 		]
-		agents = [{"agent_name": "Sales agent", "llm": "model-x", "skill_list": "reply, qualify\nquote"}]
-		out = flowforge.shape_overview(workflows, runs, agents, mapping, now=now)
+		mapping["run"]["pending"] = ["Running"]
+		out = flowforge.shape_overview(workflows, runs, mapping, now=now)
 		w1, w2 = out["workflows"]
 		self.assertEqual((w1["id"], w1["name"], w1["trigger"], w1["enabled"]), ("W1", "Welcome", "Lead created", True))
-		self.assertEqual((w1["last_run"], w1["last_result"], w1["runs_7d"], w1["success_rate_7d"]), ("2026-12-07 11:00:00", "Done", 3, 67))
+		self.assertEqual((w1["last_run"], w1["last_result"], w1["runs_7d"], w1["success_rate_7d"]), ("2026-12-07 11:30:00", "Running", 4, 67))
 		self.assertEqual(w1["failures"], [{"run": "R2", "at": "2026-12-06 11:00:00", "link": "/app/ff-run/R2"}])
 		self.assertEqual((w2["enabled"], w2["runs_7d"], w2["success_rate_7d"], w2["last_run"]), (False, 0, None, None))
-		self.assertEqual(out["agents"], [{"name": "Sales agent", "model": "model-x", "skills": ["reply", "qualify", "quote"]}])
+		self.assertEqual(list(out), ["workflows"])
+
+	def test_g14_reader_with_flowforge_records(self):
+		"""FlowForge isn't installed on staging: feed _read() rows shaped like FF Workflow / FF Execution."""
+		from unittest.mock import patch
+		now = now_datetime()
+		rows = {
+			"FF Workflow": [frappe._dict(name="WF-001", workflow_name="Welcome", status="Active",
+				graph='{"nodes": [{"kind": "trigger", "cfg": {"type": "doctype_event", "doctype": "CRM Lead", "event": "after_insert"}}]}'),
+				frappe._dict(name="WF-002", workflow_name="Follow-up", status="Paused", graph="{}")],
+			"FF Execution": [frappe._dict(name="RUN-000002", workflow="WF-001", status="Failed", started_at=now, creation=now),
+				frappe._dict(name="RUN-000001", workflow="WF-001", status="Succeeded", started_at=None, creation=add_days(now, -1))],
+		}
+		calls = []
+		def fake_get_all(doctype, filters=None, fields=None, order_by=None, limit=None, **kw):
+			calls.append(doctype)
+			if doctype == "FF Execution" and (filters or {}).get("workflow") == "WF-002":
+				return []
+			return [frappe._dict(r) for r in rows.get(doctype, [])]
+		with patch("titan_desk.flowforge.frappe.get_all", side_effect=fake_get_all):
+			workflows, runs = flowforge._read(flowforge.MAPPING)
+		self.assertNotIn("FF Agent", calls)
+		out = flowforge.shape_overview(workflows, runs, flowforge.MAPPING)["workflows"]
+		w1 = next(w for w in out if w["id"] == "WF-001")
+		self.assertEqual((w1["name"], w1["enabled"], w1["trigger"], w1["runs_7d"], w1["success_rate_7d"], w1["last_result"]),
+			("Welcome", True, "Record event: CRM Lead (after insert)", 2, 50, "Failed"))
+		self.assertEqual(w1["failures"][0]["link"], "/flowforge/executions?run=RUN-000002")
+		w2 = next(w for w in out if w["id"] == "WF-002")
+		self.assertEqual((w2["enabled"], w2["runs_7d"], w2["trigger"]), (False, 0, None))
+
+	def test_g14_trigger_label_from_graph(self):
+		g = {"nodes": [{"kind": "trigger", "cfg": {"type": "doctype_event", "doctype": "CRM Lead", "event": "after_insert"}},
+			{"kind": "agent", "cfg": {}}]}
+		self.assertEqual(flowforge.trigger_label(g), "Record event: CRM Lead (after insert)")
+		self.assertEqual(flowforge.trigger_label('{"nodes": [{"kind": "trigger", "cfg": {"type": "schedule", "cron": "0 9 * * *"}}]}'), "Schedule: 0 9 * * *")
+		self.assertIsNone(flowforge.trigger_label("not json"))
 
 	# ------------------------------------------------------------ counts
 	def test_today_and_calendar_leave_out_archived_and_test_leads(self):

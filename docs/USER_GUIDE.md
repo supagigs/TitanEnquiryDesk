@@ -50,7 +50,7 @@ While supervised mode is on (5 weeks by default; the end date shows in the banne
 The templates approved by Meta and what each is **used for** (Welcome, Follow-up, Quote reminder, Late reply; one template per purpose). Managers map each placeholder ({{1}}, {{2}} …) to a lead field or a company detail and see a live preview. A template Meta has not approved yet can be assigned but is not sent.
 
 ## FlowForge (managers)
-A read-only list of Titan's automations in FlowForge (workflows, their last runs and failures, and agents), with **Open FlowForge**. If FlowForge is not installed or not yet connected, the page says so.
+A read-only list of the FlowForge workflows on the site: trigger, on/off, last run and result, runs and success rate over 7 days, and failures (each opens the run in FlowForge), with **Open FlowForge**. If FlowForge is not installed, the page says so.
 
 ## Knowledge
 - **Catalogue:** search Titan's products from ERPNext; open one to see its specifications, current prices (marked Internal: never sent to customers without approval), stock available per warehouse and the notes, FAQs and documents linked to it.

@@ -17,13 +17,16 @@ Running log of the implementation. The plan is [plan.md](plan.md); open question
 - 23:00 Security re-check: supervised mode could still be bypassed through records forged by the standard record API, frappe_whatsapp's bulk retry and its scheduled notifications, and the unsigned webhook could flip a held message; managers could reset decided approvals through the record API; customer media was stored as public files. All fixed: client-set send state ignored, every path to Meta refuses an unreleased send during supervised mode, notifications held as approvals, Titan roles read only on WhatsApp Message and approvals, decided approvals locked, incoming media private (with a patch).
 - 23:35 Staging: 126 unit tests pass; HTTP 15/15 and 47/47; browser 27/27 and 35/35; live 4/4; prototype 31/31. Final narrow re-check running.
 
+- 23:05 Owner answered question 1 (FlowForge page): built as decided.
+- 23:10 Last re-check findings fixed: decided approvals can't be edited at all outside the desk, a held approval's text and channel are locked, admins can't share approvals, WhatsApp Notifications don't call Meta in Simulated mode. Owner answered question 2 (Follow-up template carried over on upgrade). Staging: 133 unit tests, HTTP 15/15 and 47/47, browser 27/27 and 35/35, live 4/4.
+
 ## Open questions for the owner
 
 Logged during the build instead of assuming. Nothing that depends on them was guessed.
 
 | # | Item | Question | Built meanwhile (changeable) |
 |---|---|---|---|
-| 1 | G14 | FlowForge's app name and the DocType and field names for its workflows, runs and agents, and the "Open FlowForge" address. (This site's framework has its own "Flow" DocTypes; nothing was assumed from them.) | The page, its call and the "not installed / not connected" notice. One mapping in `titan_desk/flowforge.py` switches the reader on. |
+| 1 | G14 | ~~FlowForge's record names.~~ **Answered 7 Dec, 23:03:** app `flowforge` (repo supagigs/flowforge): workflows FF Workflow, runs FF Execution. List every workflow on the site; **workflows only, no agents or skills.** | Built: the page reads FF Workflow and FF Execution (trigger from the workflow graph, on/off from its status, 7-day runs and success rate, failures linking to FlowForge's Executions page). |
 | 2 | E3 | Deleting a lead in CRM was also blocked by its WhatsApp messages. Unlink them (they stay, with the number), delete them with the lead, or let CRM keep blocking? | Unlinked; they keep the lead's name. |
 | 3 | E4 | Restore puts back the AI status from before archiving. If that was "Paused (escalated)", the escalation itself was ended by Archive. Keep it literal, or restore as "Paused"? | Literal. If the Archived event was purged by retention, "Paused". |
 | 4 | G16, E2 | Desk Settings: may managers change the automation engine and the simulated WhatsApp account, or only admins? | Admins only (also test numbers and the FlowForge API user). |
@@ -32,7 +35,7 @@ Logged during the build instead of assuming. Nothing that depends on them was gu
 | 7 | G8 | Review reminders for entries with no owner: every Titan Sales Manager, or the escalation "Managers to notify"? | Every Titan Sales Manager; one reminder per review period. |
 | 8 | C4 | The "salesperson's name" placeholder: the lead's owner or the person approving? | Lead owner, else the person sending. |
 | 9 | C4 | Which lead fields may be mapped to template placeholders? | First and last name, lead name, organization, email, mobile, product line, missing details (up to 3), company website and email, salesperson's name. |
-| 10 | C1, C4 | After the upgrade no template is set for "Follow-up", so approvals outside 24 h are blocked until a manager sets one. Should a patch copy the old "Follow-up template" setting into it? | Blocked with a clear message; noted in the admin guide's upgrade steps. |
+| 10 | C1, C4 | ~~Seed the Follow-up purpose on upgrade?~~ **Answered 7 Dec, 23:10: copy it.** | Built: patch `seed_followup_template_purpose` puts the 1.0 Follow-up template under the Follow-up purpose (once; an existing row wins). Its placeholders stay unmapped until a manager maps them on the WhatsApp page, so nothing goes out half-filled. |
 | 11 | G10 | A held (supervised-mode) message whose approval is rejected: status "Rejected", "Not sent", or deleted? | "Rejected"; it stays visible in the chat. |
 | 12 | G10 | A person sending from the CRM's own WhatsApp panel (not the desk) is held in supervised mode. Keep, or treat any Titan desk user as a person? | Held (the plan's wording: any send not made in the desk or by an approval). |
 | 13 | G11 | Conversation history: include emails? Per-message English/original needs translation fields FlowForge would fill. | WhatsApp only; `original` empty. |

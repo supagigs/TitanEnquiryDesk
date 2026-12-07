@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, get_datetime
+from frappe.utils import cint, cstr, flt, get_datetime, getdate
 
 # Fields only the desk changes (desk.decide_approval / bulk_reject, the supervised-mode hold, create_approval,
 # follow-ups): what was approved, what was sent and by whom. A save from REST or the Frappe form (System Manager
@@ -12,6 +12,9 @@ from frappe.utils import cint, cstr, get_datetime
 DECISION_FIELDS = ("status", "held_message", "sent_message", "decided_by", "decided_on", "chosen_option", "sent_text",
 	"edited")
 PROTECTED = DECISION_FIELDS + ("template", "lead")
+# A Pending approval for a supervised-mode held message: the held text is what approving sends (desk._release_held),
+# so its draft (and options) only change through the desk too (1.1.0 security review, follow-up).
+HELD_PROTECTED = PROTECTED + ("draft", "channel")  # a held WhatsApp message is released on WhatsApp only
 DESK_FLAG = "titan_desk_write"
 
 
@@ -45,10 +48,28 @@ class TitanReplyApproval(Document):
 				frappe.PermissionError, title="Not allowed")
 
 	def _refuse_protected_changes(self):
+		"""Outside the desk (REST, the Frappe form, any save without the desk's flag):
+		- an approval that is no longer Pending (Approved / Sent / Rejected / Failed) is a record of what was decided
+		  and sent: no field changes at all;
+		- a Pending approval for a held message: the decision fields, the template, the lead, the draft, the channel and the options
+		  (approving sends the held text);
+		- any other Pending approval: the decision fields, the template, the lead and the options (as before)."""
 		before = self.get_doc_before_save()
 		if not before:
 			return
-		changed = [f for f in PROTECTED if _norm(f, self.get(f)) != _norm(f, before.get(f))]
+		if (before.status or "Pending") != "Pending":
+			changed = [f for f in _value_fields(self) if _norm(f, self.get(f), self, strict=True)
+				!= _norm(f, before.get(f), self, strict=True)]
+			if cint(self.docstatus) != cint(before.docstatus):
+				changed.append("docstatus")
+			if _options(self) != _options(before):
+				changed.append("options")
+			if changed:
+				frappe.throw(f"This approval was already decided ({before.status}), so it can't be changed: "
+					f"{', '.join(changed)}.", frappe.PermissionError, title="Not allowed")
+			return
+		fields = HELD_PROTECTED if before.held_message else PROTECTED
+		changed = [f for f in fields if _norm(f, self.get(f), self) != _norm(f, before.get(f), self)]
 		if _options(self) != _options(before):
 			changed.append("options")
 		if changed:
@@ -56,12 +77,26 @@ class TitanReplyApproval(Document):
 				frappe.PermissionError, title="Not allowed")
 
 
-def _norm(field, value):
-	if field == "edited":
+def _value_fields(doc):
+	"""Every stored field of the approval itself (the options table is compared separately)."""
+	from frappe.model import no_value_fields, table_fields
+	return [df.fieldname for df in doc.meta.fields if df.fieldtype not in no_value_fields and df.fieldtype not in table_fields]
+
+
+def _norm(field, value, doc=None, strict=False):
+	"""Compare values as stored: 0 / "0" / None for checks, any datetime format, None / "" for text.
+	strict: text is compared as is (a decided approval can't change at all, whitespace included)."""
+	df = doc.meta.get_field(field) if doc else None
+	fieldtype = df.fieldtype if df else None
+	if field == "edited" or fieldtype in ("Check", "Int"):
 		return cint(value)
-	if field == "decided_on":
+	if fieldtype in ("Float", "Currency", "Percent"):
+		return flt(value)
+	if field == "decided_on" or fieldtype == "Datetime":
 		return str(get_datetime(value)) if value else ""
-	return cstr(value).strip()
+	if fieldtype == "Date":
+		return str(getdate(value)) if value else ""
+	return cstr(value) if strict else cstr(value).strip()
 
 
 def _options(doc):
