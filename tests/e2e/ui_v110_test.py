@@ -111,7 +111,10 @@ with sync_playwright() as p:
 	check('F2 item shows the Titan catalogue fields', 'Titan catalogue' in pg.locator('.kb-det').inner_text())
 	pg.screenshot(path=f'{OUT}/50-knowledge.png')
 	pg.click('.kbtabs >> text=FAQs'); pg.wait_for_timeout(1000)
-	check('G8 Review due filter', pg.locator('button', has_text='Review due').count() >= 1)
+	check('G8 Review due filter', pg.locator('.kb-due').count() == 1)
+	check('F3 FAQs: title list with its own scroll and a detail panel', pg.locator('.kb-entries .kbentry').count() >= 1 and pg.locator('.kb-edet').count() == 1
+		and pg.evaluate("getComputedStyle(document.querySelector('.kb-entries .kb-scroll')).overflowY") in ('auto', 'scroll'))
+	pg.screenshot(path=f'{OUT}/51-knowledge-faqs.png')
 
 	# WhatsApp templates by purpose, Settings, FlowForge
 	pg.goto(B + '/titan-desk/whatsapp'); pg.wait_for_timeout(1800)

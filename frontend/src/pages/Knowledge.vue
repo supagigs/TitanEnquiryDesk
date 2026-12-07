@@ -52,9 +52,6 @@
       <div class="tabs kbtabs" role="tablist" aria-label="Knowledge sections">
         <button v-for="t in tabs" :key="t.key" type="button" role="tab" :aria-selected="tab === t.key" :class="{ on: tab === t.key }" @click="setTab(t.key)">{{ t.label }}<span v-if="t.count != null" class="mut sm cnt">{{ t.count }}</span></button>
       </div>
-      <div v-if="tab !== 'catalogue'" class="td-chips">
-        <button type="button" :aria-pressed="due" @click="due = !due; loadEntries()">Review due</button>
-      </div>
     </div>
 
     <!-- Catalogue -->
@@ -122,26 +119,74 @@
     </template>
 
     <!-- FAQs, notes, documents, policies -->
-    <div v-else class="card kb-list kb-entries">
-      <div class="kb-filter">
-        <input v-model="eTxt" type="search" :placeholder="`Search ${plural}`" :aria-label="`Search ${plural}`" @input="entriesSoon" />
-        <select v-model="aud" aria-label="Audience" @change="loadEntries"><option value="">All audiences</option><option value="Customer">Customer-facing</option><option value="Internal">Internal only</option></select>
-      </div>
-      <div class="kb-scroll" :aria-label="curTab.label" :aria-busy="eLoading">
-        <div v-if="eErr" class="err" style="margin:10px">{{ eErr }}</div>
-        <div v-else-if="eLoading && !entries.length" class="skel" style="margin:10px"></div>
-        <div v-else-if="!shownEntries.length" class="kb-empty sm">
-          <template v-if="eTxt || aud || due"><b>Nothing matches{{ eTxt ? ` “${eTxt}”` : '' }}</b><p><button type="button" @click="eTxt = ''; aud = ''; due = false; loadEntries()">Clear filters</button></p></template>
-          <template v-else><b>No {{ plural }} yet</b><p v-if="meta?.can_edit">Use Add entry to write the first one.</p></template>
+    <div v-else class="kb-split">
+      <div class="card kb-list kb-entries">
+        <div class="kb-filter">
+          <input v-model="eTxt" type="search" :placeholder="`Search ${plural}`" :aria-label="`Search ${plural}`" @input="entriesSoon" />
+          <select v-model="aud" aria-label="Audience" @change="loadEntries"><option value="">All audiences</option><option value="Customer">Customer-facing</option><option value="Internal">Internal only</option></select>
+          <button type="button" class="kb-due" :aria-pressed="String(due)" @click="due = !due; loadEntries()">Review due</button>
         </div>
-        <div v-else class="kb-rows"><EntryRow v-for="e in shownEntries" :key="e.name" :e="e" :edit="!!meta?.can_edit" :review="canReview(e)" @edit="startEdit(e)" @toggle="toggle(e)" @del="del(e)" @reviewed="reviewed(e)" /></div>
+        <div class="kb-scroll" :aria-label="curTab.label" :aria-busy="eLoading">
+          <div v-if="eErr" class="err" style="margin:10px">{{ eErr }}</div>
+          <div v-else-if="eLoading && !entries.length" class="skel" style="margin:10px"></div>
+          <div v-else-if="!shownEntries.length" class="kb-empty sm">
+            <template v-if="eTxt || aud || due"><b>Nothing matches{{ eTxt ? ` “${eTxt}”` : '' }}</b><p><button type="button" @click="eTxt = ''; aud = ''; due = false; loadEntries()">Clear filters</button></p></template>
+            <template v-else><b>No {{ plural }} yet</b><p v-if="meta?.can_edit">Use Add entry to write the first one.</p></template>
+          </div>
+          <button v-for="e in shownEntries" :key="e.name" type="button" class="catrow kbentry" :class="{ cur: eSel === e.name, off: !e.active }" :aria-current="eSel === e.name ? 'true' : null" @click="openEntry(e.name)">
+            <span class="kbr-top"><b>{{ e.title }}</b><span v-if="e.review_due" class="chip td-due">Review due</span><span v-if="!e.active" class="chip">Inactive</span></span>
+            <span class="mut sm">{{ e.customer_facing ? 'Customer' : 'Internal' }}<template v-if="e.items?.length"> · <span class="kbr-items">{{ itemNames(e) }}</span></template></span>
+          </button>
+        </div>
+      </div>
+      <div ref="eDetEl" class="card pad kb-det kb-edet" tabindex="-1" :aria-label="`${typeName} details`">
+        <div v-if="eLoading && !entries.length" class="skel"></div>
+        <div v-else-if="!eCur" class="empty">{{ shownEntries.length ? 'Choose an entry to see it in full.' : 'Nothing to show here yet.' }}</div>
+        <template v-else>
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:220px">
+              <h3 style="font-size:18px;margin:0;overflow-wrap:anywhere">{{ eCur.title }}</h3>
+              <div class="kbd-chips">
+                <span class="chip">{{ eCur.entry_type }}</span>
+                <span class="chip">{{ eCur.customer_facing ? 'Customer-facing' : 'Internal only' }}</span>
+                <span v-if="eCur.review_due" class="chip td-due">Review due</span>
+                <span v-if="!eCur.active" class="chip">Inactive</span>
+              </div>
+            </div>
+            <EntryActions :key="eCur.name" :e="eCur" :edit="!!meta?.can_edit" :review="canReview(eCur)" @edit="startEdit(eCur)" @toggle="toggle(eCur)" @del="del(eCur)" @reviewed="reviewed(eCur)" />
+          </div>
+          <h4>{{ contentLabel(eCur.entry_type) }}</h4>
+          <p v-if="eCur.content" style="white-space:pre-wrap;margin:0;overflow-wrap:anywhere">{{ eCur.content }}</p>
+          <p v-else class="mut sm" style="margin:0">No text.</p>
+          <template v-if="eCur.entry_type === 'Document' || eCur.attachment">
+            <h4>Document</h4>
+            <a v-if="safeUrl(eCur.attachment)" :href="eCur.attachment" target="_blank" rel="noopener" class="btnlink">{{ fileName(eCur.attachment) }}</a>
+            <p v-else class="mut sm" style="margin:0">No file attached.</p>
+          </template>
+          <template v-if="meta?.erpnext || eCur.items?.length">
+            <h4>Linked items</h4>
+            <div v-if="eCur.items?.length" class="chips" aria-label="Linked items"><span v-for="it in eCur.items" :key="it.item" class="chip">{{ it.item_name || it.item }}<span v-if="it.item_name && it.item_name !== it.item" class="mut"> · {{ it.item }}</span></span></div>
+            <p v-else class="mut sm" style="margin:0">None. The entry applies to {{ eCur.product_line ? `the ${eCur.product_line} product line` : 'any product' }}.</p>
+          </template>
+          <h4>Details</h4>
+          <dl class="td-kdl">
+            <dt>Audience</dt><dd>{{ eCur.customer_facing ? 'Customer-facing: may be shared with customers' : 'Internal only: never sent or quoted' }}</dd>
+            <dt>Product line</dt><dd :class="{ mut: !eCur.product_line }">{{ eCur.product_line || 'Any' }}</dd>
+            <template v-if="eCur.item_group || meta?.erpnext"><dt>Item Group</dt><dd :class="{ mut: !eCur.item_group }">{{ eCur.item_group || 'None' }}</dd></template>
+            <dt>Keywords</dt><dd><span v-if="kwList(eCur.keywords).length" class="kbkw" style="margin:0" aria-label="Keywords"><span v-for="k in kwList(eCur.keywords)" :key="k" class="chip">{{ k }}</span></span><span v-else class="mut">None</span></dd>
+            <dt>Owner</dt><dd :class="{ mut: !eCur.entry_owner }">{{ eCur.owner_name || eCur.entry_owner || 'No owner (managers are reminded)' }}</dd>
+            <dt>Source</dt><dd :class="{ mut: !eCur.source }" style="overflow-wrap:anywhere">{{ eCur.source || 'Not set' }}</dd>
+            <dt>Last reviewed</dt><dd :class="{ mut: !eCur.last_reviewed_on }">{{ eCur.last_reviewed_on ? fmtDay(eCur.last_reviewed_on) : 'Never' }}</dd>
+            <dt>Status</dt><dd>{{ eCur.active ? 'Active: the automation may use it' : 'Inactive: not used' }}</dd>
+          </dl>
+        </template>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, defineComponent, h, nextTick, onMounted, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, ref, watch } from 'vue'
 import { api, uploadFile } from '../api'
 import { store } from '../store'
 import { act } from '../use'
@@ -149,11 +194,29 @@ import { act } from '../use'
 const fmtDay = (x) => { if (!x) return ''; const d = new Date(String(x).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? String(x) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) }
 const kwList = (k) => String(k || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
 
-const EntryRow = defineComponent({
+// Manager / owner actions for one entry: Mark reviewed, Activate/Deactivate, Edit, Delete with an inline confirm.
+// Used in the catalogue's linked entries (EntryRow) and in the FAQs / notes / documents / policies detail panel.
+const EntryActions = defineComponent({
   props: { e: Object, edit: Boolean, review: Boolean },
   emits: ['edit', 'toggle', 'del', 'reviewed'],
   setup(p, { emit }) {
     const confirming = ref(false)
+    return () => h('div', { class: 'kbbtns' }, [
+      p.review && p.e.review_due ? h('button', { type: 'button', class: 'blk', onClick: () => emit('reviewed') }, 'Mark reviewed') : null,
+      ...(p.edit ? (confirming.value
+        ? [h('button', { type: 'button', class: 'kbdanger', onClick: () => { confirming.value = false; emit('del') } }, 'Yes, delete'),
+          h('button', { type: 'button', onClick: () => (confirming.value = false) }, 'Cancel')]
+        : [h('button', { type: 'button', onClick: () => emit('toggle') }, p.e.active ? 'Deactivate' : 'Activate'),
+          h('button', { type: 'button', onClick: () => emit('edit') }, 'Edit'),
+          h('button', { type: 'button', 'aria-label': `Delete ${p.e.title}`, onClick: () => (confirming.value = true) }, 'Delete')]) : []),
+    ])
+  },
+})
+
+const EntryRow = defineComponent({
+  props: { e: Object, edit: Boolean, review: Boolean },
+  emits: ['edit', 'toggle', 'del', 'reviewed'],
+  setup(p, { emit }) {
     return () => h('div', { class: ['kbentry', { off: !p.e.active }] }, [
       h('div', { style: 'flex:1;min-width:240px' }, [
         h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, [
@@ -171,15 +234,7 @@ const EntryRow = defineComponent({
         h('div', null, `Reviewed: ${p.e.last_reviewed_on ? fmtDay(p.e.last_reviewed_on) : 'never'}`),
         h('div', null, p.e.customer_facing ? 'Customer-facing' : 'Internal only'),
         p.e.source ? h('div', null, `Source: ${p.e.source}`) : null,
-        h('div', { class: 'kbbtns' }, [
-          p.review && p.e.review_due ? h('button', { type: 'button', class: 'blk', onClick: () => emit('reviewed') }, 'Mark reviewed') : null,
-          ...(p.edit ? (confirming.value
-            ? [h('button', { type: 'button', class: 'kbdanger', onClick: () => { confirming.value = false; emit('del') } }, 'Yes, delete'),
-              h('button', { type: 'button', onClick: () => (confirming.value = false) }, 'Cancel')]
-            : [h('button', { type: 'button', onClick: () => emit('toggle') }, p.e.active ? 'Deactivate' : 'Activate'),
-              h('button', { type: 'button', onClick: () => emit('edit') }, 'Edit'),
-              h('button', { type: 'button', 'aria-label': `Delete ${p.e.title}`, onClick: () => (confirming.value = true) }, 'Delete')]) : []),
-        ]),
+        h(EntryActions, { e: p.e, edit: p.edit, review: p.review, onEdit: () => emit('edit'), onToggle: () => emit('toggle'), onDel: () => emit('del'), onReviewed: () => emit('reviewed') }),
       ]),
     ])
   },
@@ -219,16 +274,27 @@ async function search() {
   try { const r = await api.kbItems(txt.value || null, group.value || null); if (n === sq) items.value = r || [] }
   catch (e) { if (n === sq) itemsErr.value = e.message } finally { if (n === sq) itemsLoading.value = false }
 }
+// On narrow screens the detail opens below the list: bring it into view and move focus to it (desktop: focus stays on the row).
+function showDetail(el) {
+  if (window.matchMedia('(max-width: 900px)').matches) nextTick(() => { el.value?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.value?.focus({ preventScroll: true }) })
+}
 async function openItem(code) {
   selLoading.value = true
   try { sel.value = await api.kbItem(code) } catch (e) { itemsErr.value = e.message; sel.value = null } finally { selLoading.value = false }
-  // On narrow screens the detail opens below the list: bring it into view.
-  if (window.matchMedia('(max-width: 900px)').matches) nextTick(() => { detEl.value?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); detEl.value?.focus({ preventScroll: true }) })
+  showDetail(detEl)
 }
 
-// entries
+// entries: list on the left, the selected entry in full on the right (same layout as the catalogue)
 const entries = ref([]), eErr = ref(''), eLoading = ref(false), eTxt = ref(''), aud = ref(''), due = ref(false)
 const shownEntries = computed(() => entries.value.filter((e) => !aud.value || (aud.value === 'Customer' ? !!e.customer_facing : !e.customer_facing)))
+const eSel = ref(null), eDetEl = ref(null)
+const eCur = computed(() => shownEntries.value.find((e) => e.name === eSel.value) || null)
+// Keep the selection when the list reloads if the entry is still there; otherwise select the first entry.
+watch(shownEntries, (list) => { if (!list.some((e) => e.name === eSel.value)) eSel.value = list[0]?.name || null })
+function openEntry(name) { eSel.value = name; showDetail(eDetEl) }
+const typeName = computed(() => TYPES[tab.value] || 'Entry')
+const contentLabel = (t) => ({ FAQ: 'Approved answer', 'Product note': 'Note', Document: 'About this document', Policy: 'Policy text' })[t] || 'Text'
+const itemNames = (e) => (e.items || []).map((i) => i.item_name || i.item).join(', ')
 let t2, eq = 0
 function entriesSoon() { clearTimeout(t2); t2 = setTimeout(loadEntries, 250) }
 async function loadEntries() {
@@ -283,15 +349,28 @@ function payload(e, extra = {}) {
 }
 async function refresh() {
   await loadMeta()
-  if (TYPES[tab.value]) loadEntries()
+  if (TYPES[tab.value]) await loadEntries()
   if (sel.value) { try { sel.value = await api.kbItem(sel.value.item_code) } catch {} }
 }
 async function saveEntry() {
   saving.value = true
-  try { await act(api.kbSave(payload(editing.value)), 'Saved'); editing.value = null; refresh() } catch {} finally { saving.value = false }
+  try {
+    const r = await act(api.kbSave(payload(editing.value)), 'Saved'); editing.value = null
+    // Show the saved entry in the detail panel when it belongs to the open tab.
+    if (r?.name && r.entry_type === TYPES[tab.value]) eSel.value = r.name
+    refresh()
+  } catch {} finally { saving.value = false }
 }
 async function toggle(e) { try { await act(api.kbSave(payload(e, { active: e.active ? 0 : 1 })), e.active ? 'Deactivated' : 'Activated'); refresh() } catch {} }
-async function del(e) { try { await act(api.kbDelete(e.name), `Deleted “${e.title}”`); refresh() } catch {} }
+async function del(e) {
+  try {
+    await act(api.kbDelete(e.name), `Deleted “${e.title}”`)
+    const fromDetail = eSel.value === e.name && TYPES[tab.value]
+    await refresh()
+    // The Delete button was in the detail panel and is gone: keep keyboard focus on the panel, not the page body.
+    if (fromDetail) nextTick(() => eDetEl.value?.focus({ preventScroll: true }))
+  } catch {}
+}
 async function reviewed(e) { try { await act(api.kbReviewed(e.name), 'Marked reviewed'); refresh() } catch {} }
 
 const money = (v, c) => { try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: c || 'INR' }).format(v) } catch { return `${c || ''} ${v}` } }
@@ -335,28 +414,32 @@ onMounted(async () => {
 .kb-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
 .kb-det{position:sticky;top:var(--kb-top);max-height:calc(100vh - var(--kb-top) - 16px);overflow-y:auto;overscroll-behavior:contain}
 .kb-det:focus{outline:none}
-.kb-rows{padding:0 16px}
-.kb-entries{height:auto;max-height:calc(100vh - var(--kb-top) - 16px)}
+.kb-due{border-radius:99px;font-size:13px}
+.kb-due[aria-pressed=true]{background:var(--btn);color:var(--btnink)}
 .kb-empty{padding:20px}.kb-empty p{color:var(--mut);margin:6px 0 0}.kb-empty a{color:var(--blue)}
 .catrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 12px;min-height:0}
 .catrow b{font-weight:500}.catrow:hover{background:var(--soft)}.catrow.cur{background:light-dark(#eef4ff,#14223a)}
 .catrow:focus-visible{outline-offset:-2px}
+.kbr-top{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;width:100%}.kbr-top b{overflow-wrap:anywhere}
+.kbr-top .chip{font-size:12px;padding:0 7px}
+.catrow.off>*{opacity:.6}
+.kbd-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .kb-det h4{font-size:14px;margin:18px 0 6px;display:flex;gap:8px;align-items:center}
 .kt{border-collapse:collapse;font-size:13.5px;width:auto}.kt th{text-align:left;font-weight:400;color:var(--mut);padding:4px 16px 4px 0;border:0}.kt td{padding:4px 16px 4px 0;border:0}
 .btnlink{font-size:13px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit}
-:deep(.kbentry){display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
-.kb-rows :deep(.kbentry:first-child){border-top:0}
-:deep(.kbentry.off){opacity:.6}
+/* EntryRow: entries linked to a catalogue item, inside the item detail */
+.kb-det :deep(.kbentry){display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.kb-det :deep(.kbentry.off){opacity:.6}
 :deep(.kbkw){display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
 :deep(.kbmeta){display:grid;gap:2px;text-align:right;min-width:170px}
-:deep(.kbbtns){display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:6px}
+:deep(.kbbtns){display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+:deep(.kbmeta .kbbtns){justify-content:flex-end;margin-top:6px}
 :deep(.kbbtns button){min-height:30px;font-size:13px}
 :deep(.kbdanger){background:var(--hot);color:#fff}:deep(.kbdanger:hover){background:var(--hot);opacity:.9}
 @media(max-width:900px){
   .kb-split{grid-template-columns:1fr}
   .kb-list{position:static;height:auto;max-height:420px}
-  .kb-entries{max-height:70vh}
   .kb-det{position:static;max-height:none;scroll-margin-top:80px}
-  :deep(.kbmeta){text-align:left;min-width:0}:deep(.kbbtns){justify-content:flex-start}
+  :deep(.kbmeta){text-align:left;min-width:0}:deep(.kbmeta .kbbtns){justify-content:flex-start}
 }
 </style>

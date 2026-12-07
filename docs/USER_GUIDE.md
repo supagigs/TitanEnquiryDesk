@@ -56,7 +56,7 @@ A read-only list of the FlowForge workflows on the site: trigger, on/off, last r
 - **Catalogue:** search Titan's products from ERPNext; open one to see its specifications, current prices (marked Internal: never sent to customers without approval), stock available per warehouse and the notes, FAQs and documents linked to it.
 - **FAQs, Product notes, Documents, Policies:** approved answers and reference material the automation may use. Entries marked Internal only are for staff.
 - Sales Managers add and change entries with **Add entry** or **Add note for this item**; everyone else can read them.
-- Lists scroll inside their own panel, so the item details stay in view. When the catalogue is empty, the page says why (ERPNext missing, no Item Groups chosen, no enabled sales items in the chosen groups, or no match).
+- Every tab is a list with its own scroll and a detail panel beside it (below it on a phone), so the details stay in view. When the catalogue is empty, the page says why (ERPNext missing, no Item Groups chosen, no enabled sales items in the chosen groups, or no match).
 - Items show their **Titan catalogue** fields (grade and equivalents, size range, supply condition, testing and documents, product line), filled on the Item in ERPNext.
 - Entries have keywords, an owner, a source and a last-reviewed date. Entries not reviewed for 90 days (Settings) are marked **Review due** and their owner gets a notification; **Mark reviewed** clears it.
 
