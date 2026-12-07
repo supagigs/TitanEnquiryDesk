@@ -1,0 +1,193 @@
+# Titan Desk 1.1.0 plan: fixes and improvements from the 7 Dec 2026 developer report
+
+Status: **plan for owner approval. No code changes yet.**
+Audience: Renocrew only (internal). A client-facing summary can be made from it later.
+Source: *Titan Desk — Issues, Probable Causes and Recommendations* (07-Dec-2026, titansteelengineers.frappe.cloud, live version 1.0.1).
+Companion documents: [contract.md](contract.md) (FlowForge requirements: what the automations must achieve), the source [developer report](research/developer-report/report.md), and the UI prototype in the repo's [prototype/](../../../prototype/) folder (also published as the Titan Enquiry Desk artifact).
+
+## 1. How to read this plan
+
+- Every item in the report has a row: the report's number, what we found in the code, the owner's decision, the design, and an estimate.
+- **Type:**
+  - **Defect** means the delivered system does not do what it was built to do. It is fixed under the maintenance already billed.
+  - **CR** (change request) means new or changed behaviour. Titan approves the hours before work starts. Hours only; Renocrew sets the price.
+- Some items are split into a defect part and a CR part.
+- **Hours** cover development, unit and browser tests, and the related docs. Release-wide work (QA, staging, deploy) is costed once in section 5.
+- **FF** means work that FlowForge must also do. It is described in the FlowForge requirements ([contract.md](contract.md)) and not estimated here.
+
+## 2. Owner decisions (asked one by one, 7 Dec 2026)
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | Scope of this round | Plan and estimate first; no code yet |
+| Q2 | Billing | Split each item into defect (maintenance) and change request |
+| Q3 | Cost column | Hours only; Renocrew prices it |
+| Q4 | Plan audience | Internal plan in the repo |
+| Q5 | Live version | 1.0.1 |
+| Q6 | Resume AI | A "Resume AI" button (Inbox and Pipeline); "Mark handled" also resumes; resume automatically after sales replies |
+| Q7 | Manual reply | Choice "AI keeps handling this lead": ON by default, OFF for escalated leads |
+| Q8 | Template placeholders | Mapping per template: {{1}}, {{2}}… mapped to lead fields. Set on the WhatsApp page next to the template list (owner, 7 Dec) |
+| Q9 | Approval options | Approver picks one of up to three drafts and may edit it before sending. Approvals page redesigned; approvals can also be handled in the Inbox. Prototype to be updated before implementation |
+| Q10 | English display | FlowForge translates; the desk stores and shows English plus the original |
+| Q11 | Deleting leads | Real leads are **archived** instead of deleted (hidden, AI stopped, records kept, can be restored). Deleting from Frappe CRM is no longer blocked: records are unlinked and the lead name kept. **Test leads** are deleted with their records, only from the desk, only by an admin |
+| Q12 | Test leads | A list of test phone numbers in Settings flags leads automatically; an admin can also tick "Test lead". Only admins see and work on test leads; no other users (owner, 7 Dec) |
+| Q13 | Supervised mode | Enforced at send: automated outgoing messages become approvals during the supervised period; manual replies still go out; a banner shows while it is on |
+| Q14 | Stage vs temperature | Show both on the Pipeline; no automatic stage moves |
+| Q15 | Photos and files | Stored on the site and shown in the chat; captions go to FlowForge |
+| Q16 | Knowledge search by meaning | FlowForge does it; the desk keeps simple search and exposes the data |
+| Q17 | Catalogue fields | Custom fields on ERPNext Item |
+| Q18 | Follow-up timing | One place: Titan Desk Settings and each salesperson's preference. FlowForge reads them |
+| Q19 | Ignored messages | FlowForge classifies; the desk stores the flag, greys the message and leaves it out of counts; sales can un-ignore |
+| Q20 | Knowledge review reminders | Desk notification (bell) to the owner, plus a "Review due" tag and filter |
+| Q21 | Escalation dashboard | New "Escalations" card on Today |
+| Q22 | Version and files | 1.1.0. This plan and the FlowForge guide in the repo; kept per the docs-keeper rules in `docs/releases/1.1.0__developer-report-fixes/` (owner, 7 Dec) |
+
+## 3. Findings from the code (1.0.1)
+
+| Report item | What the code does today |
+|---|---|
+| 1 | Only `desk.update_spec` saves `titan_spec_completeness`. FlowForge writes `titan_spec_json` directly, so the saved % stays 0. The Inbox recalculates live (`get_conversation`); the Pipeline reads the saved value. **Confirmed.** |
+| 2.1 | Simulated sends and incoming messages use `db_insert`, which skips `before_insert`, `after_insert` and doc events. FlowForge's triggers never fire. **Confirmed.** |
+| 2.2 | `decide_approval` (Rejected) writes "Reply rejected: …" into `titan_escalation_reason`. **Confirmed.** |
+| 2.3 | The Inbox button "Resume follow-ups" calls `toggle_ai`, which does set any paused status back to Active. Its label is misleading, and the Pipeline has no such button. Nothing resumes the AI automatically. **Partly there.** |
+| 2.4 | `resolve_escalation` ("Mark handled") clears the reason but leaves `titan_ai_status` = "Paused (escalated)", even though it logs "AI resumed". **Bug.** |
+| 2.5 | `send_reply` always sets "Paused (human)". **Confirmed.** |
+| 2.6 | Outside the 24-hour window, `decide_approval` sends `followup_template` in place of the draft, with no parameters and no warning. **Confirmed.** frappe_whatsapp accepts `body_param` JSON for placeholders. |
+| 2.7 | Titan Reply Approval has one `draft` field. **Confirmed.** |
+| 2.8 | No `on_trash` handling. Titan Desk Event, Zoho Sync Log and Reply Approval link to CRM Lead and block deletion. **Confirmed.** |
+| 2.9, 2.10 | Only `titan_enquiry_message` and `titan_spec_json` exist; there's no English/original pair. **Confirmed.** |
+| 2.11 | The badge counts every pending approval. There's no test flag. **Confirmed.** |
+| 2.12 | The "No Item Groups chosen yet" hint exists since 1.0.0. With groups chosen but no enabled sales Items in them, the list only says "No items match" and the detail pane is blank. This is the likely cause on the live site (1.0.1); check the live settings and Items. Specs come only from Item attributes and the description. |
+| I4/F5 | frappe_whatsapp's webhook already downloads incoming media and attaches it to the WhatsApp Message (`attach` field). The desk doesn't show it. |
+| I10 | Follow-up timing fields are unused when the engine is FlowForge; the standard Settings form doesn't say so. **Confirmed.** |
+| I11 | Supervised mode only affects the desk's own follow-up scheduler, which is off when the engine is FlowForge. **Confirmed: enforces nothing today.** |
+
+## 4. Items, design and estimates
+
+### Group A: data consistency (report priority 1)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| A1 | **1 + I1** Requirement % | Defect | One function computes completeness from `titan_spec_json` and the product line's template. It runs in CRM Lead `validate`, so every save (FlowForge, API, import, Zoho sync, desk) stores it. The Inbox, Pipeline, Today and reports all read the saved value. A patch recalculates all leads once. Saving a Spec Template recalculates the leads on that product line (background job). | 5 |
+
+### Group B: escalation status (priority 2)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| B1 | **2.2** Reject keeps the escalation reason | Defect | The reject reason stays on the approval (`reject_reason`) and in a "Reply rejected" timeline event. The lead's escalation reason is never touched. | 2 |
+| B2 | **2.3/2.4** "Mark handled" resumes; a "Resume AI" button | Defect | `resolve_escalation` clears the reason **and** sets the AI to Active. The chat header shows **one** main button that depends on the lead's state: **Mark handled** if escalated, **Resume AI** if on hold, **Pause AI** if the AI is active. Take over and Archive move into a "⋯" menu (owner, 7 Dec: header too crowded). Resume AI is also on Pipeline cards. Every hold and resume is logged with who did it. | 3 |
+| B3 | **2.4** Clear the reason by every route | Defect | One function, `end_escalation(lead, how)`, used by Resume AI, Mark handled, auto-resume (B4) and archive (F2). It clears the reason and logs "Escalation ended (how)". | 2 |
+| B4 | **2.3/2.5** "AI keeps handling this lead" on manual send, and auto-resume | CR | `send_reply(..., keep_ai)`. The checkbox defaults to ON, or OFF if the lead is escalated. ON: the status stays (or becomes) Active and, for an escalated lead, the escalation ends (B3). OFF: "Paused (human)" as today. | 4 |
+
+### Group C: approvals (priority 3)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| C1 | **2.6** No silent switch outside the 24-hour window | Defect | Before approving outside the window, the desk tells the approver that the message will go as a template and which one. If no suitable template is set, approval is blocked with a clear message; nothing is sent half-filled. | 2 |
+| C2 | **2.7/F1** Approvals with options | CR | New child table **Titan Reply Option** (label Short / Standard / Detailed, text). New `create_approval(lead, options=[…], channel, flowforge_run_id, purpose, contains_price)`; the single-`draft` call stays for compatibility. `contains_price` shows a "Contains a price" warning on the card. On approve, the approver picks an option, may edit it, and the sent text and option are recorded. One approval = one message, so the others can't also be sent. | 8 |
+| C3 | **Q9** Approvals UI | CR | The Approvals page is redesigned: one card per message, with the conversation snippet, the options as tabs, an edit box, the window/template notice, and approve/reject. The same card appears in the Inbox above the composer for the open lead. See the prototype. | 8 |
+| C4 | **2.6/F2** Templates by purpose, with preview | CR | On the desk's **WhatsApp page**, next to the existing template list and Meta status (owner, 7 Dec), each template gets "Used for" (Welcome / Follow-up / Quote reminder / Late reply; one template per purpose) and a placeholder mapping ({{1}} → lead field) with a live preview. Stored in the Titan Desk Settings child table **Titan Template Purpose**. Templates not yet approved by Meta can be assigned but can't be sent; a warning shows. Outside the window, the approver picks a template (the purpose default is preselected) and sees a preview filled from the lead. It's sent with `body_param`. FlowForge uses the same table for welcomes and follow-ups: an approval created with a `purpose` and no options proposes that purpose's template. | 10 |
+| C5 | **2.11** Badge counts messages; bulk reject | CR | The badge counts pending approvals (one per message after C2) and leaves out test leads (E2). Bulk select and reject on the Approvals page (managers). | 3 |
+
+### Group D: English display (priority 4)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| D1 | **2.9/2.10/F6** English and original | CR | New lead fields `titan_enquiry_original`, `titan_spec_original_json` and `titan_summary_original`. The existing fields hold English (written by FlowForge). The Enquiry tab and requirement sheet show English with a "View original" toggle. When no English is stored yet, the original is shown with a note. A patch copies current values into the original fields. | 6 |
+
+### Group E: testing and clean-up (priority 5)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| E1 | **2.1** Simulated mode behaves like live | Defect | Simulated messages are saved with a normal `insert` (all events fire, FlowForge triggers run). Only the call to Meta is skipped, in the WhatsApp Message override when the mode is Simulated. Simulated incoming messages use a placeholder WhatsApp Account set in Settings. | 5 |
+| E2 | **Q12** Test leads | CR | Lead check field `titan_is_test`. Settings gets a "Test phone numbers" list; matching leads are flagged on save, and an admin can tick it by hand. **Only Titan Desk Admins see and work on test leads** (owner, 7 Dec): for everyone else they're hidden from Inbox, Pipeline, Approvals, Today and Calendar, and the desk APIs refuse them (server-side check). They show a "Test" chip, are left out of every count and the badge, and are skipped by Zoho push. | 4 |
+| E3 | **2.8** Deleting from CRM no longer blocked | Defect | CRM Lead `on_trash`: Titan records are unlinked (link cleared, lead name kept in a text field), so the delete goes through. | 3 |
+| E4 | **Q11** Archive and restore | CR | "Archive" (desk, managers) sets `titan_archived`, stops the AI, ends any escalation (B3), and hides the lead from Inbox, Pipeline, counts and FlowForge's settings. "Restore" undoes it. Both are logged. | 5 |
+| E5 | **F9** Admin tools for test leads | CR | Desk-only, Titan Desk Admin only: delete a test lead with all its records; reset a test lead (clear messages, spec, status); bulk reject approvals. Real leads can't use these. | 5 |
+
+### Group F: catalogue (priority 6)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| F1 | **2.12** Clear empty states | Defect | Separate messages for: ERPNext missing; no groups chosen; groups chosen but no enabled sales items in them (with the group names and a link to the Item list); no search match. | 1 |
+| F3 | **Owner, 7 Dec (screenshot)** Catalogue list scrolls inside its panel | Defect | With a long item list, the whole page grows and the item details scroll out of view. The list panel gets a fixed height (viewport minus header) with its own scroll, the search and group filter stay pinned at the top, and the detail panel scrolls on its own and stays beside the list. On narrow screens the list keeps a max height and the detail opens below it. The same applies to the FAQ, notes, documents and policies lists. | 1 |
+| F2 | **2.12** Structured item fields | CR | Custom fields on ERPNext **Item** in a "Titan catalogue" section: grade and equivalents, size range, supply condition, testing and documents, product line (Link to Spec Template). Shown on the catalogue item and returned by `get_for_automation`. Removed on uninstall. | 5 |
+
+### Group G: other improvements and features (priority 7)
+
+| ID | Item | Type | Design | Hours |
+|---|---|---|---|---|
+| G1 | **I2** Audit trail | CR | Changes to AI status, temperature, escalation reason, product line and stage are logged as Titan Desk Events with old and new values. Each event is marked **Person** or **Automation** (the FlowForge API user, set in Settings). Shown on the lead's timeline in the Inbox. | 5 |
+| G2 | **I3/F7** Richer Pipeline | CR | Cards show requirement %, Hot/Warm/Cold, escalation reason, last customer message (time and snippet), next follow-up, AI status and a test chip. Filters for temperature, AI status, escalated, owner and product line. Resume AI and Archive in the card menu. Stage columns are unchanged; there are no automatic moves. | 8 |
+| G3 | **I4/F5** Photos and files in the chat | CR | Show `attach` from WhatsApp Message: image thumbnails with click-to-open, and documents as file chips. The caption is shown. A badge appears on leads escalated as "photo + query". Files stay private (frappe_whatsapp attaches them to the message). | 5 |
+| G4 | **I5** Ignored messages | CR | WhatsApp Message custom fields `titan_ignored` and `titan_ignore_reason`, set by FlowForge through `mark_ignored(message, reason)`. Ignored messages show greyed in the chat with the reason, don't count as unread, don't raise "needs a person", and don't count as a reply in metrics. Sales can un-ignore. | 5 |
+| G5 | **I6** Context at the top | CR | The AI summary (English) and the escalation reason are shown at the top of the requirement sheet, with Mark handled / Resume AI next to them. | 2 |
+| G6 | **I7** Knowledge base fields | CR | Titan Knowledge Entry gets keywords, owner (User), last reviewed on, source and audience (Customer / Internal). Filters on the Knowledge page. Returned in the FlowForge API. | 4 |
+| G7 | **I8** Data for meaning-based search | CR | `get_for_automation` and a new `list_knowledge(modified_since)` return every active entry with keywords and audience, so FlowForge can build and refresh its own embedding index. The desk keeps simple search. | 2 |
+| G8 | **I9** Review reminders | CR | A daily job: entries not reviewed in N days (setting, default 90) send a bell notification to the owner (or the managers if there's no owner), get a "Review due" tag and filter, and have a "Mark reviewed" button. | 4 |
+| G9 | **I10** One place for follow-up timing | CR | `get_automation_settings` returns business hours, default cadence, maximum follow-ups and each salesperson's preference (by user). Settings and the desk show "Used by FlowForge" when FlowForge is the engine. | 3 |
+| G10 | **I11** Supervised mode enforced | Defect | In the WhatsApp Message override: while supervised mode is active, an **automated** outgoing message (any send not made by a person in the desk or by an approval) is turned into a Titan Reply Approval and not sent. A banner shows on every page with the end date. | 6 |
+| G11 | **F4** Conversation history | CR | `get_history(lead, limit=20)` for FlowForge: messages in both directions with time, direction, text (English and original if any), attachment type and caption, ignored flag. | 3 |
+| G12 | **F8** Company website and email | CR | Settings fields `company_website` and `company_email`, available to the template placeholder mapping (C4) and to FlowForge. | 1 |
+| G14 | **Owner, 7 Dec** FlowForge page in the desk | CR | New read-only sidebar page **FlowForge** under "Automate". It lists Titan's workflows (ID, name, trigger, on/off, last run and result, runs and success rate over 7 days, failures with a link to the run) and agents (name, model, skills), with an "Open FlowForge" button. It reads FlowForge's own workflow and run records on the same site; if FlowForge isn't installed, it shows a notice. Proposed: visible to Titan Sales Managers and Admins. **Dependency:** confirm FlowForge's DocType and field names for workflows, runs and agents. Owner decision 7 Dec: the concept prototype's placeholders (Search, Notifications, Follow-ups, Quotations, Integrations, AI usage) are dropped; the sidebar keeps the prototype's sections (G15). | 6 |
+| G15 | **Owner, 7 Dec** Sidebar sections as in the prototype | CR | The real app's sidebar takes the prototype's sections: Today, Calendar · **Sell:** Inbox, Pipeline, Approvals · **Automate:** FlowForge (G14), WhatsApp, Knowledge · **Run:** Settings · bottom: Open in CRM (as today), Get started (with the tour), Collapse. No placeholder items. "Enquiries (CRM)" moved to the [backlog](../../upcoming/backlog.md). | 1 |
+| G13 | **F10** Escalations on Today | CR | Escalation events record the time; the first human reply after an escalation records the response time. The card shows the week's escalations by reason, median and worst time to first reply, and the share within the target (5 minutes, from Settings). Managers see the team; sales see their own. | 6 |
+
+## 5. Totals
+
+| | Defect hours | CR hours |
+|---|---|---|
+| A Data consistency | 5 | 0 |
+| B Escalation status | 7 | 4 |
+| C Approvals | 2 | 29 |
+| D English display | 0 | 6 |
+| E Testing and clean-up | 8 | 14 |
+| F Catalogue | 2 | 5 |
+| G Other improvements | 6 | 55 |
+| **Subtotal (34 items)** | **30** | **113** |
+| Release work (shared, 16 h): regression and browser tests, staging run on a copy of production with the patches, docs and guides, deploy support | 4 | 12 |
+| **Total** | **34** | **125** |
+
+Release work is split by proportion. If Titan approves only part of the change requests, release work scales down; the defect share stays.
+
+## 6. Order of work
+
+Defects first, in the report's order: A1, B1–B3, C1, E1, E3, F1, F3, G10. These can ship as **1.0.2** on their own if Titan has not yet approved the change requests.
+
+Then approved change requests in priority order:
+1. **Approvals (C2–C5).** FlowForge must switch to options and templates at the same time (FR1–FR3).
+2. **English (D1)** together with FlowForge's English and original text (GR6, FR1, FR2).
+3. **Test leads, archive and admin tools (E2, E4, E5).**
+4. **Catalogue fields (F2).**
+5. **The G items**, including the FlowForge page (G14) once FlowForge's DocType names are confirmed.
+
+## 7. Dependencies on FlowForge
+
+| Desk item | FlowForge requirement ([contract.md](contract.md)) | Technical note for the desk side |
+|---|---|---|
+| A1 | FR1, FR2 (requirement details captured per product line) | Details written to the lead's spec field with the template's field keys; the desk recalculates the % on save |
+| B2, B4 | GR2, FR4 (act only while the AI is in charge; resume when handed back) | Desk changes AI status and ends escalations; FlowForge reacts |
+| C1, C2, C4 | GR3, FR1–FR3 (three options; templates by purpose outside the window) | `create_approval` with options and purpose |
+| D1 | GR6 (English and original) | New original-text fields on the lead |
+| E1 | Acceptance criteria (Simulated mode behaves like live) | Simulated messages fire the same events |
+| G4 | FR2.1 (ignored messages) | `mark_ignored` call |
+| G7, G11 | FR6 (knowledge by meaning, kept current), FR2 (conversation context) | Knowledge listing and conversation history calls |
+| G9 | GR1 (one source of rules) | Timing returned by the settings call |
+| G10 | FR9 (supervised mode) | Desk holds automated sends as approvals |
+| G14 | GR10 (identifiable automations) | Desk's FlowForge page lists Titan automations |
+
+## 8. Risks
+
+- **One release for desk and FlowForge.** C2, C4 and D1 change what FlowForge sends. Release the desk first with backward-compatible APIs (the single-draft `create_approval` still works); FlowForge switches after.
+- **Patches on live data.** A1 recalculates every lead and D1 copies fields. Run both on a staging copy of production first.
+- **The supervised-mode hold (G10)** could hold messages that were meant to go out. It applies only while the period is active, the banner makes it visible, and held messages wait in Approvals.
+- **Template approval at Meta** is outside our control. C4 needs at least one approved template per purpose.
+
+## 9. Acceptance (summary)
+
+- The Pipeline and Inbox show the same % for every lead after any kind of save.
+- Rejecting a draft never changes the escalation reason. Mark handled, Resume AI and a manual reply with "AI keeps handling" ON all end the escalation and set the AI to Active, and each is logged.
+- One approval per message; only the chosen (possibly edited) option is sent. Outside the window, the approver sees the template and filled preview before sending.
+- Simulated mode triggers the same FlowForge workflows as live, and nothing reaches Meta.
+- Deleting a lead in CRM is never blocked. Real leads are archived from the desk; test leads can be removed only by an admin.
+- During supervised mode, no automated message reaches a customer without approval.

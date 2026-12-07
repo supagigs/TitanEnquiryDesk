@@ -55,6 +55,6 @@ Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply)
 Run `bench --site <site> migrate`. Three one-time data fixes run: simulated WhatsApp messages are relabelled "Simulated", next follow-up is cleared on leads with no outbound message, and lead phone numbers are normalised. Test on a staging copy of production first. Afterwards check Automation engine, Automation sources, Default escalation user and the Zoho owner map.
 
 ## Known limitations (1.0)
-- Zoho live sync and AI-written replies are not in this app; FlowForge will provide them (see FLOWFORGE_CONTRACT.md).
+- Zoho live sync and AI-written replies are not in this app; FlowForge will provide them (see the FlowForge contract: [releases/1.0.0__flowforge-settings-layer/contract.md](releases/1.0.0__flowforge-settings-layer/contract.md); planned additions in [releases/1.1.0__developer-report-fixes/contract.md](releases/1.1.0__developer-report-fixes/contract.md)).
 - `whatsapp_chat` / `frappe_whatsapp_chatbot` may also auto-reply on the same number; tick “Another app may auto-reply” and check before going live.
 - WhatsApp Flows and media download depend on `frappe_whatsapp`.

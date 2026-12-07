@@ -1,7 +1,8 @@
 import sys
 from playwright.sync_api import sync_playwright
 B='http://127.0.0.1:8000';import os
-OUT=os.environ.get('OUT','docs/screenshots')
+# Screenshots go to /tmp by default; to refresh a release's set, run with OUT=docs/releases/<version>__<topic>/screenshots
+OUT=os.environ.get('OUT','/tmp/titan-desk-screenshots')
 errors=[];res=[]
 def check(n,c):res.append(c);print('PASS' if c else 'FAIL',n)
 with sync_playwright() as p:

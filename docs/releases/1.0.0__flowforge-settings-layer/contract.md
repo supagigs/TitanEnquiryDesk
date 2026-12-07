@@ -26,3 +26,7 @@ The desk works without FlowForge. FlowForge plugs in through documents and funct
 | Knowledge to answer customers | `GET titan_desk.knowledge.get_for_automation(item_code=None, query=None, product_line=None)` returns active entries (FAQ, Product note, Document, Policy; `customer_facing` says whether it may be quoted or sent; documents carry a private `attachment` URL readable with the API user) and, from ERPNext, matching items with specs, variants, stock (`available_qty` per warehouse) and prices. **Prices are internal** (`prices_internal: true`): any reply that contains a price must be queued with `create_approval`, never sent directly. The "Price asked" escalation rule stays on |
 | Phone numbers | The desk stores `mobile_no`/`phone` with the country code on every save; match on the stored value |
 | Who automates | When `automation_engine` = FlowForge the desk sends no follow-ups and does not pull Zoho; keyword escalation rules still run on incoming WhatsApp messages |
+
+## Planned for 1.1.0
+
+See the FlowForge requirements for 1.1.0 [../1.1.0__developer-report-fixes/contract.md](../1.1.0__developer-report-fixes/contract.md): what the automations must achieve with Titan Desk 1.1.0 (approval proposals with options and template purposes, English and original text, ignored messages, knowledge found by meaning, timing read from Titan Desk).

@@ -96,7 +96,7 @@ Shipped as fixtures (`Role`, `Custom DocPerm` via Role Permission Manager-compat
 - Inspect installed source: `frappe_whatsapp` send API and hooks, `whatsapp_chat`, `frappe_whatsapp_chatbot` behaviour, CRM Lead schema and CRM's WhatsApp integration.
 - Zoho: create OAuth client (India DC), list Lead fields and custom fields, decide field map and conflict rules, check API limits.
 - Draft spec templates from catalogues for Titan sign-off.
-- **Done when:** staging verified as not production; version matrix recorded; WhatsApp send path known; Zoho field map + conflict rules agreed; spec templates drafted. Deliverable `docs/AUDIT.md`.
+- **Done when:** staging verified as not production; version matrix recorded; WhatsApp send path known; Zoho field map + conflict rules agreed; spec templates drafted. Deliverable `docs/AUDIT.md` (now `docs/releases/1.0.0rc1__first-build/research/discovery-audit/report.md`).
 
 ### Section 2 — App scaffold, data model and roles
 - `bench new-app titan_desk`; DocTypes above; custom fields on `CRM Lead` (fixtures); roles and permissions; settings defaults (supervised 5 weeks, retention 90 days).
@@ -128,7 +128,7 @@ Shipped as fixtures (`Role`, `Custom DocPerm` via Role Permission Manager-compat
 
 ### Section 8 — Automation-ready layer (for FlowForge later)
 - Supervised mode (5 weeks, configurable) with the `Titan Reply Approval` queue and approve/reject UI; configurable escalation rules engine (keywords, class, no-reply time, value) with actions (assign, notify, pause AI); `Titan Desk Event` stream and documented hook points/APIs for FlowForge; manual-mode fallbacks so the desk is useful without AI.
-- **Done when:** rules fire correctly on test leads; approvals send/reject correctly; supervised mode ends automatically after the configured period; integration contract documented in `docs/FLOWFORGE_CONTRACT.md`.
+- **Done when:** rules fire correctly on test leads; approvals send/reject correctly; supervised mode ends automatically after the configured period; integration contract documented in `docs/FLOWFORGE_CONTRACT.md` (now `docs/releases/1.0.0__flowforge-settings-layer/contract.md`).
 
 ### Section 9 — Security, retention, QA, performance and deployment
 - Permission matrix tests; Zoho/Meta secrets only in Password fields; PII masked in logs; 90-day retention purge (desk logs, approvals, sync logs; WhatsApp message purge only if Titan confirms — it is another app's data); rate limits; load test; backup/restore drill on staging; Frappe Cloud deployment notes (add app from GitHub to the bench); init/update scripts for local benches.
