@@ -100,8 +100,19 @@ CRM_PERMS = {
 }
 
 
+# 1.1.0 security (owner, 7 Dec 2026): Frappe CRM's own sales roles get WhatsApp Message read only, like Titan's roles,
+# so nobody can create or edit messages (forged customer messages, fake "sent" records) through the API. Frappe CRM's
+# WhatsApp panel is unaffected: it sends, replies and reacts server-side. Only rows CRM created are changed.
+LOCKED_ROLE_PERMS = {"WhatsApp Message": {r: dict(create=0, write=0, delete=0) for r in ("Sales User", "Sales Manager")}}
+
+
 def ensure_permissions():
 	from frappe.permissions import add_permission, update_permission_property
+	for doctype, roles in LOCKED_ROLE_PERMS.items():
+		for role, props in roles.items():
+			if frappe.db.exists("Custom DocPerm", {"parent": doctype, "role": role, "permlevel": 0}):
+				for k, v in props.items():
+					update_permission_property(doctype, role, 0, k, v, validate=False)
 	for doctype, roles in CRM_PERMS.items():
 		if not frappe.db.exists("DocType", doctype):
 			continue

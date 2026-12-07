@@ -795,3 +795,42 @@ class TestV110B(IntegrationTestCase):
 		frappe.set_user(self.manager)
 		self.assertEqual(desk._week_hot_calls(monday)[0], 4)  # the test lead's call is left out
 		self.assertEqual(desk._week_leads_with_events(("Spec complete",), monday)["Spec complete"][0], 2)
+
+
+class TestV110CrmRoleLock(IntegrationTestCase):
+	"""Owner, 7 Dec 2026 (question 7): Frappe CRM's Sales User / Sales Manager roles get WhatsApp Message read only."""
+
+	def test_crm_roles_read_only_on_whatsapp_message(self):
+		from titan_desk.install import ensure_permissions
+
+		ensure_permissions()
+		for role in ("Sales User", "Sales Manager"):
+			row = frappe.db.get_value("Custom DocPerm", {"parent": "WhatsApp Message", "role": role, "permlevel": 0},
+				["read", "create", "write", "delete"], as_dict=True)
+			if row:  # only rows Frappe CRM created are changed
+				self.assertEqual((row.read, row.create, row.write, row.delete), (1, 0, 0, 0))
+
+	def test_crm_panel_send_still_works_for_crm_sales_user(self):
+		"""Frappe CRM's WhatsApp panel inserts server-side, so read-only permissions don't stop a CRM Sales User."""
+		from crm.api.whatsapp import create_whatsapp_message
+		from titan_desk.install import ensure_permissions
+		from titan_desk.tests.test_desk import make_user
+
+		ensure_permissions()
+		user = make_user("v110.crm.sales@titan.test", ["Sales User"])
+		frappe.set_user("Administrator")
+		s = frappe.get_single("Titan Desk Settings")
+		was = (s.supervised_mode, s.whatsapp_mode)
+		frappe.db.set_single_value("Titan Desk Settings", {"supervised_mode": 0, "whatsapp_mode": "Simulated"})
+		lead = frappe.get_doc({"doctype": "CRM Lead", "first_name": "V110 CRM panel", "mobile_no": "+919800055501",
+			"lead_owner": user}).insert(ignore_permissions=True)
+		frappe.db.set_value("CRM Lead", lead.name, "titan_last_inbound", frappe.utils.now_datetime())
+		try:
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission("WhatsApp Message", "create", user=user))
+			name = create_whatsapp_message("CRM Lead", lead.name, "Hello from the CRM panel", lead.mobile_no, "", "", "text")
+			frappe.set_user("Administrator")
+			self.assertEqual(frappe.db.get_value("WhatsApp Message", name, "status"), "Simulated")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_single_value("Titan Desk Settings", {"supervised_mode": was[0], "whatsapp_mode": was[1]})

@@ -15,7 +15,7 @@
 The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message, WhatsApp Templates and (read only) ERPNext Item and Item Group for these roles. Adjust them in Role Permission Manager.
 
 From 1.1.0:
-- **WhatsApp Message** is read only for the Titan roles (the desk and Frappe CRM's WhatsApp panel send server-side). A message is visible when Frappe CRM lets the user open its lead or the desk's rule allows it (sales: own and unassigned leads; managers: all); messages of test leads only to Titan Desk Admins. Media customers send is stored as private files.
+- **WhatsApp Message** is read only for the Titan roles and for Frappe CRM's own Sales User and Sales Manager roles (the desk and Frappe CRM's WhatsApp panel send server-side, so sending still works). A message is visible when Frappe CRM lets the user open its lead or the desk's rule allows it (sales: own and unassigned leads; managers: all); messages of test leads only to Titan Desk Admins. Media customers send is stored as private files.
 - **Titan Reply Approval**: Sales Users and Sales Managers read only; decisions are made in the desk. Nobody (System Manager included) can edit a decided approval's status, message or decision fields outside the desk.
 - **Test leads** are hidden from everyone except Titan Desk Admins and System Managers, in the desk and in Frappe CRM.
 - While supervised mode is on, any outgoing WhatsApp message that was not sent by a person in the desk or released by an approval is held, whatever sent it (FlowForge, WhatsApp Notifications, bulk messages, other apps).
