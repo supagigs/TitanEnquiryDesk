@@ -1,6 +1,6 @@
 # Titan Desk 1.1.0: developer report fixes and improvements (with FlowForge workflows per contract.md)
 
-Status: not released (owner review). Plan and prototype approved 7 Dec 2026; built on branch `release/1.1.0`, all 35 items, with 23 open questions for the owner (see status.md).
+Status: not released (owner review). Plan and prototype approved 7 Dec 2026; built on branch `release/1.1.0`, all 35 items, with 29 open questions for the owner (see status.md).
 Also known as: "Titan Desk developer report", "Titan Desk — Issues, Probable Causes and Recommendations", "1.1.0 plan".
 
 | File | What |

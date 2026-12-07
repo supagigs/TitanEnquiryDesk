@@ -14,6 +14,12 @@
 | Titan Desk Admin | Settings, Zoho import, spec templates, demo data |
 The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message, WhatsApp Templates and (read only) ERPNext Item and Item Group for these roles. Adjust them in Role Permission Manager.
 
+From 1.1.0:
+- **WhatsApp Message** is read only for the Titan roles (the desk and Frappe CRM's WhatsApp panel send server-side). A message is visible when Frappe CRM lets the user open its lead or the desk's rule allows it (sales: own and unassigned leads; managers: all); messages of test leads only to Titan Desk Admins. Media customers send is stored as private files.
+- **Titan Reply Approval**: Sales Users and Sales Managers read only; decisions are made in the desk. Nobody (System Manager included) can edit a decided approval's status, message or decision fields outside the desk.
+- **Test leads** are hidden from everyone except Titan Desk Admins and System Managers, in the desk and in Frappe CRM.
+- While supervised mode is on, any outgoing WhatsApp message that was not sent by a person in the desk or released by an approval is held, whatever sent it (FlowForge, WhatsApp Notifications, bulk messages, other apps).
+
 ## Titan Desk Settings (/app/titan-desk-settings)
 - **Automation engine** (new in 1.0.0, default **FlowForge**): when FlowForge, this app's own follow-up scheduler, simulated Zoho auto-pull and insert-time scheduling are off; FlowForge runs automation and reads settings through `titan_desk.api.get_automation_settings` (managers and the FlowForge API user only). Keyword escalation stays on as a safety net. Choose **Desk** only if FlowForge is not running.
 - **Automation sources** (new): CRM Lead Sources whose new leads start with AI status Active (IndiaMART is added once, on first install or upgrade). Leads from other sources start Paused. Empty the list to start every new lead Paused; migrate will not refill it.
