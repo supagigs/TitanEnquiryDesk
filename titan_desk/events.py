@@ -284,12 +284,19 @@ def on_lead_trash(doc, method=None):
 					where `{field}` = %s and ifnull(`{label_field}`, '') = ''""", (label, doc.name))
 		frappe.db.sql(f"update `tab{doctype}` set `{field}` = null where `{field}` = %s", (doc.name,))
 	# WhatsApp messages (frappe_whatsapp) link to the lead too and would block the delete; they're unlinked the same
-	# way and keep their phone numbers. Open owner question E3 confirms this.
+	# way and keep their phone numbers (owner, 7 Dec 2026).
 	if frappe.db.exists("DocType", "WhatsApp Message"):
 		frappe.db.sql("""update `tabWhatsApp Message` set reference_doctype = null, reference_name = null
 			where reference_doctype = 'CRM Lead' and reference_name = %s""", (doc.name,))
 	# Calls booked from the desk (Event with the lead as participant) would block the delete too (BR11).
 	remove_lead_from_events(doc.name)
+	# Frappe CRM's own notifications (e.g. after a desk-booked call) link to the lead and block deletes made outside
+	# CRM's delete dialog; they're unlinked, as that dialog does (owner, 7 Dec 2026).
+	if frappe.db.exists("DocType", "CRM Notification"):
+		frappe.db.sql("""update `tabCRM Notification` set reference_doctype = null, reference_name = null
+			where reference_doctype = 'CRM Lead' and reference_name = %s""", (doc.name,))
+		frappe.db.sql("""update `tabCRM Notification` set notification_type_doctype = null, notification_type_doc = null
+			where notification_type_doctype = 'CRM Lead' and notification_type_doc = %s""", (doc.name,))
 
 
 def remove_lead_from_events(lead):

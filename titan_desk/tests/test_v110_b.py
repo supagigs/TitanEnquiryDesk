@@ -613,12 +613,13 @@ class TestV110B(IntegrationTestCase):
 		shared = frappe.get_doc({"doctype": "Event", "subject": "Call both", "starts_on": add_to_date(now_datetime(), days=3),
 			"event_type": "Private", "event_participants": [{"reference_doctype": "CRM Lead", "reference_docname": l},
 			{"reference_doctype": "CRM Lead", "reference_docname": keep}]}).insert(ignore_permissions=True)
-		# The booking's assignment makes Frappe CRM create its own CRM Notification for the lead; CRM's delete dialog
-		# unlinks it (owner question E3/BR11 asks whether Titan should). The calendar Events are left to on_trash.
-		from crm.api.doc import remove_linked_doc_reference
+		# The booking's assignment makes Frappe CRM create its own CRM Notification for the lead. A direct delete (not
+		# CRM's dialog) must still go through: on_trash unlinks it (owner, 7 Dec 2026) and removes the lead from Events.
 		notes = frappe.get_all("CRM Notification", filters={"reference_doctype": "CRM Lead", "reference_name": l}, pluck="name")
-		remove_linked_doc_reference([{"doctype": "CRM Notification", "docname": n} for n in notes])
 		frappe.delete_doc("CRM Lead", l)
+		for n in notes:
+			self.assertTrue(frappe.db.exists("CRM Notification", n))  # kept, unlinked
+			self.assertFalse(frappe.db.get_value("CRM Notification", n, "reference_name"))
 		self.assertFalse(frappe.db.exists("CRM Lead", l))
 		self.assertFalse(frappe.db.exists("Event", ev))
 		self.assertTrue(frappe.db.exists("Event", shared.name))

@@ -67,7 +67,7 @@ FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the F
 
 ## Archive, test leads and deleting leads (new in 1.1.0)
 - Managers archive real leads from the desk (Pipeline or the chat's ⋯ menu): the AI stops, any escalation ends, the lead leaves every list and count, and nothing is deleted. Restore brings it back.
-- Deleting a lead in Frappe CRM is never blocked: Titan records (events, approvals, Zoho sync logs) and its WhatsApp messages are unlinked and keep the lead's name.
+- Deleting a lead in Frappe CRM is never blocked: Titan records (events, approvals, Zoho sync logs), its WhatsApp messages and CRM's own notifications are unlinked and kept (with the lead's name where there's a field for it), and the lead is taken out of its calendar events.
 - Test leads (see Settings) can be reset or deleted from the desk by a Titan Desk Admin only.
 
 ## Phone numbers (new in 1.0.0)
