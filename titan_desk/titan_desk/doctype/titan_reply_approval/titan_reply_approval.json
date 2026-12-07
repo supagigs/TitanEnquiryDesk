@@ -11,12 +11,22 @@
   "status",
   "draft",
   "source",
+  "purpose",
+  "contains_price",
+  "is_test",
+  "held_message",
   "flowforge_run_id",
   "cb",
   "decided_by",
   "decided_on",
   "reject_reason",
-  "sent_message"
+  "sent_message",
+  "chosen_option",
+  "edited",
+  "template",
+  "sent_text",
+  "options_section",
+  "options"
  ],
  "fields": [
   {
@@ -65,6 +75,32 @@
    "description": "Who drafted it, e.g. FlowForge or \"manual\""
   },
   {
+   "fieldname": "purpose",
+   "fieldtype": "Select",
+   "label": "Purpose",
+   "options": "Reply\nWelcome\nFollow-up\nQuote reminder\nLate reply",
+   "default": "Reply"
+  },
+  {
+   "fieldname": "contains_price",
+   "fieldtype": "Check",
+   "label": "Contains a price"
+  },
+  {
+   "fieldname": "is_test",
+   "fieldtype": "Check",
+   "label": "Test lead",
+   "fetch_from": "lead.titan_is_test",
+   "read_only": 1
+  },
+  {
+   "fieldname": "held_message",
+   "fieldtype": "Data",
+   "label": "Held message ID",
+   "read_only": 1,
+   "description": "Automated message held in supervised mode (G10)"
+  },
+  {
    "fieldname": "flowforge_run_id",
    "fieldtype": "Data",
    "label": "FlowForge run ID",
@@ -99,13 +135,49 @@
    "fieldtype": "Data",
    "label": "Sent message ID",
    "read_only": 1
+  },
+  {
+   "fieldname": "chosen_option",
+   "fieldtype": "Data",
+   "label": "Chosen option",
+   "read_only": 1
+  },
+  {
+   "fieldname": "edited",
+   "fieldtype": "Check",
+   "label": "Edited before sending",
+   "read_only": 1
+  },
+  {
+   "fieldname": "template",
+   "fieldtype": "Link",
+   "label": "Template sent",
+   "options": "WhatsApp Templates",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_text",
+   "fieldtype": "Text",
+   "label": "Sent text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "options_section",
+   "fieldtype": "Section Break",
+   "label": "Options"
+  },
+  {
+   "fieldname": "options",
+   "fieldtype": "Table",
+   "label": "Options",
+   "options": "Titan Reply Option"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-26 21:30:00.000000",
+ "modified": "2026-12-07 20:40:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",

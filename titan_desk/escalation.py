@@ -1,6 +1,6 @@
 import frappe
 
-from titan_desk.events import log_event
+from titan_desk.events import log_event, set_lead
 
 
 def assign_internal(args):
@@ -24,14 +24,14 @@ def match_keywords(text, keywords):
 	return any(k.strip().lower() in t for k in (keywords or "").splitlines() if k.strip())
 
 
-def evaluate_message(lead, text, has_attachment=False):
+def evaluate_message(lead, text, has_attachment=False, message=None):
 	"""Returns the first matching rule name (or None) and applies its actions."""
 	for r in _rules("Keyword"):
 		if match_keywords(text, r.keywords):
-			return escalate(lead, r)
+			return escalate(lead, r, message=message)
 	if has_attachment:
 		for r in _rules("Attachment received"):
-			return escalate(lead, r)
+			return escalate(lead, r, message=message)
 	return None
 
 
@@ -41,16 +41,32 @@ def apply_rules_for_temperature(lead, temperature):
 			return escalate(lead, r)
 
 
-def escalate(lead, rule):
+def escalate(lead, rule, message=None):
 	values = {"titan_escalation_reason": rule.reason_label}
 	if rule.action_pause_ai:
 		values["titan_ai_status"] = "Paused (escalated)"
-	frappe.db.set_value("CRM Lead", lead, values)
+	set_lead(lead, values, how=f"Rule {rule.name}")
 	assignee = rule.assign_to or frappe.db.get_value("CRM Lead", lead, "lead_owner") or frappe.db.get_single_value("Titan Desk Settings", "default_escalation_user")
 	if rule.action_assign and not assignee:
 		frappe.log_error(title="Titan Desk: escalation not assigned", message=f"Rule {rule.name} on {lead}: no rule assignee, lead owner or default escalation user.")
 	if rule.action_assign and assignee:
 		if not frappe.db.exists("ToDo", {"reference_type": "CRM Lead", "reference_name": lead, "allocated_to": assignee, "status": "Open"}):
 			assign_internal({"doctype": "CRM Lead", "name": lead, "assign_to": [assignee], "description": rule.reason_label})
-	log_event("Escalated", lead, {"rule": rule.name, "reason": rule.reason_label})
+	log_event("Escalated", lead, {"rule": rule.name, "reason": rule.reason_label, "message": message})
 	return rule.name
+
+
+def end_escalation(lead, how, ai_status="Active"):
+	"""1.1.0 (B3, BR3): the one way an escalation ends: Mark handled, Resume AI, a manual reply with
+	"AI keeps handling this lead", Archive (ai_status="Stopped") or an ignored message.
+	Clears the reason, sets the AI status and logs "Escalation ended (how)" with who did it."""
+	cur = frappe.db.get_value("CRM Lead", lead, ["titan_escalation_reason", "titan_ai_status"], as_dict=True) or {}
+	values = {"titan_escalation_reason": None}
+	if ai_status:
+		values["titan_ai_status"] = ai_status
+	set_lead(lead, values, how=how)
+	if cur.get("titan_escalation_reason"):
+		log_event("Escalation ended", lead, {"how": how, "reason": cur.get("titan_escalation_reason")})
+	if ai_status == "Active" and cur.get("titan_ai_status") != "Active":
+		log_event("AI resumed", lead, {"how": how})
+	return bool(cur.get("titan_escalation_reason"))

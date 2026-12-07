@@ -3,13 +3,51 @@ import json
 import frappe
 
 
-def log_event(event, lead=None, data=None, user=None):
+AUDITED_FIELDS = {
+	"titan_ai_status": "AI status", "lead_temperature": "Temperature", "titan_escalation_reason": "Escalation reason",
+	"titan_product_line": "Product line", "status": "Stage",
+}
+
+
+def actor_for(user=None):
+	"""1.1.0 (G1): changes made by the FlowForge API user (Titan Desk Settings) or by scheduled jobs are
+	Automation; the rest are Person."""
+	user = user or frappe.session.user
+	ff = frappe.db.get_single_value("Titan Desk Settings", "flowforge_user")
+	if (ff and user == ff) or frappe.flags.in_scheduler:
+		return "Automation"
+	return "Person"
+
+
+def lead_label(lead):
+	if not lead:
+		return None
+	v = frappe.db.get_value("CRM Lead", lead, ["organization", "lead_name"], as_dict=True)
+	return ((v.organization or v.lead_name) if v else None) or lead
+
+
+def log_event(event, lead=None, data=None, user=None, field=None, old=None, new=None, actor=None):
+	user = user or frappe.session.user
 	frappe.get_doc({
-		"doctype": "Titan Desk Event", "event": event, "lead": lead,
-		"user": user or frappe.session.user, "data": json.dumps(data or {}, default=str),
+		"doctype": "Titan Desk Event", "event": event, "lead": lead, "lead_label": lead_label(lead),
+		"user": user, "data": json.dumps(data or {}, default=str), "actor": actor or actor_for(user),
+		"field": field, "old_value": None if old is None else str(old)[:140], "new_value": None if new is None else str(new)[:140],
 	}).insert(ignore_permissions=True)
 	if lead:
 		frappe.publish_realtime("titan_desk_update", {"lead": lead, "event": event}, after_commit=True)
+
+
+def set_lead(lead, values, how=None, update_modified=True):
+	"""Write lead values with frappe.db.set_value and log every audited field that changes (1.1.0, G1, BR17).
+	Use this instead of frappe.db.set_value for AI status, temperature, escalation reason, product line and stage.
+	Saves through doc.save() are logged by on_lead_update instead."""
+	audited = [f for f in values if f in AUDITED_FIELDS]
+	before = frappe.db.get_value("CRM Lead", lead, audited, as_dict=True) if audited else {}
+	frappe.db.set_value("CRM Lead", lead, values, update_modified=update_modified)
+	for f in audited:
+		old, new = (before or {}).get(f), values.get(f)
+		if (old or "") != (new or ""):
+			log_event("Field changed", lead, {"label": AUDITED_FIELDS[f], "how": how}, field=f, old=old or "", new=new or "")
 
 
 def on_whatsapp_message(doc, method=None):
@@ -27,7 +65,8 @@ def on_whatsapp_message(doc, method=None):
 			log_event("Follow-up answered", doc.reference_name, {"message": doc.name})
 		from titan_desk.escalation import evaluate_message
 		frappe.db.set_value("CRM Lead", doc.reference_name, {"titan_followup_count": 0, "titan_next_followup": None}, update_modified=False)
-		evaluate_message(doc.reference_name, doc.message or "", has_attachment=bool(doc.attach))
+		if not doc.get("titan_ignored"):
+			evaluate_message(doc.reference_name, doc.message or "", has_attachment=bool(doc.attach), message=doc.name)
 	else:
 		log_event("Message out", doc.reference_name, {"message": doc.name})
 		from titan_desk.followups import automation_by_desk, schedule_next

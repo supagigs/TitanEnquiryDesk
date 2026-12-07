@@ -27,6 +27,35 @@ LEAD_FIELDS = [
 	dict(fieldname="titan_source_ref", fieldtype="Data", label="Source reference ID", insert_after="titan_enquiry_message", description="e.g. IndiaMART query ID"),
 	dict(fieldname="titan_country", fieldtype="Link", label="Country", options="Country", insert_after="titan_source_ref", description="Used for the phone country code. Empty: Organization address country, else Default country in Titan Desk Settings"),
 	dict(fieldname="titan_zoho_id", fieldtype="Data", label="Zoho lead ID", read_only=1, unique=1, insert_after="titan_source_ref"),
+	# 1.1.0 (D1): English stays in the existing fields; the customer's own words are kept here
+	dict(fieldname="titan_originals_section", fieldtype="Section Break", label="Original language", insert_after="titan_country", collapsible=1),
+	dict(fieldname="titan_enquiry_original", fieldtype="Text", label="Enquiry (original)", insert_after="titan_originals_section"),
+	dict(fieldname="titan_spec_original_json", fieldtype="JSON", label="Captured requirement (original)", insert_after="titan_enquiry_original"),
+	dict(fieldname="titan_summary_original", fieldtype="Text", label="AI summary (original)", insert_after="titan_spec_original_json"),
+	# 1.1.0 (E2, E4): test leads (admins only) and archive
+	dict(fieldname="titan_flags_section", fieldtype="Section Break", label="Desk flags", insert_after="titan_summary_original", collapsible=1),
+	dict(fieldname="titan_is_test", fieldtype="Check", label="Test lead", insert_after="titan_flags_section",
+		description="Only Titan Desk Admins see and work on test leads. Set from the test phone numbers in Titan Desk Settings, or by an admin."),
+	dict(fieldname="titan_archived", fieldtype="Check", label="Archived", read_only=1, insert_after="titan_is_test"),
+	dict(fieldname="titan_archived_on", fieldtype="Datetime", label="Archived on", read_only=1, insert_after="titan_archived"),
+]
+
+# 1.1.0 (G4): messages FlowForge marked as needing no reply
+WHATSAPP_FIELDS = [
+	dict(fieldname="titan_ignored", fieldtype="Check", label="Ignored by Titan desk", insert_after="reference_name"),
+	dict(fieldname="titan_ignore_reason", fieldtype="Data", label="Ignore reason", insert_after="titan_ignored"),
+	dict(fieldname="titan_by_person", fieldtype="Check", label="Sent by a person in the Titan desk", read_only=1, insert_after="titan_ignore_reason"),
+]
+
+# 1.1.0 (F2): structured catalogue fields on ERPNext Item (only if ERPNext is installed)
+ITEM_FIELDS = [
+	dict(fieldname="titan_catalogue_section", fieldtype="Section Break", label="Titan catalogue", insert_after="description", collapsible=1),
+	dict(fieldname="titan_product_line", fieldtype="Link", label="Product line", options="Titan Spec Template", insert_after="titan_catalogue_section"),
+	dict(fieldname="titan_grade_equivalents", fieldtype="Small Text", label="Grade and equivalents", insert_after="titan_product_line"),
+	dict(fieldname="titan_size_range", fieldtype="Data", label="Size range", insert_after="titan_grade_equivalents"),
+	dict(fieldname="titan_catalogue_cb", fieldtype="Column Break", insert_after="titan_size_range"),
+	dict(fieldname="titan_supply_condition", fieldtype="Small Text", label="Supply condition", insert_after="titan_catalogue_cb"),
+	dict(fieldname="titan_testing_documents", fieldtype="Small Text", label="Testing and documents", insert_after="titan_supply_condition"),
 ]
 
 SPEC_TEMPLATES = {
@@ -89,6 +118,10 @@ def ensure_roles():
 def ensure_lead_fields():
 	if frappe.db.exists("DocType", "CRM Lead"):
 		create_custom_fields({"CRM Lead": LEAD_FIELDS}, update=True)
+	if frappe.db.exists("DocType", "WhatsApp Message"):
+		create_custom_fields({"WhatsApp Message": WHATSAPP_FIELDS}, update=True)
+	if frappe.db.exists("DocType", "Item"):
+		create_custom_fields({"Item": ITEM_FIELDS}, update=True)
 
 
 def ensure_defaults():
@@ -118,7 +151,7 @@ def ensure_defaults():
 			s.append("automation_sources", {"lead_source": "IndiaMART"})
 			changed = True
 		frappe.db.set_default("titan_desk_sources_seeded", "1")
-	for field, value in {"supervised_start": frappe.utils.today(), "zoho_mode": "Simulated", "whatsapp_mode": "Simulated", "automation_engine": "FlowForge", "default_country": "India"}.items():
+	for field, value in {"supervised_start": frappe.utils.today(), "zoho_mode": "Simulated", "whatsapp_mode": "Simulated", "automation_engine": "FlowForge", "default_country": "India", "knowledge_review_days": 90}.items():
 		if not s.get(field):
 			s.set(field, value)
 			changed = True
@@ -128,10 +161,11 @@ def ensure_defaults():
 
 def before_uninstall():
 	"""Remove only Titan's own custom fields. CRM data stays."""
-	for f in LEAD_FIELDS:
-		name = f"CRM Lead-{f['fieldname']}"
-		if frappe.db.exists("Custom Field", name):
-			frappe.delete_doc("Custom Field", name, ignore_permissions=True)
+	for doctype, fields in (("CRM Lead", LEAD_FIELDS), ("WhatsApp Message", WHATSAPP_FIELDS), ("Item", ITEM_FIELDS)):
+		for f in fields:
+			name = f"{doctype}-{f['fieldname']}"
+			if frappe.db.exists("Custom Field", name):
+				frappe.delete_doc("Custom Field", name, ignore_permissions=True)
 
 
 def clean(label):

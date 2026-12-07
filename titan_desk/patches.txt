@@ -5,3 +5,5 @@ titan_desk.patches.mark_simulated_whatsapp_messages
 titan_desk.patches.clear_insert_time_followups
 titan_desk.patches.normalise_lead_phones
 titan_desk.patches.normalise_contact_phones
+titan_desk.patches.recalculate_requirement_completeness
+titan_desk.patches.copy_lead_originals
