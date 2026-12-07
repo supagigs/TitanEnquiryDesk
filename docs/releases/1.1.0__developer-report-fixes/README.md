@@ -9,4 +9,6 @@ Also known as: "Titan Desk developer report", "Titan Desk — Issues, Probable C
 | [contract.md](contract.md) | FlowForge requirements: business requirements (GR1–GR10, FR1–FR9), escalation reasons, acceptance criteria and dependencies. What the automations must achieve, not how to build them |
 | [research/developer-report/report.md](research/developer-report/report.md) | The source report as received (07-Dec-2026, second version) |
 
+**Review copy:** a read-only page with these three documents as tabs, published as the "Titan Desk 1.1.0 review" artifact on claude.ai. It's generated from this folder by `scripts/build_review_page.py`; rebuild and republish it after every change here. The files in this folder stay the source.
+
 UI prototype for this release: [prototype/](../../../prototype/) in the repo root (index.html; open in a browser), also published as the Titan Enquiry Desk artifact. Unassigned ideas from the review are in [../../upcoming/backlog.md](../../upcoming/backlog.md).
