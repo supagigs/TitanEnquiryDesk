@@ -32,11 +32,15 @@ doc_events = {
 	"Contact": {"before_validate": "titan_desk.events.on_contact_validate"},
 	# 1.1.0 (E2): a test lead is never shared with non-admins (a share would bypass the permission hooks)
 	"DocShare": {"after_insert": "titan_desk.events.on_docshare_insert"},
+	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
+	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
 }
 
 # Every outgoing WhatsApp message (desk, CRM panel, API) gets its country code checked before it is sent.
-override_doctype_class = {"WhatsApp Message": "titan_desk.overrides.TitanWhatsAppMessage"}
+# 1.1.0 security review: WhatsApp Notification sends are held as approvals while supervised mode is active (BR13).
+override_doctype_class = {"WhatsApp Message": "titan_desk.overrides.TitanWhatsAppMessage",
+	"WhatsApp Notification": "titan_desk.overrides.TitanWhatsAppNotification"}
 
 # 1.1.0 (E2, BR9): test leads are hidden from everyone but Titan Desk Admins. Frappe ANDs these with Frappe CRM's own
 # CRM Lead rules, so CRM's list and form keep working as before for real leads.

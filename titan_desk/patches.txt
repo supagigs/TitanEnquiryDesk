@@ -7,3 +7,4 @@ titan_desk.patches.normalise_lead_phones
 titan_desk.patches.normalise_contact_phones
 titan_desk.patches.recalculate_requirement_completeness
 titan_desk.patches.copy_lead_originals
+titan_desk.patches.make_whatsapp_media_private

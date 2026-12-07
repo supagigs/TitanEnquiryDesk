@@ -177,7 +177,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 23:10:00.000000",
+ "modified": "2026-12-07 23:45:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",
@@ -188,7 +188,7 @@
    "read": 1,
    "write": 1,
    "create": 1,
-   "delete": 1,
+   "delete": 0,
    "report": 1,
    "export": 1,
    "print": 1,
@@ -198,14 +198,14 @@
   {
    "role": "Titan Sales Manager",
    "read": 1,
-   "write": 1,
-   "create": 1,
+   "write": 0,
+   "create": 0,
    "delete": 0,
    "report": 1,
    "export": 1,
    "print": 1,
    "email": 1,
-   "share": 1
+   "share": 0
   },
   {
    "role": "Titan Sales User",

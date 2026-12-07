@@ -2,6 +2,7 @@
 G1, G3, G4, G5, G10, G11)."""
 
 import json
+import os
 import random
 
 import frappe
@@ -754,24 +755,26 @@ class TestV110A(IntegrationTestCase):
 				"reference_doctype": "CRM Lead", "reference_name": l, "message_id": "x", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
 			self.assertEqual((t.status, t.message_id), ("Held", None))
 			self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": t.name, "status": "Pending"}))
-			# A template with a client-set id (as WhatsApp Notification records one it already sent): frappe_whatsapp never
-			# sends it, so there is nothing to hold.
+			# A template with a client-set id (the shape WhatsApp Notification records after sending): while supervised
+			# mode is active that path holds instead of sending (TitanWhatsAppNotification), so this shape can only
+			# come from a client: the id is dropped and it is held (security review, item 1).
 			n = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "{'name': 'x'}", "content_type": "text",
 				"message_type": "Template", "use_template": 1, "template": tpl, "reference_doctype": "CRM Lead",
 				"reference_name": l, "message_id": "wamid.v110a-notified", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
-			self.assertNotEqual(n.status, "Held")
-			self.assertEqual(n.message_id, "wamid.v110a-notified")
-			self.assertFalse(frappe.db.exists("Titan Reply Approval", {"held_message": n.name}))
-			# message_type "Template" with no template and an id: not sent by frappe_whatsapp either.
+			self.assertEqual((n.status, n.message_id), ("Held", None))
+			self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": n.name}))
+			# message_type "Template" with no template and an id: no longer a way to store an unsent record; it's a
+			# text message, held.
 			n2 = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "x", "content_type": "text",
 				"message_type": "Template", "reference_doctype": "CRM Lead", "reference_name": l, "message_id": "y", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
-			self.assertNotEqual(n2.status, "Held")
+			self.assertEqual((n2.status, n2.message_id, n2.message_type), ("Held", None, "Manual"))
 			# The same template without an id would be sent: held.
 			h = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "Hello there", "content_type": "text",
 				"use_template": 1, "template": tpl, "reference_doctype": "CRM Lead", "reference_name": l, "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
 			self.assertEqual(h.status, "Held")
 		self.assertEqual(calls, [])  # nothing reached Meta
-		self.assertTrue(type(t).frappe_whatsapp_will_not_send(n))
+		self.assertTrue(type(t).frappe_whatsapp_will_not_send(frappe._dict(message_id="x", template=tpl, message_type="Template")))
+		self.assertFalse(type(t).frappe_whatsapp_will_not_send(frappe._dict(message_id="x", template=None, message_type="Template")))
 		self.assertFalse(type(t).frappe_whatsapp_will_not_send(frappe._dict(message_id="x", template=None, message_type="Manual")))
 
 	# ---------------------------------------------------------------- 2. BR13: a held message with no lead gets an approval
@@ -993,3 +996,342 @@ class TestV110A(IntegrationTestCase):
 		self.assertNotIn(tm.name, frappe.get_list(WA, filters={"name": tm.name}, pluck="name"))
 		frappe.set_user(self.manager)
 		self.assertFalse(frappe.has_permission(WA, "read", doc=tm.name, user=self.manager))
+
+
+	# ================================================================ security review of 1.1.0 (items 1-5)
+	def live_meta(self):
+		"""Live mode with frappe_whatsapp's Meta call mocked (meta_calls)."""
+		self.settings(whatsapp_mode="Live", whatsapp_account=ACCOUNT)
+		return self.meta_calls()
+
+	def forged(self, lead, **kw):
+		to = frappe.db.get_value("CRM Lead", lead, "mobile_no")
+		row = {"doctype": WA, "type": "Outgoing", "to": to, "reference_doctype": "CRM Lead", "reference_name": lead, "message": "x",
+			"content_type": "text", "message_type": "Template", "message_id": "wamid.forged", "status": "Simulated",
+			"whatsapp_account": ACCOUNT}
+		row.update(kw)
+		return frappe.get_doc(row).insert(ignore_permissions=True)
+
+	# ---------------------------------------------------------------- 1. no forged "sent" records, no unapproved sends
+	def test_sec1_titan_roles_cannot_create_whatsapp_messages(self):
+		from titan_desk import install
+		install.ensure_permissions()  # migrate must not add create back
+		for role in install.ROLES:
+			p = frappe.db.get_value("Custom DocPerm", {"parent": WA, "role": role, "permlevel": 0}, ["read", "create", "write"], as_dict=True)
+			self.assertEqual((p.read, p.create, p.write), (1, 0, 0), role)
+		for user in (self.sales, self.manager, self.admin):
+			self.assertFalse(frappe.has_permission(WA, "create", user=user), user)
+			self.assertTrue(frappe.has_permission(WA, "read", user=user), user)
+		# The desk still sends for them (server-side insert).
+		l = self.lead("NoCreate", owner=self.sales)
+		self.incoming(l, "Hi")
+		frappe.set_user(self.sales)
+		c = desk.send_reply(l, "Hello from sales", "WhatsApp", None, None, 1)
+		self.assertEqual([x for x in c["messages"] if x["out"]][-1]["status"], "Simulated")
+
+	def test_sec1_client_send_state_is_ignored_on_insert(self):
+		l = self.lead("Forge")
+		calls, patched = self.live_meta()
+		with patched:
+			# The tester's request: Template type without a template, a Meta id and status Simulated. It is a text
+			# message like any other: actually sent (outside supervised mode), with Meta's id, never stored as "sent".
+			m = self.forged(l)
+			self.assertEqual((m.message_type, m.status, m.message_id), ("Manual", "Success", "wamid.fake-1"))
+			# Status "Failed" + a bulk reference: the status is the send's, not the client's.
+			f = self.forged(l, status="Failed", bulk_message_reference="BULK-WA-FORGED", message_id=None)
+			self.assertEqual(f.status, "Success")
+			# frappe_whatsapp's own bulk status "Queued" is the one a client may give (it means "not sent yet").
+			tpl = make_template("v110a_sec_q", "Hello")
+			q = self.forged(l, template=tpl, use_template=1, body_param="{}", message_id=None, status="Queued")
+			self.assertEqual(q.status, "Queued")
+			self.assertEqual(len(calls), 3)
+			# WhatsApp Notification's shape (template + Meta id, already sent by that path) stays as it is, unsent again.
+			n = self.forged(l, template=tpl, use_template=1, message_id="wamid.notified", status="sent")
+			self.assertEqual((n.message_id, n.status), ("wamid.notified", None))
+			self.assertEqual(len(calls), 3)
+		# Supervised mode: the same forged request is held as an approval, nothing reaches Meta.
+		self.supervised()
+		calls, patched = self.meta_calls()
+		with patched:
+			h = self.forged(l)
+			self.assertEqual((h.status, h.message_id, h.message_type), ("Held", None, "Manual"))
+			self.assertTrue(frappe.db.exists("Titan Reply Approval", {"held_message": h.name, "status": "Pending"}))
+		self.assertEqual(calls, [])
+
+	def test_sec1_no_send_reaches_meta_unreleased_in_supervised_mode(self):
+		from frappe_whatsapp.frappe_whatsapp.doctype.bulk_whatsapp_message.bulk_whatsapp_message import BulkWhatsAppMessage
+		l = self.lead("Retry")
+		self.incoming(l, "Hi")  # opens the 24-hour window (Simulated mode only)
+		to = frappe.db.get_value("CRM Lead", l, "mobile_no")
+		m = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": to, "message": "forged", "content_type": "text",
+			"message_type": "Manual", "reference_doctype": "CRM Lead", "reference_name": l, "status": "Failed",
+			"bulk_message_reference": "BULK-WA-V110A", "whatsapp_account": ACCOUNT})
+		m.db_insert()  # as a forged / failed bulk row stored before this release
+		self.supervised()
+		calls, patched = self.live_meta()
+		with patched:
+			# frappe_whatsapp's bulk retry (retry_failed queues resend_single_message): refused, stays Failed, logged.
+			BulkWhatsAppMessage.resend_single_message(frappe._dict(name="BULK-WA-V110A"), m.name)
+			self.assertEqual(frappe.db.get_value(WA, m.name, "status"), "Failed")
+			self.assertTrue(frappe.db.exists("Error Log", {"reference_name": m.name}))
+			# Any direct call to the send methods is refused as well, in Live and Simulated mode.
+			doc = frappe.get_doc(WA, m.name)
+			self.assertRaises(frappe.PermissionError, doc.send_outgoing)
+			self.assertRaises(frappe.PermissionError, doc.notify, {})
+			self.settings(whatsapp_mode="Simulated")
+			self.assertRaises(frappe.PermissionError, frappe.get_doc(WA, m.name).send_outgoing)
+		self.assertEqual(calls, [])
+		# An approved release and a person's send still go out.
+		self.settings(whatsapp_mode="Live")
+		calls, patched = self.meta_calls()
+		with patched:
+			frappe.set_user(self.manager)
+			desk.send_reply(l, "From a person", "WhatsApp", None, None, 1)
+			frappe.set_user("Administrator")
+			h = self.forged(l, message="Held text", message_type="Manual", message_id=None, status=None)
+			a = frappe.db.get_value("Titan Reply Approval", {"held_message": h.name}, "name")
+			frappe.set_user(self.manager)
+			self.assertEqual(desk.decide_approval(a, "Approved")["status"], "Sent")
+			frappe.set_user("Administrator")
+		self.assertEqual(len(calls), 2)
+		# Outside supervised mode frappe_whatsapp's bulk retry works as before.
+		self.settings(supervised_mode=0)
+		calls, patched = self.meta_calls()
+		with patched:
+			BulkWhatsAppMessage.resend_single_message(frappe._dict(name="BULK-WA-V110A"), m.name)
+		self.assertEqual((len(calls), frappe.db.get_value(WA, m.name, "status")), (1, "Success"))
+
+	# ---------------------------------------------------------------- 2. status webhook can't change held / simulated messages
+	def test_sec2_saves_and_status_webhook_keep_held_rejected_simulated(self):
+		from frappe_whatsapp.utils.webhook import update_message_status
+		self.supervised()
+		l = self.lead("Hook")
+		self.incoming(l, "Hello")
+		held = self.forged(l, message="Held one", message_type="Manual", message_id=None, status=None)
+		self.assertEqual(held.status, "Held")
+		rej = self.forged(l, message="Rejected one", message_type="Manual", message_id=None, status=None)
+		ra = frappe.db.get_value("Titan Reply Approval", {"held_message": rej.name}, "name")
+		frappe.set_user(self.manager)
+		desk.decide_approval(ra, "Rejected", reason="no")
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(WA, rej.name, "status"), "Rejected")
+		# The tester's unsigned request: {"id": null, "status": "Simulated"} → the newest message with no id.
+		update_message_status({"statuses": [{"id": None, "status": "Simulated", "conversation": {"id": "c1"}}]})
+		for name, status in ((held.name, "Held"), (rej.name, "Rejected")):
+			self.assertEqual(frappe.db.get_value(WA, name, ["status", "message_id", "conversation_id"]), (status, None, None))
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", {"held_message": held.name}, "status"), "Pending")
+		# Any save (REST / CRM form) of each one directly.
+		for name, status in ((held.name, "Held"), (rej.name, "Rejected")):
+			d = frappe.get_doc(WA, name)
+			d.update({"status": "sent", "message_id": "wamid.x", "bulk_message_reference": "BULK-WA-X"})
+			d.save(ignore_permissions=True)
+			self.assertEqual(frappe.db.get_value(WA, name, ["status", "message_id", "bulk_message_reference"]), (status, None, None))
+		# A Simulated message keeps "Simulated" (Meta never saw it) and its sim- id.
+		frappe.set_user(self.manager)
+		c = desk.send_reply(l, "Simulated send", "WhatsApp", None, None, 1)
+		frappe.set_user("Administrator")
+		sim = [x for x in c["messages"] if x["out"]][-1]["name"]
+		sim_id = frappe.db.get_value(WA, sim, "message_id")
+		update_message_status({"statuses": [{"id": sim_id, "status": "failed"}]})
+		self.assertEqual(frappe.db.get_value(WA, sim, ["status", "message_id"]), ("Simulated", sim_id))
+		# The desk's release still changes a held message.
+		a = frappe.db.get_value("Titan Reply Approval", {"held_message": held.name}, "name")
+		frappe.set_user(self.manager)
+		self.assertEqual(desk.decide_approval(a, "Approved")["status"], "Sent")
+		frappe.set_user("Administrator")
+		v = frappe.db.get_value(WA, held.name, ["status", "message_id"], as_dict=True)
+		self.assertEqual(v.status, "Simulated")
+		self.assertTrue(v.message_id.startswith("sim-"))
+		# A real (Live) message still takes Meta's delivery statuses.
+		self.settings(supervised_mode=0)
+		calls, patched = self.live_meta()
+		with patched:
+			frappe.set_user(self.manager)
+			c = desk.send_reply(l, "Live send", "WhatsApp", None, None, 1)
+			frappe.set_user("Administrator")
+		live = [x for x in c["messages"] if x["out"]][-1]["name"]
+		update_message_status({"statuses": [{"id": frappe.db.get_value(WA, live, "message_id"), "status": "delivered"}]})
+		self.assertEqual(frappe.db.get_value(WA, live, "status"), "delivered")
+
+	# ---------------------------------------------------------------- 3. WhatsApp Notification is held in supervised mode
+	def notification(self, tpl):
+		n = frappe.get_doc({"doctype": "WhatsApp Notification", "notification_name": "v110a-sec", "reference_doctype": "CRM Lead",
+			"template": tpl, "field_name": "mobile_no", "notification_type": "DocType Event", "doctype_event": "After Insert",
+			"whatsapp_account": ACCOUNT, "fields": [{"field_name": "first_name"}]})
+		from titan_desk.overrides import TitanWhatsAppNotification
+		self.assertIsInstance(n, TitanWhatsAppNotification)
+		return n
+
+	def post_mock(self):
+		from unittest.mock import MagicMock, patch
+		posts = []
+		def fake(url, headers=None, data=None):
+			posts.append(json.loads(data))
+			return {"messages": [{"id": f"wamid.notif-{len(posts)}"}]}
+		frappe.flags.integration_request = MagicMock(json=lambda: {})
+		return posts, patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_notification.whatsapp_notification.make_post_request", fake)
+
+	def test_sec3_whatsapp_notification_is_held_in_supervised_mode(self):
+		tpl = make_template("v110a_sec_notif", "Hello {{1}}, thanks for your enquiry")
+		l = self.lead("Notif")
+		lead_doc = frappe.get_doc("CRM Lead", l)
+		self.supervised()
+		posts, patched = self.post_mock()
+		calls, meta_patched = self.meta_calls()
+		with patched, meta_patched:
+			self.notification(tpl).send_template_message(lead_doc)
+		self.assertEqual((posts, calls), ([], []))  # nothing reached Meta
+		m = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing"}, fields=["name", "status", "template",
+			"message_id", "body_param", "message", "to"])
+		self.assertEqual(len(m), 1)
+		m = m[0]
+		self.assertEqual((m.status, m.template, m.message_id), ("Held", tpl, None))
+		self.assertEqual(json.loads(m.body_param), {"1": lead_doc.first_name})
+		self.assertEqual(m.message, f"Hello {lead_doc.first_name}, thanks for your enquiry")
+		a = frappe.get_doc("Titan Reply Approval", {"held_message": m.name})
+		self.assertEqual((a.status, a.lead, a.template, a.draft), ("Pending", l, tpl, m.message))
+		self.assertTrue(a.source.startswith("WhatsApp Notification"))
+		# Outside supervised mode it sends straight to Meta as before (and its record is not held).
+		self.settings(supervised_mode=0)
+		posts, patched = self.post_mock()
+		with patched:
+			self.notification(tpl).send_template_message(lead_doc)
+		self.assertEqual(len(posts), 1)
+		sent = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing", "name": ["!=", m.name]},
+			fields=["status", "message_id"])
+		self.assertEqual([(x.status, x.message_id) for x in sent], [(None, "wamid.notif-1")])
+
+	# ---------------------------------------------------------------- 4. customer media is private
+	def webhook_media(self, lead, content=b"\x89PNG\r\n\x1a\n v110a media", **file_kw):
+		"""frappe_whatsapp's webhook order: insert the incoming message, then the File, then set attach and save."""
+		number = frappe.db.get_value("CRM Lead", lead, "mobile_no").lstrip("+")
+		msg = frappe.get_doc({"doctype": WA, "type": "Incoming", "from": number, "message_id": f"wamid.in-{frappe.generate_hash(length=8)}",
+			"message": "photo", "content_type": "image", "whatsapp_account": ACCOUNT}).insert(ignore_permissions=True)
+		f = frappe.get_doc({"doctype": "File", "file_name": f"{frappe.generate_hash(length=10)}.png", "attached_to_doctype": WA,
+			"attached_to_name": msg.name, "content": content, "attached_to_field": "attach", **file_kw}).save(ignore_permissions=True)
+		msg.attach = f.file_url
+		msg.save()
+		return msg, f
+
+	def test_sec4_incoming_media_is_private_and_follows_the_lead(self):
+		from frappe.utils import get_files_path
+		l = self.lead("Media", owner=self.sales)
+		msg, f = self.webhook_media(l, content=b"\x89PNG\r\n\x1a\n v110a media " + frappe.generate_hash().encode())
+		self.assertEqual(frappe.db.get_value(WA, msg.name, "reference_name"), l)
+		self.assertTrue(f.is_private)
+		self.assertTrue(f.file_url.startswith("/private/files/"))
+		self.assertEqual(frappe.db.get_value(WA, msg.name, "attach"), f.file_url)
+		name = f.file_url.rsplit("/", 1)[1]
+		self.assertTrue(os.path.exists(get_files_path(name, is_private=1)))
+		self.assertFalse(os.path.exists(get_files_path(name, is_private=0)))
+		# Readable by people who work the lead (desk thumbnails), not by others, not by Guest.
+		self.assertTrue(frappe.has_permission("File", "read", doc=f.name, user=self.sales))
+		self.assertTrue(frappe.has_permission("File", "read", doc=f.name, user=self.manager))
+		self.assertFalse(frappe.has_permission("File", "read", doc=f.name, user=self.sales2))
+		self.assertFalse(frappe.has_permission("File", "read", doc=f.name, user="Guest"))
+		# Test lead media: admins only.
+		frappe.db.set_value("CRM Lead", l, "titan_is_test", 1)
+		self.assertFalse(frappe.has_permission("File", "read", doc=f.name, user=self.manager))
+		self.assertTrue(frappe.has_permission("File", "read", doc=f.name, user=self.admin))
+		# The same content again (a duplicate public copy exists elsewhere): still a private file, the other copy untouched.
+		pub = frappe.get_doc({"doctype": "File", "file_name": "v110a-pub.png", "content": b"v110a shared bytes"}).save(ignore_permissions=True)
+		_m2, f2 = self.webhook_media(l, content=b"v110a shared bytes")
+		self.assertTrue(f2.file_url.startswith("/private/files/"))
+		self.assertTrue(os.path.exists(get_files_path(pub.file_url.rsplit("/", 1)[1], is_private=0)))
+		# Outgoing messages' files stay public (Meta fetches them by link).
+		out = frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": "+919800000000", "message": "doc", "content_type": "document",
+			"status": "Success"})
+		out.db_insert()
+		fo = frappe.get_doc({"doctype": "File", "file_name": "v110a-out.txt", "attached_to_doctype": WA, "attached_to_name": out.name,
+			"content": b"v110a outgoing " + frappe.generate_hash().encode()}).save(ignore_permissions=True)
+		self.assertFalse(fo.is_private)
+
+	def test_sec4_patch_makes_existing_media_private(self):
+		from frappe.utils import get_files_path
+		from titan_desk.patches import make_whatsapp_media_private
+		l = self.lead("MediaPatch")
+		rows = []
+		for i, shared in enumerate((False, True)):
+			name = f"v110a-old-{frappe.generate_hash(length=8)}.jpg"
+			with open(get_files_path(name, is_private=0), "wb") as fh:
+				fh.write(b"old media %d" % i)
+			url = f"/files/{name}"
+			msg = frappe.get_doc({"doctype": WA, "type": "Incoming", "from": "919811111111", "message_id": f"wamid.old-{name}",
+				"content_type": "image", "reference_doctype": "CRM Lead", "reference_name": l, "attach": url, "status": "received"})
+			msg.db_insert()
+			f = frappe.get_doc({"doctype": "File", "file_name": name, "file_url": url, "is_private": 0, "attached_to_doctype": WA,
+				"attached_to_name": msg.name, "attached_to_field": "attach"})
+			f.name = frappe.generate_hash(length=10)
+			f.db_insert()
+			other = None
+			if shared:
+				other = frappe.get_doc({"doctype": "File", "file_name": name, "file_url": url, "is_private": 0})
+				other.name = frappe.generate_hash(length=10)
+				other.db_insert()
+			rows.append((msg.name, f.name, name, other))
+		make_whatsapp_media_private.execute()
+		for msg, fname, name, other in rows:
+			v = frappe.db.get_value("File", fname, ["is_private", "file_url"], as_dict=True)
+			self.assertEqual(v.is_private, 1)
+			self.assertTrue(v.file_url.startswith("/private/files/"))
+			self.assertEqual(frappe.db.get_value(WA, msg, "attach"), v.file_url)
+			self.assertTrue(os.path.exists(get_files_path(v.file_url.rsplit("/", 1)[1], is_private=1)))
+			# Moved, unless another record uses the public file (then copied and the other record keeps working).
+			self.assertEqual(os.path.exists(get_files_path(name, is_private=0)), bool(other))
+			if other:
+				self.assertEqual(frappe.db.get_value("File", other.name, ["is_private", "file_url"]), (0, f"/files/{name}"))
+
+	# ---------------------------------------------------------------- 5. approvals can't be tampered with
+	def test_sec5_approval_permissions(self):
+		A = "Titan Reply Approval"
+		for user in (self.sales, self.manager):
+			for ptype in ("write", "create", "delete", "share"):
+				self.assertFalse(frappe.has_permission(A, ptype, user=user), (user, ptype))
+			self.assertTrue(frappe.has_permission(A, "read", user=user))
+		self.assertFalse(frappe.has_permission(A, "delete", user=self.admin))
+
+	def test_sec5_decided_fields_only_change_through_the_desk(self):
+		A = "Titan Reply Approval"
+		l = self.lead("Tamper")
+		self.incoming(l, "Hi")
+		frappe.set_user(self.manager)
+		sent = desk.create_approval(l, draft="First reply")["name"]
+		self.assertEqual(desk.decide_approval(sent, "Approved")["status"], "Sent")
+		pending = desk.create_approval(l, options=json.dumps([{"label": "Short", "text": "A"}, {"label": "Standard", "text": "B"}]))["name"]
+		frappe.set_user("Administrator")
+		self.supervised()
+		other = self.forged(l, message="Never seen", message_type="Manual", message_id=None, status=None)
+		changes = {"status": "Pending", "held_message": other.name, "sent_message": "x", "decided_by": self.manager,
+			"decided_on": now_datetime(), "chosen_option": "Short", "sent_text": "changed", "template": make_template("v110a_t5", "Hi"),
+			"edited": 1, "lead": self.lead("Tamper2")}
+		for user in (self.admin, "Administrator"):  # Titan Desk Admin (write permission) and System Manager
+			frappe.set_user(user)
+			for field, value in changes.items():
+				for name in (sent, pending):
+					d = frappe.get_doc(A, name)
+					if d.get(field) == value:
+						continue
+					d.set(field, value)
+					self.assertRaises(frappe.PermissionError, d.save, ignore_permissions=user == "Administrator")
+			d = frappe.get_doc(A, pending)
+			d.options[0].text = "Swapped"
+			self.assertRaises(frappe.PermissionError, d.save)
+			# A new approval can't arrive decided or pointing at a held message.
+			for field, value in (("status", "Sent"), ("held_message", other.name), ("sent_message", "x"), ("decided_by", self.admin)):
+				n = frappe.get_doc({"doctype": A, "lead": l, "channel": "WhatsApp", "draft": "d", field: value})
+				self.assertRaises(frappe.PermissionError, n.insert)
+		frappe.set_user(self.admin)
+		# Free fields still save (e.g. the draft of a pending proposal); a plain pending proposal can be inserted (FlowForge 1.0 REST).
+		d = frappe.get_doc(A, pending)
+		d.draft = "Updated draft"
+		d.save()
+		frappe.get_doc({"doctype": A, "lead": l, "channel": "WhatsApp", "draft": "proposal", "source": "FlowForge"}).insert()
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(A, sent, "status"), "Sent")
+		# The desk still decides: approve releases only the approval's own held message, reject and bulk reject work.
+		held_a = frappe.db.get_value(A, {"held_message": other.name}, "name")
+		frappe.set_user(self.manager)
+		self.assertEqual(desk.decide_approval(held_a, "Approved")["status"], "Sent")
+		self.assertEqual(desk.decide_approval(pending, "Rejected", reason="no")["status"], "Rejected")
+		self.assertEqual(desk.bulk_reject(json.dumps([frappe.db.get_value(A, {"draft": "proposal", "lead": l}, "name")]), "x"), {"rejected": 1})
+		frappe.set_user("Administrator")

@@ -534,7 +534,9 @@ class TestV110B(IntegrationTestCase):
 		# approvals: sales keep read, lose write (the desk APIs use ignore_permissions)
 		self.assertTrue(frappe.has_permission("Titan Reply Approval", "read", doc=apps["mine"], user=self.sales))
 		self.assertFalse(frappe.has_permission("Titan Reply Approval", "write", doc=apps["mine"], user=self.sales))
-		self.assertTrue(frappe.has_permission("Titan Reply Approval", "write", doc=apps["mine"], user=self.manager))
+		# security review (item 5): managers decide through the desk only; no write on the record itself
+		self.assertFalse(frappe.has_permission("Titan Reply Approval", "write", doc=apps["mine"], user=self.manager))
+		self.assertTrue(frappe.has_permission("Titan Reply Approval", "read", doc=apps["mine"], user=self.manager))
 		# private files attached to a message follow the message
 		self.assertFalse(frappe.has_permission("File", "read", doc=files["test"], user=self.sales))
 		self.assertFalse(frappe.has_permission("File", "read", doc=files["test"], user=self.manager))

@@ -1092,7 +1092,8 @@ def _log_after_send(doc, m, exc):
 
 
 def _save_approval(doc):
-	doc.save(ignore_permissions=True)
+	from titan_desk.titan_desk.doctype.titan_reply_approval.titan_reply_approval import desk_write
+	desk_write(doc).save(ignore_permissions=True)
 
 
 def _reject(doc, reason):

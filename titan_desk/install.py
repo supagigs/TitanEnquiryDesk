@@ -92,7 +92,10 @@ CRM_PERMS = {
 		"Titan Desk Admin": dict(read=1, write=1, create=1, report=1, export=1)},
 	"CRM Lead Status": {r: dict(read=1) for r in ROLES},
 	"CRM Lead Source": {r: dict(read=1) for r in ROLES},
-	"WhatsApp Message": {r: dict(read=1, create=1) for r in ROLES},
+	# Read only (1.1.0 security review): nothing a Titan user does needs to create WhatsApp messages through REST. The
+	# desk, approvals and Frappe CRM's WhatsApp panel insert them server-side with ignore_permissions; a REST create let
+	# a user store forged "sent" records or send outside the desk. create=0 also removes it from sites set up before.
+	"WhatsApp Message": {r: dict(read=1, create=0, write=0, delete=0) for r in ROLES},
 	"WhatsApp Templates": {r: dict(read=1) for r in ROLES},
 }
 

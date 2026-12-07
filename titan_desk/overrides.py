@@ -1,11 +1,18 @@
+import json
+
 import frappe
-from frappe.utils import cint
+from frappe.utils import cint, cstr
 from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import WhatsAppMessage
+from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_notification.whatsapp_notification import WhatsAppNotification
 
 from titan_desk.phone import checked_whatsapp_number, default_country, lead_country
 
 SIMULATED = "Simulated"
 HELD = "Held"
+HELD_REJECTED = "Rejected"  # a held message whose approval was rejected (never sent), see desk._reject
+# The only status a client may give a new outgoing message: frappe_whatsapp's bulk sender queues its messages with it.
+# It means "not sent yet" and is replaced by the send itself (Success / Failed / Held / Simulated).
+CLIENT_STATUSES = {"Queued"}
 
 
 def whatsapp_mode():
@@ -27,6 +34,8 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 		# BR13: "sent by a person" is decided in-process by the desk (desk._insert_whatsapp / desk._release_held set
 		# flags.titan_by_person), never by the value a client puts in the field.
 		self.titan_by_person = 1 if (self.type == "Outgoing" and self.flags.get("titan_by_person")) else 0
+		if self.type == "Outgoing":
+			self._drop_client_send_state()
 		if self.type == "Outgoing" and self.to:
 			self.to = checked_whatsapp_number(self.to, self._country())
 		if self._should_hold():
@@ -47,6 +56,8 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 		ref = self.flags.get("titan_reference")
 		if ref:
 			self.reference_doctype, self.reference_name = ref
+		if not self.is_new():
+			self._keep_stored_send_state()
 		# BR13: a later save (REST, CRM form) can't mark a message as a person's send either.
 		if not self.is_new() and not self.flags.get("titan_by_person"):
 			stored = frappe.db.get_value(self.doctype, self.name, "titan_by_person")
@@ -57,16 +68,75 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 		if self.flags.get("titan_held"):
 			self._create_held_approval()
 
+	# ---------------------------------------------------------------- client-supplied send state (security review, item 1)
+	def _drop_client_send_state(self):
+		"""A new outgoing message can't arrive already "sent". A client (REST, CRM form, import) can't give it a status,
+		a Meta message id, or message_type "Template" without a template (frappe_whatsapp sends nothing for those
+		shapes, so the record would only look sent). The send itself sets them (Meta's id, Success / Failed, or
+		Held / Simulated here).
+		One shape is kept, outside supervised mode only: a template with a message id, exactly what frappe_whatsapp's
+		WhatsApp Notification records after it has sent the template itself. While supervised mode is active that path
+		never sends (TitanWhatsAppNotification holds it instead), so the shape can only come from a client: its id is
+		dropped and the message is held like any other automated send (BR13)."""
+		if self.message_type == "Template" and not self.template:
+			self.message_type = "Manual"
+		if not (self.template and self.message_id) or _supervised():
+			self.message_id = None
+		if cstr(self.status) not in CLIENT_STATUSES:
+			self.status = None
+
+	def _keep_stored_send_state(self):
+		"""Saves of an existing message (REST, CRM form, frappe_whatsapp's unsigned status webhook) can't rewrite how it
+		was sent. Only the desk releasing a held message (flags.titan_release, desk._release_held) changes these:
+		- a Held or Rejected message keeps its status and has no Meta id (G10, BR5, BR13);
+		- a Simulated message keeps "Simulated": Meta never saw it, so no delivery status can apply (E1);
+		- the Meta message id and frappe_whatsapp's bulk reference never change on a save (frappe_whatsapp itself only
+		  changes them with db_update), so a record can't be made to look like a failed bulk send to retry."""
+		if self.flags.get("titan_release"):
+			return
+		stored = frappe.db.get_value(self.doctype, self.name, ["status", "message_id", "bulk_message_reference",
+			"conversation_id"], as_dict=True)
+		if not stored:
+			return
+		if stored.status in (HELD, HELD_REJECTED, SIMULATED):
+			self.status = stored.status
+			self.conversation_id = stored.conversation_id
+		self.message_id = stored.message_id
+		self.bulk_message_reference = stored.bulk_message_reference
+
+	def _refuse_unreleased_send(self):
+		"""BR13: while supervised mode is active, no outgoing message reaches Meta (or the simulation) unless a person
+		sent it in the desk or an approval released it (in-process flags set by the desk). Whatever calls the send:
+		frappe_whatsapp's bulk retry (retry_failed → resend_single_message → send_outgoing), a direct send_outgoing /
+		send_template / notify, or any other code. New messages never get here unreleased: before_insert holds them."""
+		if self.type != "Outgoing" or self.flags.get("titan_by_person") or self.flags.get("titan_release"):
+			return
+		if not _supervised():
+			return
+		frappe.log_error(title="Titan Desk: unapproved WhatsApp send refused (supervised mode)",
+			message=json.dumps({"message": self.name, "bulk_message_reference": self.get("bulk_message_reference"),
+				"user": frappe.session.user}), reference_doctype=self.doctype, reference_name=self.name)
+		frappe.throw("Supervised mode is on: this WhatsApp message can only be sent by approving it in Titan Desk.",
+			frappe.PermissionError, title="Not sent")
+
 	# ---------------------------------------------------------------- send
 	def send_outgoing(self):
+		if self.type == "Outgoing" and (self.message_type != "Template" or not self.message_id):
+			self._refuse_unreleased_send()  # before frappe_whatsapp touches the status
 		super().send_outgoing()
 		if self.type == "Outgoing" and self.flags.get("titan_simulated"):
 			self.status = SIMULATED
 
+	def send_template(self):
+		self._refuse_unreleased_send()
+		return super().send_template()
+
 	def notify(self, data):
 		"""The only call to Meta. In Simulated mode it is skipped; nothing else changes.
+		Supervised mode: refused unless a person or an approval released the message (_refuse_unreleased_send).
 		frappe.flags.titan_wa_accepted is set to this message once Meta (or the simulation) has taken it, so a caller
 		can tell a failed send from a later step that failed after the message went out (desk.decide_approval)."""
+		self._refuse_unreleased_send()
 		if whatsapp_mode() == SIMULATED:
 			self.message_id = self.message_id or f"sim-{frappe.generate_hash(length=10)}"
 			self.flags.titan_simulated = True
@@ -95,14 +165,14 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 			# Already delivered by another path: frappe_whatsapp's WhatsApp Notification sends a template first, then
 			# records it with Meta's id. frappe_whatsapp never sends such a record, so there is nothing to hold.
 			return False
-		from titan_desk.api import supervised_mode_active
-		return supervised_mode_active()
+		return _supervised()
 
 	def frappe_whatsapp_will_not_send(self):
 		"""True exactly when frappe_whatsapp's send_outgoing would not call Meta for this new outgoing message:
 		a template message (before_insert turns a set template into message_type "Template") that already has a
-		message id. A text, media, reaction … message is always sent whatever message_id a client puts on it (BR13)."""
-		return bool(self.message_id) and (bool(self.template) or self.message_type == "Template")
+		message id. A text, media, reaction … message is always sent whatever message_id a client puts on it (BR13).
+		_drop_client_send_state keeps such an id only outside supervised mode (WhatsApp Notification's record)."""
+		return bool(self.message_id) and bool(self.template)
 
 	def _create_held_approval(self):
 		from titan_desk.events import log_event
@@ -117,7 +187,8 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 		a = frappe.get_doc({"doctype": "Titan Reply Approval", "lead": lead, "channel": "WhatsApp", "draft": text or None,
 			"purpose": purpose, "template": self.template or None, "held_message": self.name,
 			"source": self.flags.get("titan_source") or "Supervised hold"})
-		a.insert(ignore_permissions=True)
+		from titan_desk.titan_desk.doctype.titan_reply_approval.titan_reply_approval import desk_write
+		desk_write(a).insert(ignore_permissions=True)
 		log_event("Reply held", lead, {"message": self.name, "template": self.template, "approval": a.name,
 			"to": None if lead else self.to, "reference": None if lead else [self.reference_doctype, self.reference_name]})
 
@@ -127,3 +198,64 @@ class TitanWhatsAppMessage(WhatsAppMessage):
 			if lead:
 				return lead_country(lead)
 		return default_country()
+
+
+def _supervised():
+	from titan_desk.api import supervised_mode_active
+	return supervised_mode_active()
+
+
+class TitanWhatsAppNotification(WhatsAppNotification):
+	"""frappe_whatsapp's WhatsApp Notification (doc-event, scheduled and call_trigger_notifications sends) posts its
+	template straight to Meta in notify(). While supervised mode is active (BR13) that send is held instead: an outgoing
+	WhatsApp Message is created with the same template, parameters, number and reference and no message id, so
+	TitanWhatsAppMessage holds it and creates its approval (one approval = one message, BR5). Nothing reaches Meta.
+	Outside supervised mode nothing changes."""
+
+	def notify(self, data, doc_data=None):
+		if not _supervised():
+			return super().notify(data, doc_data)
+		return self._hold(data, doc_data)
+
+	def _hold(self, data, doc_data=None):
+		tpl = data.get("template") or {}
+		components = tpl.get("components") or []
+		body = next((c for c in components if c.get("type") == "body"), None)
+		params = [cstr(p.get("text")) for p in (body or {}).get("parameters") or [] if p.get("type") == "text"]
+		attach = None
+		for c in components:
+			if c.get("type") == "header":
+				for p in c.get("parameters") or []:
+					attach = attach or (p.get(p.get("type")) or {}).get("link")
+		account = self.whatsapp_account
+		if not account:
+			from frappe_whatsapp.utils import get_whatsapp_account
+			acc = get_whatsapp_account(account_type="outgoing")
+			account = acc.name if acc else None
+		content_type = (self.get("content_type") or "text").lower()
+		options = (frappe.get_meta("WhatsApp Message").get_field("content_type").options or "").split("\n")
+		msg = frappe.get_doc({"doctype": "WhatsApp Message", "type": "Outgoing", "to": data.get("to"),
+			"message": self._preview(params), "message_type": "Template", "use_template": 1, "template": self.template,
+			"content_type": content_type if content_type in options else "text",
+			"body_param": json.dumps({str(i + 1): v for i, v in enumerate(params)}) if params else None,
+			"template_parameters": json.dumps(params) if params else None, "attach": attach,
+			"whatsapp_account": account})
+		if doc_data:
+			msg.reference_doctype, msg.reference_name = doc_data.get("doctype"), doc_data.get("name")
+			msg.flags.titan_reference = (msg.reference_doctype, msg.reference_name)
+		msg.flags.titan_source = f"WhatsApp Notification: {self.name}"[:140]
+		msg.insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": "WhatsApp Notification Log", "template": self.template,
+			"meta_data": {"held_for_approval": msg.name, "status": msg.status}}).insert(ignore_permissions=True)
+		# "Set property after alert" is not applied: nothing was sent yet.
+		frappe.msgprint("WhatsApp message held for approval in Titan Desk (supervised mode)", indicator="orange", alert=True)
+		return msg
+
+	def _preview(self, params):
+		"""The template text as the customer would read it, so the approver sees it (draft of the approval)."""
+		from titan_desk.wa_templates import PLACEHOLDER
+		body = frappe.db.get_value("WhatsApp Templates", self.template, "template") or ""
+		def sub(m):
+			i = int(m.group(1)) - 1
+			return params[i] if 0 <= i < len(params) else m.group(0)
+		return PLACEHOLDER.sub(sub, body) or f"Template {self.template}"
