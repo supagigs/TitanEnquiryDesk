@@ -1337,18 +1337,25 @@ def unignore(message):
 
 @frappe.whitelist()
 def get_history(lead, limit=20):
-	"""G11, for FlowForge: the last `limit` WhatsApp messages in both directions, oldest first.
-	Held or rejected supervised-mode messages were never sent and are left out."""
+	"""G11, for FlowForge: the last `limit` messages in both directions, WhatsApp and email (owner, 7 Dec 2026), oldest
+	first; each row says its channel. Held or rejected supervised-mode messages were never sent and are left out."""
 	require_lead_access(lead)
 	limit = min(max(cint(limit) or 20, 1), 200)
-	if not _has(WA):
-		return []
-	rows = frappe.get_all(WA, filters={"reference_doctype": "CRM Lead", "reference_name": lead, "status": ["not in", [HELD, HELD_REJECTED]]},
-		fields=["name", "type", "message", "template", "creation", "attach", "content_type", "titan_ignored"], order_by="creation desc", limit=limit)
-	return [{"name": r.name, "channel": "WhatsApp", "at": r.creation, "direction": "out" if r.type == "Outgoing" else "in",
-		"text": r.message or (r.template and f"[Template: {r.template}]") or "", "original": None,
-		"attach_type": (r.content_type or "document") if r.attach else None, "caption": (r.message or None) if r.attach else None,
-		"ignored": bool(r.titan_ignored)} for r in reversed(rows)]
+	rows = []
+	if _has(WA):
+		for r in frappe.get_all(WA, filters={"reference_doctype": "CRM Lead", "reference_name": lead, "status": ["not in", [HELD, HELD_REJECTED]]},
+				fields=["name", "type", "message", "template", "creation", "attach", "content_type", "titan_ignored"], order_by="creation desc", limit=limit):
+			rows.append({"name": r.name, "channel": "WhatsApp", "at": r.creation, "direction": "out" if r.type == "Outgoing" else "in",
+				"text": r.message or (r.template and f"[Template: {r.template}]") or "", "original": None, "subject": None,
+				"attach_type": (r.content_type or "document") if r.attach else None, "caption": (r.message or None) if r.attach else None,
+				"ignored": bool(r.titan_ignored)})
+	for c in frappe.get_all("Communication", filters={"reference_doctype": "CRM Lead", "reference_name": lead, "communication_medium": "Email"},
+			fields=["name", "subject", "content", "sent_or_received", "creation", "has_attachment"], order_by="creation desc", limit=limit):
+		rows.append({"name": c.name, "channel": "Email", "at": c.creation, "direction": "out" if c.sent_or_received == "Sent" else "in",
+			"text": frappe.utils.strip_html(c.content or "")[:4000], "original": None, "subject": c.subject,
+			"attach_type": "document" if c.has_attachment else None, "caption": None, "ignored": False})
+	rows.sort(key=lambda x: get_datetime(x["at"]))
+	return rows[-limit:]
 
 
 # ---------------------------------------------------------------- Follow-ups

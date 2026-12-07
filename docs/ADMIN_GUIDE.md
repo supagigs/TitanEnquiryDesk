@@ -60,7 +60,7 @@ FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the F
 
 1.1.0 calls for FlowForge (the 1.0 calls keep working):
 - `create_approval(lead, options=[{label, text}], channel, flowforge_run_id, purpose, contains_price)`: up to three options (Short / Standard / Detailed); a `purpose` with no text proposes that purpose's template. The single `draft` form still works.
-- `mark_ignored(message, reason)` and `unignore(message)` (G4); `get_history(lead, limit)` for conversation context (G11).
+- `mark_ignored(message, reason)` and `unignore(message)` (G4); `get_history(lead, limit)` for conversation context, WhatsApp and email in time order (G11).
 - `titan_desk.knowledge.list_knowledge(modified_since)` for FlowForge's own search index (G7); `get_for_automation` adds keywords, owner, review date, source and the item catalogue fields.
 - `titan_desk.api.get_automation_settings` adds each salesperson's timing, templates by purpose, test numbers, company details, escalation managers (resolved to users) and the knowledge review interval.
 - Supervised mode: while it is active, any outgoing WhatsApp message not sent by a person in the desk is held (status *Held*) as an approval and sent only when approved.

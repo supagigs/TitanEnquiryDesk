@@ -454,13 +454,22 @@ class TestV110A(IntegrationTestCase):
 		frappe.set_user(self.sales)
 		h = desk.get_history(l)
 		self.assertEqual([x["direction"] for x in h], ["in", "out", "in"])
-		self.assertEqual(set(h[0]), {"name", "channel", "at", "direction", "text", "original", "attach_type", "caption", "ignored"})
+		self.assertEqual(set(h[0]), {"name", "channel", "at", "direction", "text", "original", "subject", "attach_type", "caption", "ignored"})
 		self.assertEqual((h[2]["attach_type"], h[2]["caption"]), ("image", "drawing"))
 		self.assertIsNone(h[0]["attach_type"])
 		self.assertEqual([x["text"] for x in desk.get_history(l, 2)], ["second", "drawing"])
 		c = desk.get_conversation(l)
 		m = [x for x in c["messages"] if x["name"] == photo.name][0]
 		self.assertEqual((m["attach"], m["content_type"], m["caption"]), ("/private/files/v110a.jpg", "image", "drawing"))
+		# Emails are part of the history too (owner, 7 Dec 2026), in time order with their channel.
+		frappe.set_user("Administrator")
+		frappe.get_doc({"doctype": "Communication", "communication_medium": "Email", "sent_or_received": "Received",
+			"subject": "RFQ flanges", "content": "<p>Please quote 40 flanges</p>", "reference_doctype": "CRM Lead",
+			"reference_name": l}).insert(ignore_permissions=True)
+		frappe.set_user(self.sales)
+		h = desk.get_history(l)
+		self.assertEqual((h[-1]["channel"], h[-1]["direction"], h[-1]["subject"], h[-1]["text"]), ("Email", "in", "RFQ flanges", "Please quote 40 flanges"))
+		self.assertEqual([x["channel"] for x in h], ["WhatsApp", "WhatsApp", "WhatsApp", "Email"])
 		mine_not = self.lead("HistNot", owner=self.sales2)
 		self.assertRaises(frappe.PermissionError, desk.get_history, mine_not)
 
