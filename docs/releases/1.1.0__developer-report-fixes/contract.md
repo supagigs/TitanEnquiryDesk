@@ -1,223 +1,95 @@
-# FlowForge builder's guide for Titan Desk 1.1.0
+# FlowForge requirements for Titan Desk 1.1.0
 
 Status: **for owner approval, together with [plan.md](plan.md).** Internal (Renocrew).
-The standing desk–FlowForge contract up to 1.0.1 is [../1.0.0__flowforge-settings-layer/contract.md](../1.0.0__flowforge-settings-layer/contract.md); this file adds what 1.1.0 changes.
 
-**What this is.** A guide for the person building Titan's workflows, agents and skills in FlowForge. It says what each one must do, what it reads and writes, and how to know it works.
+## 1. Purpose and scope
 
-**What this is not.**
-- It asks for **no changes to FlowForge's own code**. Everything here is built from what the platform already offers: triggers, document actions, HTTP calls, code steps, AI agents with skills, loops, switches, waits and error paths. If a step has a different name in the builder, use the equivalent.
-- It also doesn't cover Titan Desk's code; that's in the plan.
-- Calls marked **(1.1.0)** exist only once Titan Desk 1.1.0 is deployed. Calls marked **(now)** work on the live 1.0.1.
+This document states **what** Titan's automations in FlowForge must achieve once Titan Desk 1.1.0 is in place. It is a business requirements specification for the person building those automations. It does not say how to build them, and it asks for no change to FlowForge itself.
 
----
+- **In scope:**
+  - handling new enquiries, customer replies on WhatsApp and email, follow-ups and escalation hand-off;
+  - use of Titan's knowledge;
+  - Zoho lead sync;
+  - recording approval outcomes.
+- **Out of scope:** changes to the FlowForge platform, and the internal design of workflows, agents and prompts (the builder's choice).
 
-## 1. Ground rules for every workflow
+Titan Desk is where sales work, where business rules are set, and where every message to a customer is approved and sent. FlowForge runs the automation behind it.
 
-1. **Titan Desk is the single source of rules and data.** Read business hours, follow-up timing, templates, supervised mode and test numbers from Titan Desk on every run. Don't keep a copy in FlowForge.
-2. **Act only on leads that are handed to the AI.** Before any customer-facing step, the lead must have `titan_ai_status = "Active"`, must not be archived (`titan_archived = 0`, 1.1.0), and must not be Won or Lost. Otherwise end the run quietly. A person is in charge.
-3. **Never contact a customer directly with AI text that needs a person.** Replies go to Titan Desk as approvals (`create_approval`), not through FlowForge's own Approval step. Sales then decides in one place: the Approvals page or the Inbox. During supervised mode, Titan Desk holds any automated WhatsApp message as an approval anyway (1.1.0); design for that and don't send twice.
-4. **Never quote prices, discounts, stock, production or delivery dates, and never confirm orders or quotations.** Prices from the knowledge base are internal. A reply that mentions a price must go to approvals and be marked so.
-5. **One run, one ID.** Pass the FlowForge run ID as `flowforge_run_id` wherever the desk accepts it. A retried run must not create a second approval or message.
-6. **English for sales, original for the record.** Whatever you write to the lead (enquiry, captured details, summary), write the English version **and** the original wording (1.1.0).
-7. **Use the FlowForge API user.** All calls to Titan Desk use the dedicated FlowForge user with the **Titan Desk Admin** role. Titan Desk marks its changes as "Automation" in the lead's activity trail.
-8. **Fail loudly, not silently.** Every workflow has an error path. Log the run, leave the lead unchanged, and notify the admin. Never send a half-built message.
-9. **Test leads are real runs.** Leads from the test numbers (`titan_is_test = 1`, 1.1.0) go through the same workflows. Don't special-case them, except that Zoho sync skips them, and notifications for them go only to Titan Desk Admins (sales users never see test leads).
-10. **Name and tag workflows so the desk can list them.** Name each Titan workflow with its ID and purpose (for example "WF-T02 Customer replied on WhatsApp") and tag it **Titan**. Do the same for the agents. Titan Desk's FlowForge page (plan G14) shows workflows with that tag: name, trigger, last run, success rate and failures.
+## 2. General requirements
 
----
+| ID | Requirement |
+|---|---|
+| GR1 | **One source of rules.** Every automated action follows the rules as currently set in Titan Desk: business hours, follow-up timing (company default and each salesperson's own), templates by purpose, supervised mode, response target and test numbers. A change made in Titan Desk takes effect without any change in FlowForge. |
+| GR2 | **Act only when the AI is in charge.** The automation acts on a lead only while the lead is handed to the AI, is not archived, and is not won or lost. It stops as soon as a person takes over, pauses the AI, or the lead is escalated. |
+| GR3 | **People approve what customers receive.** The automation never sends a message to a customer by itself. Every welcome, reply and follow-up is proposed to sales in Titan Desk, and sales decide what is sent. |
+| GR4 | **Commercial limits.** The automation never quotes prices or discounts, never states stock, production or delivery dates, and never confirms orders or quotations. Questions about these go to sales. Prices in the knowledge base are for internal use only; a proposed reply that mentions a price is clearly marked as such. |
+| GR5 | **No duplicates.** A repeated or retried automation never produces a second proposal or message for the same customer event. |
+| GR6 | **English for sales, original kept.** Everything the automation records about an enquiry (the enquiry text, captured details, summary) is available in English for sales, with the customer's original wording kept for reference. |
+| GR7 | **Traceable.** Changes made by the automation are recorded as made by the automation, separately from changes made by people. |
+| GR8 | **Visible failures.** If an automation fails, it changes nothing on the lead, sends nothing, and the failure is visible to admins. A failure on one lead never stops the handling of other leads. |
+| GR9 | **Test leads.** Leads from Titan's test numbers are handled exactly like real leads, are visible only to Titan Desk admins (including any notifications), and are never synced to Zoho. |
+| GR10 | **Identifiable.** Each Titan automation has a stable ID and a clear name, so Titan Desk can show its status, last run, success rate and failures. |
 
-## 2. What Titan Desk offers FlowForge
+## 3. Functional requirements
 
-| Need | Call or document | When |
-|---|---|---|
-| Rules: business hours, follow-up intervals and maximum, each salesperson's own timing, supervised mode and end date, automation sources, templates by purpose with placeholder mapping, test numbers, company website and email | `GET titan_desk.api.get_automation_settings` | now; timing, templates, test numbers and company details from 1.1.0 |
-| Is the lead inside WhatsApp's 24-hour window? | `titan_desk.desk.in_session_window(lead)` | now |
-| Recent conversation, both directions, with attachment type, caption, English/original and the ignored flag | `titan_desk.desk.get_history(lead, limit=20)` | 1.1.0 |
-| Save captured requirement details (the desk recalculates the %) | Update CRM Lead `titan_product_line`, `titan_spec_json` (English) and `titan_spec_original_json` | Fields now; the original field and automatic % from 1.1.0 |
-| Enquiry and summary | CRM Lead `titan_enquiry_message` (English), `titan_enquiry_original`, `titan_ai_summary` (English), `titan_summary_original`, `titan_source_ref`, `titan_country` | English fields now; original fields 1.1.0 |
-| Temperature and escalation | CRM Lead `lead_temperature` (Hot/Warm/Cold); `titan_escalation_reason` (one of the reasons in section 6) | now |
-| Propose a reply with up to three options | `POST titan_desk.desk.create_approval(lead, options=[{label, text}], channel, flowforge_run_id, purpose, contains_price)` | 1.1.0. The single-`draft` form works now and stays supported |
-| Mark a message as ignorable | `POST titan_desk.desk.mark_ignored(message, reason)` | 1.1.0 |
-| Knowledge for answers: entries, keywords, audience, linked ERPNext items with the Titan catalogue fields, specs, stock and internal prices | `GET titan_desk.knowledge.get_for_automation(item_code, query, product_line)` | now; keywords, audience and catalogue fields 1.1.0 |
-| Everything in the knowledge base changed since a time (for your own index) | `GET titan_desk.knowledge.list_knowledge(modified_since)` | 1.1.0 |
-| Create or update leads from Zoho | `titan_desk.zoho.upsert_lead_from_zoho(z)` (idempotent on `zoho_id`) | now |
-| React to desk activity | DocType events on **Titan Desk Event** (`event` = Message in, Escalated, Escalation ended, AI resumed, Approval decided, Archived …) | now; new event names 1.1.0 |
+### FR1 New enquiry: intake and welcome
+For each new lead from a source set for automation in Titan Desk:
+1. The enquiry is available in English, with the original kept.
+2. The product line is identified; the requirement details the customer has given are captured against that product line's requirement sheet; the lead is rated Hot, Warm or Cold; and a short summary is written.
+3. A welcome message is proposed to sales. When WhatsApp only allows a template, the proposal uses the template set for "Welcome" in Titan Desk.
+4. No follow-up is scheduled at intake.
 
-Titan Desk itself handles these, so don't build them in FlowForge:
-- Sending approved replies, and switching to the chosen template outside the window.
-- Pausing and resuming the AI.
-- Clearing escalation reasons.
-- The requirement %.
-- The audit trail.
-- Test-lead flags.
-- Archiving.
-- The escalation response-time dashboard.
+Leads from other sources are left to sales.
 
----
+### FR2 Customer replies on WhatsApp
+For each incoming customer message:
+1. **Not a real customer message.** Promotions, broadcasts, WhatsApp system notices, automatic replies and spam are marked as ignored, with the reason, and nothing else happens. When it is unclear, the message is treated as a real customer message.
+2. **Lead not with the AI.** If the lead is not handed to the AI, nothing else happens; sales see the message in Titan Desk.
+3. **Grouped messages.** Messages a customer sends in quick succession, such as a photo followed by a question, are treated as one.
+4. **Photos and documents** are taken into account, together with their captions.
+5. **Updating the lead.** The requirement details, product line, Hot/Warm/Cold rating and summary are updated in English, with the original kept.
+6. **Escalation.** The automation decides whether a person is needed, with one reason from section 4. A photo with a question or problem always needs a person. When a person is needed, no reply is proposed.
+7. **Next reply.** Otherwise, the next reply is proposed to sales as **three options**: Short, Standard and Detailed. Each asks for at most two missing details.
 
-## 3. Agents
+### FR3 Follow-ups
+1. Leads that are due are followed up at the times set in Titan Desk, using the lead owner's own timing where set, and only within business hours.
+2. A lead receives no more follow-ups than the maximum set.
+3. Each follow-up is proposed to sales:
+   - as three options while free text is allowed;
+   - otherwise, using the template set for "Follow-up".
 
-Each agent has a prompt, a model (Gemini on Titan's key), its skills, and a **fixed JSON output** that the workflow checks before using it. Any output that fails the check goes to the error path.
+### FR4 Escalation hand-off
+1. When a lead is escalated, the assigned salesperson is notified with the reason and the summary.
+2. If nobody responds within the response target set in Titan Desk, the managers are notified.
+3. The automation does not change the lead's status, owner or escalation reason; Titan Desk manages those.
+4. When the escalation ends and the lead is handed back to the AI, any customer message still unanswered is handled as in FR2.
 
-### A1 Enquiry Qualifier
+### FR5 Email enquiries
+Incoming enquiry emails are handled as in FR1 and FR2, and replies are proposed for email. There is no 24-hour limit for email.
 
-- **Reads:** the conversation history (S4), the lead's product line and its spec template, and knowledge (S3).
-- **Does:**
-  - picks the product line;
-  - fills the template's fields from what the customer said, in English, keeping the customer's wording as the original;
-  - sets Hot, Warm or Cold;
-  - decides whether a person is needed and why;
-  - writes a two-line summary.
-- **Output:**
-```json
-{
-  "product_line": "Flange",
-  "spec": {"material_grade": {"en": "ASTM A105", "orig": "A105"}, "quantity": {"en": "40 pieces", "orig": "40 nos"}},
-  "temperature": "Hot",
-  "escalate": true,
-  "escalation_reason": "Asked for price",
-  "summary": {"en": "...", "orig": "..."},
-  "missing_fields": ["pressure_class", "required_by"]
-}
-```
-- **Rules:**
-  - Field keys are the spec template's field names. Never invent fields.
-  - Only fill a value the customer actually gave; never guess.
-  - Hot means a clear buying signal: a quantity plus a timeline, a PI/PO request or an urgent order. Cold means no buying intent (student, job seeker, vendor pitch).
-  - `escalation_reason` must be one of the reasons in section 6.
+### FR6 Use of Titan's knowledge
+1. Answers draw only on Titan's own knowledge in Titan Desk (FAQs, product notes, documents, policies) and the ERPNext catalogue.
+2. Entries marked internal are never quoted or sent to customers.
+3. Relevant knowledge is found by meaning, not only by exact words. This includes Hinglish and different wording of the same question.
+4. Changes to the knowledge base or catalogue are reflected in answers within 30 minutes.
 
-### A2 Reply Writer
+### FR7 Zoho lead sync
+1. Leads are created or updated from Zoho without creating duplicates.
+2. The customer's country is carried over when Zoho has it, and the enquiry text is kept as received.
+3. Test leads are never sent to Zoho.
 
-- **Reads:** the history, A1's output, knowledge (S3) and the company details.
-- **Does:** writes the next message as **three options**: Short (one line), Standard (two or three lines) and Detailed (full context). Each asks for at most two of the `missing_fields`, in the customer's language register, with English as the default.
-- **Output:** `{"options":[{"label":"Short","text":"..."},{"label":"Standard","text":"..."},{"label":"Detailed","text":"..."}],"contains_price":false}`
-- **Guardrails:** these are checked in the workflow, not just in the prompt.
-  - No prices, discounts, stock, delivery or production dates, and no order or quotation confirmations.
-  - If the customer asked for any of these, the reply says the sales team will respond, and A1 must already have escalated.
-  - Answers from the knowledge base use only entries with `customer_facing = 1`.
+### FR8 Approval outcomes
+For every proposal, the outcome is recorded so the quality of proposals can be reviewed:
+- which option sales chose;
+- whether they edited it;
+- or that they rejected it, and the reason.
 
-### A3 Message Classifier
+### FR9 Supervised mode
+During the supervised period set in Titan Desk, every automated message waits for approval. Titan Desk enforces this. The automation must work correctly under it and must not try to send the same message another way.
 
-- **Reads:** one incoming message, its attachment type and caption.
-- **Does:** decides whether the message is a normal customer message, or should be **ignored** (promotion, broadcast, WhatsApp system notice, automated auto-reply, spam). It also flags "photo + question" and "document received".
-- **Output:** `{"ignore":false,"ignore_reason":null,"media_note":"Photo of worn CFA auger teeth","needs_human_media":true}`
-- **Rule:** when unsure, don't ignore. Sales can always un-ignore, but a missed customer message is worse.
+## 4. Escalation reasons
 
-### A4 Translator (skill-only agent)
-
-- Turns Hinglish, Hindi or Marathi into plain English for sales.
-- Keeps numbers, units, grades and standards exactly as written; for example "40 nos" becomes "40 pieces", but "A105" stays "A105".
-- Returns `{"en":"...","orig":"..."}`. If the text is already English, `en` equals `orig`.
-
-### A5 Contact Deduper (existing, custom, no AI)
-
-Unchanged. It matches on the phone number (now stored with its country code), email and company, so copies of the same enquiry from IndiaMART, Ads and the website become one lead.
-
----
-
-## 4. Skills
-
-| Skill | What it does | Built with |
-|---|---|---|
-| S1 Translate | Calls A4 for a piece of text; used for the enquiry, spec values and summary | Agent call |
-| S2 Read automation settings | Fetches `get_automation_settings` once per run and passes it on; never cached between runs | HTTP to Titan Desk |
-| S3 Search knowledge by meaning | Searches FlowForge's own embedding index of the knowledge base (built by W6). Returns the top entries with `customer_facing` and links, and the matching ERPNext items with the Titan catalogue fields. Prices are returned only flagged internal | Embedding store in FlowForge + `get_for_automation` for item details |
-| S4 Get conversation | `get_history(lead, 20)`; ignored messages are left out of what goes to the agents | HTTP to Titan Desk |
-| S5 Save qualification | Writes A1's output to the lead in one update: product line, `titan_spec_json` (en), `titan_spec_original_json` (orig), temperature, summary (en/orig), escalation reason if escalating | Doc action: update CRM Lead |
-| S6 Propose reply | `create_approval(lead, options, channel, flowforge_run_id, purpose, contains_price)` | HTTP to Titan Desk |
-| S7 Check eligibility | Lead is Active, not archived, not Won/Lost; message not ignored. Returns go or no-go with the reason | Doc action: get CRM Lead + code step |
-
----
-
-## 5. Workflows
-
-The IDs follow the existing FlowForge workflows; **changed** and **new** say what this release needs.
-
-### W1 New enquiry: intake and welcome (WF-T01, changed)
-
-- **Trigger:** DocType event, CRM Lead, after insert.
-- **Steps:**
-  1. Run S7. If the lead isn't Active (its source isn't an automation source), stop.
-  2. Run S1 on `titan_enquiry_message`. Write `titan_enquiry_message` (en) and `titan_enquiry_original`.
-  3. Run A1 on the enquiry, then S5.
-  4. The welcome message:
-     - Inside the 24-hour window, or for email: A2 → S6 with `purpose = "Welcome"`.
-     - Outside the window, which is normal for portal leads: S6 with `purpose = "Welcome"` and no options. Titan Desk proposes the template set as "Welcome" on its WhatsApp page, with its placeholders filled.
-- **Must not:** send the welcome itself, or set a follow-up date (the desk schedules the first follow-up after the first outbound message).
-- **Done when:** a new IndiaMART lead shows English and original enquiry text, a requirement %, Hot/Warm/Cold, and one welcome approval in Titan Desk. A lead from another source gets none of this.
-
-### W2 Customer replied on WhatsApp (WF-T02, changed: core workflow)
-
-- **Trigger:** DocType event, WhatsApp Message, after insert, `type = Incoming`. This fires for Simulated messages too from 1.1.0.
-- **Steps:**
-  1. A3 on the message. If `ignore`, call `mark_ignored(message, reason)` and stop.
-  2. S7. If the lead isn't Active, stop: a person is handling it. The desk has already shown the message in the Inbox.
-  3. Wait 60 seconds and collect any further messages from the same customer. People often send a photo first and the question right after.
-  4. S4, then S1 on the new messages.
-  5. A1, then S5. If `escalate`, S5 writes the reason. Titan Desk then puts the AI on hold, assigns the lead and logs it, so stop here.
-  6. Otherwise, A2, then S6 with `purpose = "Reply"` and `contains_price` from A2.
-- **Media:** frappe_whatsapp stores the photo or document on the message (`attach`). Pass A3's `media_note` and the caption to A1. A photo plus a question escalates as "Photo + query".
-- **Done when:** a Hinglish reply with a missing quantity updates the requirement sheet in English and creates one approval with three options. A "rate kya hai?" message escalates as "Asked for price" with no approval. A broadcast promotion is greyed out as ignored and does nothing else.
-
-### W3 Follow-up scheduler (WF-T03, changed)
-
-- **Trigger:** schedule, every 15 minutes, only inside business hours **as read from S2**. Don't put hours in the trigger.
-- **Steps:**
-  1. S2.
-  2. Get the leads that are due: AI Active, not archived, `titan_next_followup` ≤ now, follow-up count < the maximum (from S2, or the owner's own preference).
-  3. Loop over each lead, with its own error path so one failure doesn't stop the others:
-     - S7;
-     - inside the window: A2, then S6 with `purpose = "Follow-up"`;
-     - outside the window: S6 with `purpose = "Follow-up"` and no options, so the desk proposes the Follow-up template.
-  4. Set the lead's next follow-up from the owner's intervals.
-- **Done when:** changing a salesperson's intervals in Titan Desk changes when their leads are followed up, with nothing to edit in FlowForge.
-
-### W4 Hot lead or escalation: hand to sales (WF-T04, changed)
-
-- **Trigger:** DocType event, Titan Desk Event, `event = Escalated`.
-- **Steps:**
-  1. Notify the assigned salesperson in Frappe's bell: reason, summary and a link to the Inbox chat.
-  2. If nobody responds within the response target from S2 (default 5 minutes), notify the managers.
-- **Must not:**
-  - pause the AI, assign the lead or clear reasons (Titan Desk does that);
-  - write "Reply rejected" or anything else into `titan_escalation_reason`;
-  - clear the reason itself. It ends when sales marks it handled, resumes the AI, or replies with "AI keeps handling" ticked.
-- **Resume:** listen for the Titan Desk Events "AI resumed" and "Escalation ended". If the customer's last message is still unanswered, run W2 from step 4 for that lead.
-
-### W5 Email enquiries (WF-T05, changed)
-
-Same as W2, with these differences:
-- **Trigger:** Communication, received.
-- **Steps:** A4 on the body, A1, S5, then A2 → S6 with `channel = "Email"`. There's no 24-hour window for email.
-- **Known issue:** the "Retrying" health warning in the current workflow must be cleared. Find the failing step and add an error path.
-
-### W6 Knowledge index refresh (new)
-
-- **Trigger:** schedule, every 30 minutes. Optionally also a DocType event on Titan Knowledge Entry and ERPNext Item, on update.
-- **Steps:**
-  1. `list_knowledge(modified_since = last run)`.
-  2. For each entry or item: build its text (title, content, keywords, audience; for items, the name, group and Titan catalogue fields).
-  3. Create its embedding and upsert it into FlowForge's index. Remove inactive or deleted entries.
-- **Done when:** S3 finds "kitne din mein delivery" under the delivery-time FAQ, and finds "EN19 shaft" under the EN19 / 4140 item.
-
-### W7 Zoho sync (existing)
-
-Unchanged, except:
-- skip leads with `titan_is_test = 1`;
-- set `titan_country` when Zoho has a country;
-- write the original enquiry text as received (W1 translates it).
-
-### W8 Approval outcome (new, small)
-
-- **Trigger:** DocType event, Titan Desk Event, `event = Approval decided`.
-- **Steps:** record the outcome for the run (approved option, edited or not, rejected with reason) for quality tracking. Nothing is sent from FlowForge; Titan Desk has already sent the approved message.
-
----
-
-## 6. Escalation reasons (fixed list)
-
-Use these labels exactly. They feed the Escalations card on Today and match Titan Desk's own keyword rules.
+Only these reasons are used. They match Titan Desk's own escalation rules and feed the escalation dashboard.
 
 | Reason | When |
 |---|---|
@@ -226,42 +98,54 @@ Use these labels exactly. They feed the Escalations card on Today and match Tita
 | Complaint | Quality problem, rejection or dissatisfaction |
 | Drawing to review | A drawing or technical document received |
 | Photo + query | A photo followed by a question or problem |
-| PI / PO requested | A proforma invoice or purchase order is mentioned |
+| PI / PO requested | A proforma invoice or purchase order mentioned |
 | Custom engineering | Non-standard design, special grade or a tolerance outside the catalogue |
-| Hot lead | A1 sets Hot (Titan Desk's rule also fires on this) |
+| Hot lead | The lead is rated Hot |
 
-If a new reason is needed, add it to Titan Desk's escalation rules first, then here.
+A new reason is added to Titan Desk's rules first, then to this list.
 
----
+## 5. Information the automation must provide for each lead
 
-## 7. Testing
+- **Enquiry:** in English and in the original wording.
+- **Product line.**
+- **Requirement details:** for that product line's requirement sheet, in English and in the original wording.
+- **Rating:** Hot, Warm or Cold.
+- **Summary:** short, in English and in the original wording.
+- **Escalation reason:** when a person is needed.
+- **Proposed replies:**
+  - three options, or the purpose of the template to use;
+  - with a note when a reply mentions a price.
+- **Ignored messages:** the reason a message was ignored.
 
-- **Simulated mode (Titan Desk 1.1.0):** set WhatsApp mode to Simulated. Simulated incoming and outgoing messages fire the same triggers as real ones; only the call to Meta is skipped. Use the Inbox's "Simulate incoming" (managers).
-- **Test numbers:** add the team's phones to Test phone numbers. Their leads are marked Test: they're left out of counts and the Approvals badge, and an admin can delete or reset them with all their records.
-- **Scenarios to pass before go-live:**
-  1. New IndiaMART lead → welcome approval with the template preview (outside the window).
-  2. Hinglish reply with the quantity → English requirement sheet, % updates in the Inbox **and** the Pipeline, one approval with three options.
-  3. "Rate kya hai?" → escalated "Asked for price", no approval, the salesperson is notified, and the managers after 5 minutes.
-  4. A photo, then "same chahiye" → escalated "Photo + query"; the photo shows in the chat.
-  5. A promotion broadcast → ignored and greyed; no run beyond A3.
-  6. Sales replies with "AI keeps handling" ticked → the escalation ends; the next customer message is handled by W2.
-  7. Follow-up due outside the window → Follow-up template approval, filled preview.
-  8. Supervised mode on → nothing reaches the customer without approval, even if a workflow sends directly by mistake.
-  9. The same run retried → no second approval.
-  10. A knowledge question in Hinglish → the answer uses only a customer-facing entry; any price goes to approval with `contains_price = true`.
+## 6. Acceptance criteria
 
----
+All of these are checked in Titan Desk's Simulated mode with test numbers, then for one week live under supervised mode.
 
-## 8. Order of switch-over
+1. A new IndiaMART lead shows the enquiry in English and the original, a requirement %, a Hot/Warm/Cold rating, and one welcome proposal. Outside the 24-hour window, that proposal shows the Welcome template preview.
+2. A Hinglish reply with a quantity updates the requirement sheet in English. The % updates in both the Inbox and the Pipeline, and one proposal with three options appears.
+3. "Rate kya hai?" escalates as "Asked for price" with no proposal. The salesperson is notified, and the managers once the response target passes.
+4. A photo followed by "same chahiye" escalates as "Photo + query", and the photo is visible in the chat.
+5. A promotional broadcast is greyed out as ignored and causes nothing else.
+6. After sales reply and hand the lead back to the AI, the customer's next message is handled automatically.
+7. A follow-up due outside the 24-hour window becomes a proposal using the Follow-up template.
+8. During supervised mode, nothing reaches a customer without approval.
+9. Repeating the same event produces no second proposal.
+10. A knowledge question in Hinglish is answered from a customer-facing entry only. A reply containing a price is marked as such and waits for approval.
+11. A change to a salesperson's follow-up timing in Titan Desk changes when their leads are followed up, with no change in FlowForge.
+12. Test leads never appear for sales users and are never sent to Zoho.
 
-1. Titan Desk 1.1.0 is deployed. The existing workflows keep working: the single-draft `create_approval` is still accepted.
-2. Build W6 and S3. Index the knowledge base.
-3. Change W2 and W1 (options, English/original, A3), then W3 (timing from Titan Desk, templates), then W4, W5, W7 and W8.
-4. Run the scenarios in Simulated mode with test numbers, then for a week in Live mode under supervised mode.
-5. Remove the temporary workarounds (the three separate "Option A/B/C" approvals, the translation stored in an extra field, clearing the reason inside the reply workflow, the hello_world fallback template).
+## 7. Dependencies
 
-## 9. Open items
+- **Titan Desk 1.1.0** must be deployed first. It provides:
+  - approval proposals with three options and with template purposes;
+  - templates by purpose;
+  - marking messages as ignored;
+  - the conversation history;
+  - the knowledge base contents;
+  - follow-up timing per salesperson;
+  - the test-lead flag;
+  - storage for English and original text.
 
-- An approved WhatsApp template is needed at Meta for each purpose: Welcome, Follow-up, Quote reminder and Late reply.
-- The company website is pending (used in templates and greetings).
-- The embedding model and index store inside FlowForge are the builder's choice. Use Titan's Gemini key, and record the choice here once made.
+  Until it is deployed, today's automations keep working.
+- **Meta-approved WhatsApp templates** are needed for each purpose: Welcome, Follow-up, Quote reminder and Late reply.
+- **Titan's company website** is still to be confirmed (used in templates and greetings).

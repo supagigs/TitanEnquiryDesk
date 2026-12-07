@@ -29,4 +29,4 @@ The desk works without FlowForge. FlowForge plugs in through documents and funct
 
 ## Planned for 1.1.0
 
-See the builder's guide [../1.1.0__developer-report-fixes/contract.md](../1.1.0__developer-report-fixes/contract.md): approvals with options and purposes, conversation history, ignored messages, English/original fields, knowledge listing for FlowForge's own search index, and timing read from Titan Desk.
+See the FlowForge requirements for 1.1.0 [../1.1.0__developer-report-fixes/contract.md](../1.1.0__developer-report-fixes/contract.md): what the automations must achieve with Titan Desk 1.1.0 (approval proposals with options and template purposes, English and original text, ignored messages, knowledge found by meaning, timing read from Titan Desk).

@@ -3,7 +3,7 @@
 Status: **plan for owner approval. No code changes yet.**
 Audience: Renocrew only (internal). A client-facing summary can be made from it later.
 Source: *Titan Desk — Issues, Probable Causes and Recommendations* (07-Dec-2026, titansteelengineers.frappe.cloud, live version 1.0.1).
-Companion documents: [contract.md](contract.md) (FlowForge builder's guide: what FlowForge must do), the source [developer report](research/developer-report/report.md), and the UI prototype in the repo's [prototype/](../../../prototype/) folder (also published as the Titan Enquiry Desk artifact).
+Companion documents: [contract.md](contract.md) (FlowForge requirements: what the automations must achieve), the source [developer report](research/developer-report/report.md), and the UI prototype in the repo's [prototype/](../../../prototype/) folder (also published as the Titan Enquiry Desk artifact).
 
 ## 1. How to read this plan
 
@@ -13,7 +13,7 @@ Companion documents: [contract.md](contract.md) (FlowForge builder's guide: what
   - **CR** (change request) means new or changed behaviour. Titan approves the hours before work starts. Hours only; Renocrew sets the price.
 - Some items are split into a defect part and a CR part.
 - **Hours** cover development, unit and browser tests, and the related docs. Release-wide work (QA, staging, deploy) is costed once in section 5.
-- **FF** means work that FlowForge must also do. It is described in the FlowForge spec and not estimated here.
+- **FF** means work that FlowForge must also do. It is described in the FlowForge requirements ([contract.md](contract.md)) and not estimated here.
 
 ## 2. Owner decisions (asked one by one, 7 Dec 2026)
 
@@ -155,25 +155,26 @@ Release work is split by proportion. If Titan approves only part of the change r
 Defects first, in the report's order: A1, B1–B3, C1, E1, E3, F1, F3, G10. These can ship as **1.0.2** on their own if Titan has not yet approved the change requests.
 
 Then approved change requests in priority order:
-1. **Approvals (C2–C5).** FlowForge must switch to options and templates at the same time (spec W3, W4).
-2. **English (D1)** together with FlowForge's translation (spec S1).
+1. **Approvals (C2–C5).** FlowForge must switch to options and templates at the same time (FR1–FR3).
+2. **English (D1)** together with FlowForge's English and original text (GR6, FR1, FR2).
 3. **Test leads, archive and admin tools (E2, E4, E5).**
 4. **Catalogue fields (F2).**
 5. **The G items**, including the FlowForge page (G14) once FlowForge's DocType names are confirmed.
 
 ## 7. Dependencies on FlowForge
 
-| Desk item | FlowForge must… (see spec) |
-|---|---|
-| A1 | Keep writing `titan_spec_json` with field keys from the spec template (English values) |
-| B4, B2 | Stop acting when the AI status isn't Active; act again when it becomes Active |
-| C2, C4, C1 | Send three options in one `create_approval`; use the Template Purpose table for welcomes and follow-ups outside the window |
-| D1 | Translate the enquiry, spec values and summary to English and write both versions |
-| E1 | Run against Simulated mode exactly as against Live (same triggers) |
-| G4 | Classify ignorable messages and call the ignore API |
-| G7, G11 | Build its own meaning-based index from the knowledge API, and use the history API for context |
-| G9 | Read timing from the settings API, not from its own copy |
-| G10 | Expect automated sends to be held as approvals during the supervised period |
+| Desk item | FlowForge requirement ([contract.md](contract.md)) | Technical note for the desk side |
+|---|---|---|
+| A1 | FR1, FR2 (requirement details captured per product line) | Details written to the lead's spec field with the template's field keys; the desk recalculates the % on save |
+| B2, B4 | GR2, FR4 (act only while the AI is in charge; resume when handed back) | Desk changes AI status and ends escalations; FlowForge reacts |
+| C1, C2, C4 | GR3, FR1–FR3 (three options; templates by purpose outside the window) | `create_approval` with options and purpose |
+| D1 | GR6 (English and original) | New original-text fields on the lead |
+| E1 | Acceptance criteria (Simulated mode behaves like live) | Simulated messages fire the same events |
+| G4 | FR2.1 (ignored messages) | `mark_ignored` call |
+| G7, G11 | FR6 (knowledge by meaning, kept current), FR2 (conversation context) | Knowledge listing and conversation history calls |
+| G9 | GR1 (one source of rules) | Timing returned by the settings call |
+| G10 | FR9 (supervised mode) | Desk holds automated sends as approvals |
+| G14 | GR10 (identifiable automations) | Desk's FlowForge page lists Titan automations |
 
 ## 8. Risks
 

@@ -6,7 +6,7 @@ Rules: the docs-keeper skill is the single source. Summary: one folder per relea
 
 | Version | Topic | Status | Where |
 |---|---|---|---|
-| 1.1.0 | Developer report fixes and improvements (aka "Titan Desk developer report"); FlowForge builder's guide | not released (owner review; no code yet) | [releases/1.1.0__developer-report-fixes/](releases/1.1.0__developer-report-fixes/) |
+| 1.1.0 | Developer report fixes and improvements (aka "Titan Desk developer report"); FlowForge requirements | not released (owner review; no code yet) | [releases/1.1.0__developer-report-fixes/](releases/1.1.0__developer-report-fixes/) |
 | 1.0.1 | Inbox live updates (no refresh needed for new WhatsApp messages) | released, live (PR #4) | [releases/1.0.1__inbox-live-updates/](releases/1.0.1__inbox-live-updates/) |
 | 1.0.0 | Code fixes, FlowForge settings layer, side panel, knowledge base; FlowForge contract; screenshots | released, live (PR #3) | [releases/1.0.0__flowforge-settings-layer/](releases/1.0.0__flowforge-settings-layer/) |
 | 1.0.0rc1 | First build (sections 1–10) + WhatsApp fix (PRs #1, #2) | merged; superseded by 1.0.0 | [releases/1.0.0rc1__first-build/](releases/1.0.0rc1__first-build/) |
