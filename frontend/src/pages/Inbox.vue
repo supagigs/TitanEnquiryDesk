@@ -26,7 +26,8 @@
             <div class="iwho-n"><b style="font-weight:500">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_repeat_buyer" class="chip irb">Repeat buyer</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span>
               <span v-if="quote.sent_on" class="chip" :class="quote.no_reply ? 'iqnr' : 'iqs'" :title="quoteTitle">Quote sent {{ dayLabel(quote.sent_on) }}{{ quote.no_reply ? ' · no reply' : '' }}</span>
               <span v-if="docsOverdue.length" class="chip td-due" :title="`Overdue: ${docsOverdue.join(', ')}`">Documents overdue</span>
-              <span v-if="docsUnconfirmed.length" class="chip td-due" :title="`No confirmation after 3 reminders: ${docsUnconfirmed.join(', ')}`">Receipt not confirmed</span></div>
+              <span v-if="docsUnconfirmed.length" class="chip td-due" :title="`No confirmation after 3 reminders: ${docsUnconfirmed.join(', ')}`">Receipt not confirmed</span>
+              <span v-if="docsWaiting.length" class="chip td-due" :title="`A due reminder couldn't be sent: ${docsWaiting.join(', ')} (see Documents in the requirement sheet)`">Reminder waiting</span></div>
             <div class="mut sm iwho-s">{{ c.lead.mobile_no || 'No number' }}{{ c.lead.source ? ' · ' + c.lead.source : '' }} · <span :class="{ iai: aiState === 'AI replying' }">{{ aiState }}</span></div>
           </div>
           <button v-if="primary" type="button" :class="primary === 'Pause AI' ? 'iquiet' : 'blk'" :disabled="!c.can_act || busy" :title="primaryTitle" @click="doAction(primary)">{{ primary }}</button>
@@ -157,6 +158,7 @@ const quote = computed(() => c.value?.quote || {})
 const quoteTitle = computed(() => [quote.value.reference ? `Reference ${quote.value.reference}` : '', quote.value.count > 1 ? `${quote.value.count} quotes sent` : '', quote.value.no_reply ? 'No customer reply since' : ''].filter(Boolean).join(' · ') || null)
 const docsOverdue = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.overdue).map((d) => d.label || d.doc))
 const docsUnconfirmed = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.receipt_not_confirmed).map((d) => d.label || d.doc))
+const docsWaiting = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.reminder_waiting && !d.received_on).map((d) => d.label || d.doc))
 const scheduled = computed(() => (Array.isArray(c.value?.scheduled) ? c.value.scheduled : []).filter((x) => x && x.name))
 const fallbackReasons = ref(null)
 const reasonLabel = (r) => (r && typeof r === 'object' ? r.reason_label || r.reason || r.label || r.name : r)

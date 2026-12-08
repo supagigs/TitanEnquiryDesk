@@ -8,6 +8,10 @@ from datetime import datetime, timedelta
 
 import requests
 
+from email_fixture import use_outbox
+
+use_outbox()  # dummy outgoing email account for this run only (D7)
+
 B = 'http://127.0.0.1:8000'
 H = {'Host': 'titan-staging.localhost'}
 D = 'titan_desk.desk.'
@@ -103,7 +107,42 @@ c = r.json().get('message') or {}
 mtc = next((d for d in (c.get('documents') or {}).get('items', []) if d['doc'] == 'MTC'), {})
 check('3 Customer confirmed receipt stops the reminders', r.ok and mtc.get('received_on') and not mtc.get('next_reminder_on'))
 check('3 receipt logged', any(e['event'] == 'Document received' for e in c.get('events') or []))
-up2 = s.post(B + '/api/method/upload_file', files={'file': ('lr.txt', b'LR 4471', 'text/plain')}, data={'is_private': 1, 'folder': 'Home/Attachments'})
+# owner D5b: the document email asks for a read receipt; opening it (Frappe's tracking image, anonymous) marks it received
+up3 = m.post(B + '/api/method/upload_file', files={'file': ('lr.txt', b'LR 5512 for PO 12', 'text/plain')},
+	data={'is_private': 1, 'folder': 'Home/Attachments'})
+c = post(m, SD, lead=lead, doc_type='LR', file_url=up3.json()['message']['file_url']).json().get('message') or {}
+comm = (c.get('lead') or {}).get('titan_lr_email')
+check('D5b the LR email is tracked on the lead', bool(comm))
+anon = requests.get(B + '/api/method/frappe.core.doctype.communication.email.mark_email_as_seen', params={'name': comm}, headers=H)
+check('D5b the tracking image answers a guest with an image', anon.ok and anon.content[:4] == b'\x89PNG')
+check('D5b an unknown email name is harmless for a guest', requests.get(B + '/api/method/frappe.core.doctype.communication.email.mark_email_as_seen',
+	params={'name': f'nope-{RUN}'}, headers=H).ok)
+time.sleep(1.5)  # Frappe records the open after the response
+c = get(m, D + 'get_conversation', lead=lead).json()['message']
+lr = next(d for d in c['documents']['items'] if d['doc'] == 'LR')
+check('D5b opening the email shows "Email opened" on the LR; not received, reminders continue (owner E1)',
+	lr.get('email_opened_on') and not lr.get('received_on') and lr.get('next_reminder_on'))
+# owner D2: a due acknowledgement that can't go (window closed, no "Document sent" template) shows as "Reminder waiting"
+tpl_rows = {p['purpose']: p for p in get(m, 'titan_desk.wa_templates.get_template_purposes').json()['message']['purposes']}
+wl = m.post(B + '/api/resource/CRM Lead', json={'first_name': f'E2E Waiting {RUN}', 'organization': f'E2E Waiting {RUN} Co',
+	'mobile_no': f'+9197{RUN % 100000000:08d}', 'email': f'e2e.waiting.{RUN}@example.com'})
+if wl.ok and not (tpl_rows.get('Document sent') or {}).get('template'):
+	wlead = wl.json()['data']['name']
+	up4 = m.post(B + '/api/method/upload_file', files={'file': ('inv.txt', b'Invoice 9', 'text/plain')}, data={'is_private': 1, 'folder': 'Home/Attachments'})
+	c = post(m, SD, lead=wlead, doc_type='Invoice', file_url=up4.json()['message']['file_url']).json().get('message') or {}
+	inv = next((d for d in (c.get('documents') or {}).get('items', []) if d['doc'] == 'Invoice'), {})
+	check('D2 the chat shows the invoice reminder waiting, with why', inv.get('reminder_waiting') and inv.get('waiting_reason'))
+	row = {x['name']: x for x in get(m, D + 'get_today').json()['message']['documents_owed']['leads']}.get(wlead) or {}
+	check('D2 Today lists it as reminder waiting with the reason', row.get('reminder_waiting') == ['Invoice'] and row.get('waiting_reasons')
+		and row['waiting_reasons'][0].get('reason'))
+	prow = {x['name']: x for x in get(m, D + 'get_pipeline', documents_overdue=1).json()['message']['leads']}.get(wlead) or {}
+	check('D2 the Pipeline documents filter lists it', prow.get('reminder_waiting') == ['Invoice'])
+	c = post(m, 'titan_desk.dispatch.mark_received', lead=wlead, doc_type='Invoice').json().get('message') or {}
+	check('D2 received: no longer waiting or listed', not next(d for d in c['documents']['items'] if d['doc'] == 'Invoice')['reminder_waiting']
+		and wlead not in {x['name'] for x in get(m, D + 'get_today').json()['message']['documents_owed']['leads']})
+else:
+	print(f'SKIP D2 reminder waiting (lead HTTP {wl.status_code}; a "Document sent" template is set on staging)')
+up2 =s.post(B + '/api/method/upload_file', files={'file': ('lr.txt', b'LR 4471', 'text/plain')}, data={'is_private': 1, 'folder': 'Home/Attachments'})
 check('3 someone else\'s file is refused', not post(m, SD, lead=lead, doc_type='LR', file_url=up2.json()['message']['file_url']).ok)
 check('3 sales user cannot send a document on another salesperson\'s lead', post(s, SD, lead=other, doc_type='LR', file_url=up2.json()['message']['file_url']).status_code in (403, 417))
 check('3 sales user cannot mark receipt on another salesperson\'s lead', post(s, 'titan_desk.dispatch.mark_received', lead=other, doc_type='MTC').status_code in (403, 417))

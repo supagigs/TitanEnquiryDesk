@@ -9,3 +9,5 @@ python3 tests/e2e/http_v110_test.py   # 1.1.0 calls and permissions
 python3 tests/e2e/ui_test.py     # browser journeys + screenshots (needs playwright + chromium)
 ```
 Never point these at production.
+
+The 1.1.1 scripts (`http_v111_test.py`, `ui_v111_test.py`) add a dummy outgoing email account, "Titan E2E Outbox" (SMTP host `smtp.invalid`, so nothing leaves the machine), when they start and remove it, with the emails queued through it, when they finish. They run `bench --site $SITE execute titan_desk.tests.e2e_fixtures.add_outbox` / `remove_outbox` in `$BENCH` (defaults `/home/claude/staging-bench`, `titan-staging.localhost`); the helpers refuse any site that isn't `*.localhost`. An account that was already there is left in place.

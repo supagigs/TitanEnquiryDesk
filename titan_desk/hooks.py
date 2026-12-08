@@ -42,6 +42,8 @@ doc_events = {
 	"WhatsApp Notification": {"after_rename": "titan_desk.events.on_notification_rename"},
 	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
 	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
+	# 1.1.1 (owner, D5b): a document email marked read (opened) marks that document received
+	"Communication": {"on_update": "titan_desk.dispatch.on_communication_update"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
 }
 
@@ -68,4 +70,7 @@ has_permission = {
 }
 
 # 1.1.0 security (owner, 7 Dec 2026): check Meta's signature on the WhatsApp webhook (titan_desk/webhook.py)
-override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook"}
+override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook",
+	# 1.1.1 (owner, D5b): Frappe's email-open tracking image (anonymous): Frappe's handler runs, then the document the
+	# opened email carries shows "Email opened" (shown only, owner E1; titan_desk/dispatch.py)
+	"frappe.core.doctype.communication.email.mark_email_as_seen": "titan_desk.dispatch.mark_email_as_seen"}

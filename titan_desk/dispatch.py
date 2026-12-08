@@ -25,7 +25,8 @@ from titan_desk.permissions import require_lead_access
 
 def _spec(key, label, title, lag):
 	return {"field": f"titan_{key}_sent_on", "received": f"titan_{key}_received_on", "reminders": f"titan_{key}_reminders",
-		"last_reminder": f"titan_{key}_last_reminder", "label": label, "title": title, "lag": lag}
+		"last_reminder": f"titan_{key}_last_reminder", "waiting": f"titan_{key}_waiting", "email": f"titan_{key}_email",
+		"opened": f"titan_{key}_opened_on", "label": label, "title": title, "lag": lag}
 
 
 DOCS = {
@@ -34,7 +35,7 @@ DOCS = {
 	"Invoice": _spec("invoice", "Invoice", "Invoice", 0),
 }
 ORDER = ("MTC", "LR", "Invoice")
-RECEIPT_FIELDS = [DOCS[d][k] for d in ORDER for k in ("received", "reminders", "last_reminder")]
+RECEIPT_FIELDS = [DOCS[d][k] for d in ORDER for k in ("received", "reminders", "last_reminder", "waiting", "email", "opened")]
 LEAD_FIELDS = ["titan_dispatch_date"] + [DOCS[d]["field"] for d in ORDER] + RECEIPT_FIELDS
 SUNDAY = 6
 NOT_SENT = ("Held", "Rejected")
@@ -49,7 +50,6 @@ DOCUMENT_SENT_PURPOSE = "Document sent"
 ASK_FOR_EMAIL_PURPOSE = "Ask for email"
 ACK_TEXT = "We've emailed you the {title} at {email}. Please confirm you received it."
 ASK_EMAIL_TEXT = "Please share your email address so we can send you the {title}."
-WAIT_CACHE = "titan_desk_document_ack_wait"  # {lead|doc: why the last acknowledgement attempt failed}
 
 
 # ---------------------------------------------------------------- business days
@@ -99,6 +99,39 @@ def add_business_days(day, n, hol=None):
 	return day
 
 
+def business_hours():
+	"""(start, end) times from Titan Desk Settings, or None when either is blank (then any time of day is fine)."""
+	from frappe.utils import get_time
+	s = frappe.get_cached_doc("Titan Desk Settings")
+	if not s.business_hours_start or not s.business_hours_end:
+		return None
+	return get_time(s.business_hours_start), get_time(s.business_hours_end)
+
+
+def in_reminder_hours(dt, hol=None, hours=None):
+	"""Document reminders go only on a business day, within the business hours in Titan Desk Settings (owner, D1, 8 Dec 2026)."""
+	dt = get_datetime(dt)
+	if not is_business_day(dt.date(), hol):
+		return False
+	if hours is None:
+		hours = business_hours()
+	return not hours or hours[0] <= dt.time() <= hours[1]
+
+
+def into_reminder_hours(dt, hol=None, hours=None):
+	"""dt if it is within reminder hours, else the start of the next business hours (same day if it is before the start)."""
+	dt = get_datetime(dt)
+	if hours is None:
+		hours = business_hours()
+	if in_reminder_hours(dt, hol, hours):
+		return dt
+	start = hours[0] if hours else _dt.time(0, 0)
+	day = dt.date()
+	if not (is_business_day(day, hol) and dt.time() < start):
+		day = add_business_days(day, 1, hol)
+	return _dt.datetime.combine(day, start)
+
+
 # ---------------------------------------------------------------- status
 def reminder_times(ack_at, hol=None):
 	"""When reminders 1, 2 and 3 are due when each goes on time: 1, 2 and 4 business days after the acknowledgement, at
@@ -115,33 +148,45 @@ def next_reminder_at(last, reminders, hol=None):
 	return _dt.datetime.combine(add_business_days(last.date(), REMINDER_GAPS[reminders], hol), last.time())
 
 
-def _receipt_state(lead_row, d, hol, now):
-	"""Receipt tracking for one sent document: {received_on, reminders, ack_sent, next_reminder_on, receipt_not_confirmed}.
+def _receipt_state(lead_row, d, hol, now, hours=None):
+	"""Receipt tracking for one sent document: {received_on, reminders, ack_sent, next_reminder_on, receipt_not_confirmed,
+	reminder_waiting, email_opened_on}.
 	next_reminder_on: when the next WhatsApp message is due (the acknowledgement right after the email, then the reminders,
-	timed from the message before), None when received or after the last reminder."""
+	timed from the message before), None when received or after the last reminder. reminder_waiting: the stored reason a
+	due message couldn't go (None when none is waiting), read from the lead row, so lists need no extra queries."""
 	spec = DOCS[d]
 	sent_on = lead_row.get(spec["field"])
 	received_on = lead_row.get(spec["received"])
 	reminders = cint(lead_row.get(spec["reminders"]))
 	last = lead_row.get(spec["last_reminder"])
+	opened_on = lead_row.get(spec["opened"])
 	out = {"received_on": received_on, "reminders": reminders, "ack_sent": bool(last), "next_reminder_on": None,
-		"receipt_not_confirmed": False}
+		"receipt_not_confirmed": False, "reminder_waiting": None, "email_opened_on": opened_on if sent_on else None}
 	if not sent_on or received_on:
 		return out
 	if reminders >= MAX_REMINDERS:
 		out["receipt_not_confirmed"] = True
-	elif not last:
+		return out
+	# Owner, D2 (8 Dec 2026): a due reminder (or acknowledgement) that couldn't go; the reason is stored by the send
+	out["reminder_waiting"] = (lead_row.get(spec["waiting"]) or "").strip() or None
+	if not last:
 		out["next_reminder_on"] = get_datetime(sent_on)  # the acknowledgement: right after the email
 	else:
 		out["next_reminder_on"] = next_reminder_at(last, reminders, hol)
+	if out["next_reminder_on"]:
+		# Reminders, and an acknowledgement waiting to be retried, keep to business hours (owner, D1, 8 Dec 2026). The
+		# acknowledgement a person's send triggers goes at once (send_document doesn't use this).
+		out["next_reminder_on"] = into_reminder_hours(out["next_reminder_on"], hol, hours)
 	return out
 
 
 def documents_status(lead_row, hol=None, now=None, detail=False):
 	"""{dispatch_date, items: [{doc, label, title, due_on, sent_on, overdue, received_on, reminders, max_reminders,
-	next_reminder_on, receipt_not_confirmed, ack_sent, waiting_reason}]} for a lead row (or dict) that has the dispatch fields (LEAD_FIELDS).
-	Overdue = not sent and now is past the end of the due day. waiting_reason (detail=True, one lead: needs its name):
-	why a WhatsApp acknowledgement or reminder that is due hasn't gone out (e.g. no "Document sent" template)."""
+	next_reminder_on, receipt_not_confirmed, ack_sent, waiting_reason, reminder_waiting, email_opened_on,
+	}]} for a lead row (or dict) that has the dispatch fields (LEAD_FIELDS).
+	Overdue = not sent and now is past the end of the due day. reminder_waiting (bool, owner D2): a due acknowledgement or
+	reminder couldn't go (the marker the send stores). waiting_reason: why; with detail=True (one lead: needs its name) it
+	is worked out now (e.g. no "Document sent" template), else the stored reason."""
 	hol = hol if hol is not None else holidays()
 	now = get_datetime(now or now_datetime())
 	dispatch = lead_row.get("titan_dispatch_date")
@@ -155,13 +200,14 @@ def documents_status(lead_row, hol=None, now=None, detail=False):
 			due_on = add_business_days(dispatch, spec["lag"], hol) if spec["lag"] else dispatch
 		overdue = bool(due_on and not sent_on and now.date() > due_on)
 		r = _receipt_state(lead_row, d, hol, now)
-		waiting = None
+		waiting = r["reminder_waiting"]
 		if detail and r["next_reminder_on"] and r["next_reminder_on"] <= now and lead_row.get("name"):
-			waiting = waiting_reason(lead_row.get("name"), d, now)
+			waiting = waiting_reason(lead_row.get("name"), d, now, stored=r["reminder_waiting"])
 		items.append({"doc": d, "label": spec["label"], "title": spec["title"], "due_on": str(due_on) if due_on else None,
 			"sent_on": sent_on, "overdue": overdue, "received_on": r["received_on"], "reminders": r["reminders"],
 			"max_reminders": MAX_REMINDERS, "next_reminder_on": r["next_reminder_on"],
-			"receipt_not_confirmed": r["receipt_not_confirmed"], "ack_sent": r["ack_sent"], "waiting_reason": waiting})
+			"receipt_not_confirmed": r["receipt_not_confirmed"], "ack_sent": r["ack_sent"], "waiting_reason": waiting,
+			"reminder_waiting": bool(r["reminder_waiting"]), "email_opened_on": r["email_opened_on"]})
 	return {"dispatch_date": str(dispatch) if dispatch else None, "items": items}
 
 
@@ -174,6 +220,16 @@ def receipt_not_confirmed_labels(status):
 	return [i["label"] for i in status["items"] if i.get("receipt_not_confirmed")]
 
 
+def reminder_waiting_labels(status):
+	"""Documents whose due acknowledgement or reminder couldn't go (owner, D2, 8 Dec 2026)."""
+	return [i["label"] for i in status["items"] if i.get("reminder_waiting")]
+
+
+def reminder_waiting_reasons(status):
+	"""[{label, reason}] for the documents in reminder_waiting_labels (the stored reason)."""
+	return [{"label": i["label"], "reason": i.get("waiting_reason")} for i in status["items"] if i.get("reminder_waiting")]
+
+
 def due_labels(status, today=None):
 	"""Not sent, not overdue, due today or earlier (i.e. due today)."""
 	today = getdate(today) if today else getdate()
@@ -182,9 +238,11 @@ def due_labels(status, today=None):
 
 
 def receipt_filters():
-	"""or_filters for leads with a document whose receipt is not confirmed after the last reminder (rows still need
-	receipt_not_confirmed_labels: the received date is checked per row)."""
-	return [[DOCS[d]["reminders"], ">=", MAX_REMINDERS] for d in ORDER]
+	"""or_filters for leads with a document whose receipt is not confirmed after the last reminder, or whose due reminder
+	is waiting (owner, D2: the stored marker) (rows still need receipt_not_confirmed_labels / reminder_waiting_labels: the
+	received date is checked per row)."""
+	return ([[DOCS[d]["reminders"], ">=", MAX_REMINDERS] for d in ORDER]
+		+ [[DOCS[d]["waiting"], "is", "set"] for d in ORDER])
 
 
 # ---------------------------------------------------------------- actions
@@ -254,18 +312,18 @@ def _send_document_message(lead, text, template=None, body_param=None):
 	return _insert_whatsapp(lead, text=text, template=template, body_param=body_param, by_person=False, release=True)
 
 
-def _wait_key(lead, d):
-	return f"{lead}|{d}"
-
-
 def _remember_wait(lead, d, reason):
+	"""Owner, D2 (8 Dec 2026): store why a due acknowledgement / reminder couldn't go on the lead (titan_<doc>_waiting), so
+	Today, the Pipeline and the chat show "Reminder waiting" without working it out per lead; None clears it (it went, the
+	document was received, or it was sent again). Written only when it changes; never fails a send."""
+	field = DOCS[d]["waiting"]
+	reason = (reason or "")[:300] or None
 	try:
-		if reason:
-			frappe.cache.hset(WAIT_CACHE, _wait_key(lead, d), reason[:300])
-		else:
-			frappe.cache.hdel(WAIT_CACHE, _wait_key(lead, d))
+		if (frappe.db.get_value("CRM Lead", lead, field) or None) != reason:
+			frappe.db.set_value("CRM Lead", lead, field, reason, update_modified=False)
 	except Exception:
-		pass  # the reason is only shown; never fail a send over it
+		frappe.log_error(title="Titan Desk: document reminder marker not saved", reference_doctype="CRM Lead",
+			reference_name=lead)
 
 
 def ack_message(lead, d, now=None):
@@ -286,16 +344,15 @@ def ack_message(lead, d, now=None):
 	return {"text": t["preview"], "template": t["name"], "body_param": t["body_param"]}
 
 
-def waiting_reason(lead, d, now=None):
-	"""Why a due acknowledgement / reminder hasn't gone out: what blocks it now, else the last send's error."""
+def waiting_reason(lead, d, now=None, stored=None):
+	"""Why a due acknowledgement / reminder hasn't gone out: what blocks it now, else the last send's error (stored: the
+	lead's titan_<doc>_waiting, read here when not given)."""
 	m = ack_message(lead, d, now)
 	if m.get("blocked"):
 		return m["blocked"]
-	try:
-		why = frappe.cache.hget(WAIT_CACHE, _wait_key(lead, d))
-	except Exception:
-		why = None
-	return why or None
+	if stored is None:
+		stored = frappe.db.get_value("CRM Lead", lead, DOCS[d]["waiting"])
+	return stored or None
 
 
 def send_acknowledgement(lead, d, now=None):
@@ -340,9 +397,14 @@ def send_document_reminders(now=None, leads=None):
 	the acknowledgement: see REMINDER_GAPS), at most 3 reminders, one message per document per run. Archived leads are
 	skipped; test leads are included, so admins can test the flow end to end (lead, review 8 Dec 2026). A reminder that
 	can't go (no "Document sent" template outside the window, a failed send) waits and is tried again next run.
-	leads: only these (tests). Returns the number of messages sent."""
+	leads: only these (tests). Returns the number of messages sent.
+	First, document emails that were opened are recorded (owner, D5b: a safety net for the tracking image)."""
 	now = get_datetime(now or now_datetime())
-	conds = " or ".join(f"({DOCS[d]['field']} is not null and {DOCS[d]['received']} is null and "
+	try:
+		record_opened_emails()
+	except Exception:
+		frappe.log_error(title="Titan Desk: opened document emails not checked")
+	conds =" or ".join(f"({DOCS[d]['field']} is not null and {DOCS[d]['received']} is null and "
 		f"ifnull({DOCS[d]['reminders']}, 0) < {MAX_REMINDERS})" for d in ORDER)
 	only = "and name in %(leads)s" if leads else ""
 	rows = frappe.db.sql(f"""select name, {', '.join(LEAD_FIELDS)} from `tabCRM Lead`
@@ -351,6 +413,8 @@ def send_document_reminders(now=None, leads=None):
 	if not rows:
 		return 0
 	hol = holidays()
+	if not in_reminder_hours(now, hol):
+		return 0  # outside business hours: the next run inside them sends what is due (owner, D1, 8 Dec 2026)
 	sent = 0
 	for row in rows:
 		for d in ORDER:
@@ -420,11 +484,13 @@ def send_document(lead, doc_type, file_url=None, caption=None):
 		return c
 	caption = (caption or "").strip()[:1000] or None
 	text = caption or f"Please find the {spec['title']} attached."
-	comm = _email_lead(lead, email, f"{spec['title']} from Titan Steel & Engineers", text, attachments=[f.name])
+	# Owner, D5b: the email asks for a read receipt and carries Frappe's open tracking (see record_email_open)
+	comm = _email_lead(lead, email, f"{spec['title']} from Titan Steel & Engineers", text, attachments=[f.name],
+		read_receipt=1)
 	now = now_datetime()
-	# A new send starts the receipt tracking again.
+	# A new send starts the receipt tracking again, on the new email (an open of an earlier one no longer counts).
 	frappe.db.set_value("CRM Lead", lead, {spec["field"]: now, spec["received"]: None, spec["reminders"]: 0,
-		spec["last_reminder"]: None})
+		spec["last_reminder"]: None, spec["waiting"]: None, spec["email"]: (comm or {}).get("name"), spec["opened"]: None})
 	log_event("Document sent", lead, {"doc": doc_type, "channel": "Email", "file": f.name, "file_name": f.file_name,
 		"communication": (comm or {}).get("name"), "email": email})
 	note = None
@@ -464,3 +530,83 @@ def mark_received(lead, doc_type):
 		log_event("Document received", lead, {"doc": doc_type, "sent_on": str(cur.get(spec["field"])),
 			"reminders": cint(cur.get(spec["reminders"]))})
 	return get_conversation(lead)
+
+
+# ---------------------------------------------------------------- received by email open (owner, D5b, 8 Dec 2026)
+# Each document email asks for a read receipt (Disposition-Notification-To) and carries Frappe's email-open tracking: with
+# "Track Email Status" on the sending Email Account, Frappe's footer has a 1x1 image pointing at
+# frappe.core.doctype.communication.email.mark_email_as_seen?name=<Communication>, which sets the Communication's
+# read_by_recipient / read_by_recipient_on / delivery_status "Read" (with frappe.db.set_value, so no doc event fires).
+# Frappe doesn't read returned read receipts (MDN) from incoming mail, so only the open tracking marks a document received.
+# The lead stores which Communication carries each document (titan_<doc>_email), so only that email's open counts; a new
+# send points it at the new email.
+
+def record_email_open(communication):
+	"""The email `communication` was opened: record when on the document it carries (if it is still that document's latest
+	email), shown as "Email opened HH:MM". It does not mark the document received and the reminders keep going, because
+	some mail apps and mail scanners open emails on their own (owner, E1, 8 Dec 2026): the customer or a person confirms
+	receipt. Safe as Guest (the tracking image is anonymous): no permission checks, nothing raised for unknown names;
+	idempotent (the first open is kept). Archived leads are recorded too. Returns the documents whose open was recorded."""
+	if not communication or not isinstance(communication, str):
+		return []
+	c = frappe.db.get_value("Communication", communication, ["read_by_recipient", "read_by_recipient_on", "reference_doctype",
+		"reference_name", "sent_or_received"], as_dict=True)
+	if not c or not cint(c.read_by_recipient) or c.reference_doctype != "CRM Lead" or not c.reference_name \
+			or c.sent_or_received != "Sent":
+		return []
+	lead = c.reference_name
+	fields = [DOCS[d][k] for d in ORDER for k in ("field", "email", "opened")]
+	row = frappe.db.get_value("CRM Lead", lead, fields, as_dict=True)
+	if not row:
+		return []
+	opened = get_datetime(c.read_by_recipient_on or now_datetime())
+	done = []
+	for d in ORDER:
+		spec = DOCS[d]
+		if row.get(spec["email"]) != communication or not row.get(spec["field"]) or row.get(spec["opened"]):
+			continue
+		frappe.db.set_value("CRM Lead", lead, spec["opened"], opened, update_modified=False)
+		done.append(d)
+	return done
+
+
+def _record_after_open(name):
+	try:
+		record_email_open(name)
+	except Exception:
+		frappe.log_error(title="Titan Desk: document email open not recorded", reference_doctype="Communication",
+			reference_name=name if isinstance(name, str) else None)
+
+
+@frappe.whitelist(allow_guest=True, methods=("GET",))
+def mark_email_as_seen(name: str | None = None):
+	"""Overrides Frappe's email-open tracking image (hooks.override_whitelisted_methods): Frappe's own handler runs as
+	before (it marks the Communication read and returns the 1x1 image), then the open is recorded on the document the
+	email carries (shown only: owner, E1). Both run after the response, each on its own, so ours can never undo Frappe's or fail the image."""
+	from frappe.core.doctype.communication import email as frappe_email
+	from frappe.database.utils import commit_after_response
+
+	frappe_email.mark_email_as_seen(name)
+	commit_after_response(lambda: _record_after_open(name))
+
+
+def on_communication_update(doc, method=None):
+	"""doc_events: a sent email to a lead saved as read (e.g. read_by_recipient set by a save, not the tracking image)."""
+	if cint(doc.get("read_by_recipient")) and doc.reference_doctype == "CRM Lead" and doc.sent_or_received == "Sent":
+		_record_after_open(doc.name)
+
+
+def record_opened_emails():
+	"""Safety net for the hourly job: documents whose latest email is marked read (by any path) but not yet recorded."""
+	done = 0
+	for d in ORDER:
+		spec = DOCS[d]
+		for comm in frappe.db.sql_list(f"""select c.name from `tabCRM Lead` l
+			join `tabCommunication` c on c.name = l.{spec['email']}
+			where l.{spec['field']} is not null and l.{spec['opened']} is null and c.read_by_recipient = 1"""):
+			try:
+				done += len(record_email_open(comm))
+			except Exception:
+				frappe.log_error(title="Titan Desk: document email open not recorded",
+					reference_doctype="Communication", reference_name=comm)
+	return done

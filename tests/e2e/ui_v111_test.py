@@ -7,6 +7,10 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+from email_fixture import use_outbox
+
+use_outbox()  # dummy outgoing email account for this run only (D7)
+
 B = 'http://127.0.0.1:8000'
 OUT = os.environ.get('OUT', '/tmp/titan-desk-111')
 os.makedirs(OUT, exist_ok=True)
@@ -75,6 +79,43 @@ with sync_playwright() as p:
 	pg.screenshot(path=f'{OUT}/11-documents.png', full_page=True)
 	sheet.get_by_role('button', name='Customer confirmed receipt').first.click(); pg.wait_for_timeout(1500)
 	check('3 Customer confirmed receipt marks it received', 'Received' in pg.locator('.idisp').inner_text())
+	# owner D5b/E1: the customer opens the MTC email (the tracking image, loaded anonymously): shown as "Email opened" only
+	pg.locator('.idocb button', has_text='Send MTC').first.click(); pg.wait_for_timeout(400)
+	panel = pg.locator('form.idoc')
+	panel.locator('input[type=file]').set_input_files({'name': 'mtc.txt', 'mimeType': 'text/plain', 'buffer': f'MTC {int(time.time())}'.encode()})
+	panel.get_by_role('button', name='Email MTC').click(); pg.wait_for_timeout(2500)
+	comm = api(ctx, 'titan_desk.desk.get_conversation', {'lead': lead}, get=True)['lead'].get('titan_mtc_email')
+	anon = br.new_context()
+	px = anon.request.get(f'{B}/api/method/frappe.core.doctype.communication.email.mark_email_as_seen', params={'name': comm or ''})
+	anon.close()
+	pg.wait_for_timeout(1500); pg.reload(); pg.wait_for_timeout(2200)
+	sheet_text = pg.locator('.idisp').inner_text()
+	check('D5b opening the email shows "Email opened" in the documents (not marked received, owner E1)',
+		bool(comm) and px.ok and 'Email opened' in sheet_text and 'received by email open' not in sheet_text)
+	pg.screenshot(path=f'{OUT}/12-documents-email-opened.png', full_page=True)
+	# owner D2: a due acknowledgement that can't go (window closed, no "Document sent" template): "Reminder waiting"
+	purposes = {x['purpose']: x for x in api(ctx, 'titan_desk.wa_templates.get_template_purposes', get=True)['purposes']}
+	waiting_lead = None
+	if not (purposes.get('Document sent') or {}).get('template'):
+		run = int(time.time())
+		r = ctx.request.post(f'{B}/api/resource/CRM Lead', data=json.dumps({'first_name': f'E2E UI Waiting {run}',
+			'organization': f'E2E UI Waiting {run} Co', 'mobile_no': f'+9196{run % 100000000:08d}', 'email': f'e2e.uiwait.{run}@example.com'}),
+			headers={'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': ctx._tok})
+		waiting_lead = r.json()['data']['name'] if r.ok else None
+	if waiting_lead:
+		up = ctx.request.post(f'{B}/api/method/upload_file', headers={'X-Frappe-CSRF-Token': ctx._tok},
+			multipart={'file': {'name': 'invoice.txt', 'mimeType': 'text/plain', 'buffer': b'Invoice 77'}, 'is_private': '1', 'folder': 'Home/Attachments'})
+		api(ctx, 'titan_desk.dispatch.send_document', {'lead': waiting_lead, 'doc_type': 'Invoice', 'file_url': up.json()['message']['file_url']})
+		pg.goto(f'{B}/titan-desk/inbox/{waiting_lead}'); pg.wait_for_timeout(2000)
+		check('D2 "Reminder waiting" tag in the chat header', 'Reminder waiting' in pg.locator('.wch').inner_text())
+		check('D2 the documents list says why', 'Reminder waiting' in pg.locator('.idisp').inner_text() and pg.locator('.idisp .idocs-w').count() >= 1)
+		pg.goto(B + '/titan-desk/today'); pg.wait_for_timeout(1800)
+		owed = pg.locator('section[aria-labelledby=td-owed-h]').inner_text()
+		check('D2 Today: Documents owed shows "Invoice reminder waiting" with the reason', 'Invoice reminder waiting' in owed and 'Invoice:' in owed)
+		pg.screenshot(path=f'{OUT}/42-today-reminder-waiting.png', full_page=True)
+		api(ctx, 'titan_desk.dispatch.mark_received', {'lead': waiting_lead, 'doc_type': 'Invoice'})
+	else:
+		print('SKIP D2 reminder waiting in the browser (a "Document sent" template is set on staging, or the lead could not be made)')
 	nomail = next((l['name'] for l in api(ctx, 'titan_desk.desk.get_inbox', {'view': 'All'}, get=True)
 		if (l.get('organization') or '').startswith('E2E NoMail') and not l.get('email')), None)
 	if nomail:

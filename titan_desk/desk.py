@@ -36,7 +36,10 @@ LEAD_V111_FIELDS = ["titan_repeat_buyer", "titan_quote_sent_on", "titan_quote_re
 	"titan_mtc_sent_on", "titan_lr_sent_on", "titan_invoice_sent_on",
 	# documents by email: receipt confirmed, reminders sent, last reminder (dispatch.RECEIPT_FIELDS)
 	"titan_mtc_received_on", "titan_mtc_reminders", "titan_mtc_last_reminder", "titan_lr_received_on", "titan_lr_reminders",
-	"titan_lr_last_reminder", "titan_invoice_received_on", "titan_invoice_reminders", "titan_invoice_last_reminder"]
+	"titan_lr_last_reminder", "titan_invoice_received_on", "titan_invoice_reminders", "titan_invoice_last_reminder",
+	# owner D2 / D5b: reminder waiting (reason), the document's email (Communication) and when it was opened
+	"titan_mtc_waiting", "titan_mtc_email", "titan_mtc_opened_on", "titan_lr_waiting", "titan_lr_email", "titan_lr_opened_on",
+	"titan_invoice_waiting", "titan_invoice_email", "titan_invoice_opened_on"]
 
 
 # ---------------------------------------------------------------- helpers
@@ -478,17 +481,20 @@ def _documents_owed_card():
 	mine = [] if team else [["lead_owner", "=", frappe.session.user]]
 	hol = dispatch.holidays()
 	rows = {l.name: l for l in _leads(f + mine, limit=0, order_by="titan_dispatch_date asc", or_filters=unsent)}
-	# Documents emailed and still not confirmed after the last reminder (owner answer, 8 Dec 2026), any dispatch date.
+	# Documents emailed and still not confirmed after the last reminder (owner answer, 8 Dec 2026), any dispatch date;
+	# and documents whose due reminder couldn't go ("Reminder waiting", owner D2: the stored marker, no per-lead sends).
 	for l in _leads(list(mine), limit=0, order_by="titan_dispatch_date asc", or_filters=dispatch.receipt_filters()):
 		rows.setdefault(l.name, l)
 	out = []
 	for l in rows.values():
 		st = dispatch.documents_status(l, hol)
 		overdue, due, unconfirmed = dispatch.overdue_labels(st), dispatch.due_labels(st), dispatch.receipt_not_confirmed_labels(st)
-		if overdue or due or unconfirmed:
+		waiting = dispatch.reminder_waiting_labels(st)
+		if overdue or due or unconfirmed or waiting:
 			out.append({"name": l.name, "lead_name": l.lead_name, "organization": l.organization, "dispatch_date": st["dispatch_date"],
-				"overdue": overdue, "due": due, "receipt_not_confirmed": unconfirmed})
-	out.sort(key=lambda r: (not r["overdue"], not r["receipt_not_confirmed"], r["dispatch_date"] or ""))
+				"overdue": overdue, "due": due, "receipt_not_confirmed": unconfirmed, "reminder_waiting": waiting,
+				"waiting_reasons": dispatch.reminder_waiting_reasons(st)})
+	out.sort(key=lambda r: (not r["overdue"], not r["reminder_waiting"], not r["receipt_not_confirmed"], r["dispatch_date"] or ""))
 	return {"scope": "team" if team else "mine", "count": len(out), "leads": out[:CARD_ROWS]}
 
 
@@ -816,19 +822,21 @@ def _insert_whatsapp(lead, text=None, template=None, incoming=False, body_param=
 	return doc.name
 
 
-def _email_lead(lead, email, subject, text, attachments=None):
+def _email_lead(lead, email, subject, text, attachments=None, read_receipt=None):
 	"""Email the lead as a sent Communication linked to it (review, 8 Dec 2026), so the Inbox (get_conversation) and
 	FlowForge (get_history) show Titan's own email replies; the email is queued as before (Email Queue, not sent now).
 	From is what frappe.sendmail used: the outgoing account for CRM Lead (else the default one), "Account name <address>";
 	no account raises the same OutgoingEmailError. The internal _make is used, not make(): make() adds a System User and
 	CRM Lead "email" permission check that would newly refuse callers already checked here (require_lead_access /
-	approval access), e.g. Titan Desk Admin (email off in its Custom DocPerm), the role the FlowForge API user holds."""
+	approval access), e.g. Titan Desk Admin (email off in its Custom DocPerm), the role the FlowForge API user holds.
+	read_receipt (1.1.1, owner D5b: document emails): ask for a read receipt (Disposition-Notification-To). Frappe's
+	email-open tracking image is added by the sending Email Account's "Track Email Status" (not per email)."""
 	from frappe.core.doctype.communication.email import _make
 	from frappe.email.doctype.email_account.email_account import EmailAccount
 	account = EmailAccount.find_outgoing(match_by_doctype="CRM Lead", _raise_error=True)
 	return _make(doctype="CRM Lead", name=lead, recipients=[email], subject=subject, content=text,
 		sender=account.default_sender, communication_medium="Email", sent_or_received="Sent", send_email=1, now=False,
-		add_signature=False, attachments=attachments or None)
+		add_signature=False, attachments=attachments or None, read_receipt=1 if read_receipt else None)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -973,8 +981,9 @@ def _last_incoming(lead_names):
 def get_pipeline(temperature=None, ai_status=None, escalated=None, owner=None, product_line=None, archived=0, quote_no_reply=None,
 		documents_overdue=None):
 	"""G2/E4: board of leads by stage with filters. archived=1 lists archived leads only.
-	1.1.1: rows add repeat_buyer, quote_sent_on, quote_no_reply, documents_overdue and receipt_not_confirmed (labels);
-	filters quote_no_reply=1 and documents_overdue=1 (overdue, or receipt not confirmed after the last reminder)."""
+	1.1.1: rows add repeat_buyer, quote_sent_on, quote_no_reply, documents_overdue, receipt_not_confirmed and
+	reminder_waiting (labels); filters quote_no_reply=1 and documents_overdue=1 (overdue, receipt not confirmed after the
+	last reminder, or a due reminder waiting: owner D2)."""
 	from titan_desk import dispatch
 	only_no_reply, only_overdue = cint(quote_no_reply), cint(documents_overdue)
 	no_reply_of = _quote_no_reply_fn
@@ -1004,7 +1013,8 @@ def get_pipeline(temperature=None, ai_status=None, escalated=None, owner=None, p
 	leads = _leads(conds + (dated if only_overdue else []), limit=0 if (only_no_reply or only_overdue) else 500,
 		include_archived=bool(cint(archived)), or_filters=or_filters)
 	if only_overdue:
-		# ... and leads with a document whose receipt is not confirmed after the last reminder (owner, 8 Dec 2026)
+		# ... and leads with a document whose receipt is not confirmed after the last reminder (owner, 8 Dec 2026), or whose
+		# due reminder is waiting (owner, D2)
 		seen = {l.name for l in leads}
 		leads += [l for l in _leads(conds, limit=0, include_archived=bool(cint(archived)), or_filters=dispatch.receipt_filters())
 			if l.name not in seen]
@@ -1018,10 +1028,11 @@ def get_pipeline(temperature=None, ai_status=None, escalated=None, owner=None, p
 		st = dispatch.documents_status(l, hol)
 		l.documents_overdue = dispatch.overdue_labels(st)
 		l.receipt_not_confirmed = dispatch.receipt_not_confirmed_labels(st)
+		l.reminder_waiting = dispatch.reminder_waiting_labels(st)
 	if only_no_reply:
 		leads = [l for l in leads if l.quote_no_reply]
 	if only_overdue:
-		leads = [l for l in leads if l.documents_overdue or l.receipt_not_confirmed]
+		leads = [l for l in leads if l.documents_overdue or l.receipt_not_confirmed or l.reminder_waiting]
 	last_in = _last_incoming([l.name for l in leads])
 	names = {}
 	for l in leads:

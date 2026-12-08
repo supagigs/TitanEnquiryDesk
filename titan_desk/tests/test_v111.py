@@ -503,6 +503,8 @@ class TestV111DocumentsByEmail(V111Base):
 		super().setUp()
 		ensure_email_account(self)
 		self.start = now_datetime()
+		# the jobs below run at "now": no business hours, so they don't depend on the time of day (D1 has its own test)
+		self.settings(business_hours_start=None, business_hours_end=None)
 
 	def mail_lead(self, label="Doc", owner=None, window=True, **kw):
 		kw.setdefault("email", f"v111.buyer.{rnd()}@example.com")
@@ -685,6 +687,32 @@ class TestV111DocumentsByEmail(V111Base):
 		dispatch.send_document_reminders(when, leads=[lead])
 		return len(self.outgoing(lead)) - before
 
+	def test_reminders_keep_to_business_hours(self):
+		# Owner, D1 (8 Dec 2026): reminders go only within Titan Desk Settings' business hours, on business days.
+		import datetime as _d
+		hours = (_d.time(9, 0), _d.time(19, 0))
+		hl = self.holiday_list(["2026-12-06"])
+		l = self.mail_lead("DocHours", window=False)
+		# acknowledgement Fri 4 Dec 22:00 → reminder 1 due Sat 5 22:00, after hours; Sun 6 is off → Mon 7 09:00
+		frappe.db.set_value("CRM Lead", l, {"titan_mtc_sent_on": "2026-12-04 22:00:00",
+			"titan_mtc_last_reminder": "2026-12-04 22:00:00", "titan_mtc_reminders": 0})
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=hl), \
+				patch("titan_desk.dispatch.business_hours", return_value=hours):
+			row = lambda: frappe.db.get_value("CRM Lead", l, ["name"] + dispatch.LEAD_FIELDS, as_dict=True)
+			self.assertEqual(dispatch.documents_status(row(), now="2026-12-05 10:00:00")["items"][0]["next_reminder_on"],
+				get_datetime("2026-12-07 09:00:00"))
+			self.assertEqual(self.at(l, "2026-12-05 22:00:00"), 0, "not after business hours")
+			self.assertEqual(self.at(l, "2026-12-06 10:00:00"), 0, "not on a holiday")
+			self.assertEqual(self.at(l, "2026-12-07 08:00:00"), 0, "not before business hours")
+			self.assertEqual(self.at(l, "2026-12-07 09:00:00"), 1)
+			self.assertEqual(self.receipt(l).titan_mtc_reminders, 1)
+		# a due time inside the hours is kept; one before the start moves to the start of that day
+		self.assertEqual(dispatch.into_reminder_hours("2026-12-08 10:00:00", hours=hours), get_datetime("2026-12-08 10:00:00"))
+		self.assertEqual(dispatch.into_reminder_hours("2026-12-08 07:30:00", hours=hours), get_datetime("2026-12-08 09:00:00"))
+		self.assertEqual(dispatch.into_reminder_hours("2026-12-08 19:30:00", hours=hours), get_datetime("2026-12-09 09:00:00"))
+		# no business hours set: any time of day on a business day
+		self.assertTrue(dispatch.in_reminder_hours("2026-12-08 23:30:00", hours=()))
+
 	def test_reminder_schedule_1_2_4_business_days_with_holiday_list(self):
 		# Friday 4 Dec 2026 10:00; the list marks Sat 5, Sun 6 and Mon 7 off → Tue 8 (1), Wed 9 (2), Fri 11 (4)
 		hl = self.holiday_list(["2026-12-05", "2026-12-06", "2026-12-07"])
@@ -847,6 +875,270 @@ class TestV111DocumentsByEmail(V111Base):
 		self.assertEqual(calls, [])
 		self.assertEqual(frappe.db.get_value("File", f.name, "is_private"), 1)
 		self.assertEqual(self.public_files_since(), [])
+
+
+# ==================================================================== owner decisions D2 and D5b (8 Dec 2026)
+class TestV111ReminderWaitingAndEmailOpen(V111Base):
+	"""D2: a due reminder that can't go shows as "Reminder waiting" (Today, Pipeline, chat) until it goes, the document is
+	received or sent again. D5b: document emails ask for a read receipt and carry Frappe's open tracking; opening the email
+	marks that document received ("Email opened")."""
+	def setUp(self):
+		super().setUp()
+		ensure_email_account(self)
+		self.start = now_datetime()
+
+	mail_lead = TestV111DocumentsByEmail.mail_lead
+	fresh_upload = TestV111DocumentsByEmail.fresh_upload
+	receipt = TestV111DocumentsByEmail.receipt
+	doc_template = TestV111DocumentsByEmail.doc_template
+	at = TestV111DocumentsByEmail.at
+
+	def send(self, lead, doc="MTC", user=None):
+		f = self.fresh_upload(user or self.sales, f"v111-{doc.lower()}.pdf")
+		frappe.set_user(user or self.sales)
+		c = dispatch.send_document(lead, doc, f.file_url)
+		frappe.set_user("Administrator")
+		self.track_files()
+		return c
+
+	def comm_of(self, lead, doc="MTC"):
+		return frappe.db.get_value("CRM Lead", lead, dispatch.DOCS[doc]["email"])
+
+	def lists(self, lead, user=None):
+		"""(Today's Documents owed row, Pipeline documents_overdue row) for the lead, as `user` (the salesperson)."""
+		frappe.set_user(user or self.sales)
+		today = {r["name"]: r for r in desk.get_today()["documents_owed"]["leads"]}.get(lead)
+		pipe = {r["name"]: r for r in desk.get_pipeline(documents_overdue=1)["leads"]}.get(lead)
+		frappe.set_user("Administrator")
+		return today, pipe
+
+	def item(self, lead, doc="MTC", user=None):
+		frappe.set_user(user or self.sales)
+		c = desk.get_conversation(lead)
+		frappe.set_user("Administrator")
+		return next(i for i in c["documents"]["items"] if i["doc"] == doc)
+
+	def later(self, weeks=1):
+		"""A Monday 10:00 after now: a business day inside any business hours."""
+		import datetime as _d
+		day = getdate(add_days(getdate(), 7 * weeks - getdate().weekday()))
+		return _d.datetime.combine(day, _d.time(10, 0))
+
+	def job(self, lead, when=None, window=False):
+		"""Run the hourly job at `when` (default: next Monday 10:00), no Holiday List or business hours to depend on;
+		window=True opens the 24-hour window first (as TestV111DocumentsByEmail.at). Returns the messages sent."""
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=None), \
+				patch("titan_desk.dispatch.business_hours", return_value=None):
+			if window:
+				return self.at(lead, when or self.later())
+			return dispatch.send_document_reminders(when or self.later(), leads=[lead])
+
+	def open_email(self, comm):
+		"""What the customer's mail app does: load the tracking image, anonymously."""
+		frappe.set_user("Guest")
+		try:
+			dispatch.mark_email_as_seen(comm)
+		finally:
+			frappe.set_user("Administrator")
+
+	# ---------------------------------------------------------------- D2
+	def test_reminder_waiting_shows_on_today_pipeline_and_chat_and_clears_when_sent(self):
+		l = self.mail_lead("Waiting", window=False)
+		c = self.send(l)
+		self.assertIn("Document sent", c["note"])
+		waiting = frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting")
+		self.assertIn("Document sent", waiting, "the send stores why it couldn't go")
+		today, pipe = self.lists(l)
+		self.assertEqual((today["reminder_waiting"], today["overdue"], today["receipt_not_confirmed"]), (["MTC"], [], []))
+		self.assertEqual(today["waiting_reasons"], [{"label": "MTC", "reason": waiting}])
+		self.assertEqual((pipe["reminder_waiting"], pipe["documents_overdue"]), (["MTC"], []))
+		it = self.item(l)
+		self.assertTrue(it["reminder_waiting"])
+		self.assertIn("Document sent", it["waiting_reason"])
+		# a manager sees it too (team scope)
+		frappe.set_user(self.manager)
+		self.assertIn(l, {r["name"] for r in desk.get_today()["documents_owed"]["leads"]})
+		frappe.set_user("Administrator")
+		# the job retries: still blocked, still waiting; once a template is set it goes and the marker is cleared
+		self.assertEqual(self.job(l), 0)
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		self.doc_template()
+		self.assertEqual(self.job(l), 1)
+		self.assertEqual(len(self.outgoing(l)), 1)
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		self.assertEqual(self.lists(l), (None, None))
+		it = self.item(l)
+		self.assertEqual((it["reminder_waiting"], it["waiting_reason"]), (False, None))
+
+	def test_a_failed_send_waits_with_its_error_and_lists_need_no_send(self):
+		l = self.mail_lead("WaitFail")
+		self.send(l)  # inside the window: the acknowledgement goes
+		frappe.db.set_value("CRM Lead", l, {"titan_mtc_last_reminder": add_to_date(now_datetime(), days=-10)})
+		with patch("titan_desk.dispatch._send_document_message", side_effect=frappe.ValidationError("Meta said no")):
+			self.assertEqual(self.job(l, window=True), 0)
+		self.assertIn("Meta said no", frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		self.assertEqual(self.receipt(l).titan_mtc_reminders, 0, "nothing counted as sent")
+		# Today and the Pipeline read the stored marker: no WhatsApp send or template lookup per lead
+		with patch("titan_desk.dispatch.ack_message", side_effect=AssertionError("not for lists")), \
+				patch("titan_desk.dispatch.send_acknowledgement", side_effect=AssertionError("not for lists")):
+			today, pipe = self.lists(l)
+		self.assertEqual((today["reminder_waiting"], pipe["reminder_waiting"]), (["MTC"], ["MTC"]))
+		self.assertIn("Meta said no", today["waiting_reasons"][0]["reason"])
+
+	def test_reminder_waiting_clears_when_received_or_sent_again(self):
+		l = self.mail_lead("WaitClear", window=False)
+		self.send(l, "MTC")
+		self.send(l, "LR")
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_lr_waiting"))
+		self.assertEqual(self.lists(l)[0]["reminder_waiting"], ["MTC", "LR"])
+		# received by a person: cleared
+		frappe.set_user(self.sales)
+		dispatch.mark_received(l, "MTC")
+		frappe.set_user("Administrator")
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		self.assertEqual(self.lists(l)[0]["reminder_waiting"], ["LR"])
+		# sent again once the customer has written (window open): the new acknowledgement goes, cleared
+		self.incoming(l, "Got it?")
+		c = self.send(l, "LR")
+		self.assertNotIn("note", c)
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_waiting"))
+		self.assertEqual(self.lists(l), (None, None))
+		# the marker never outlives the tracking: a new send resets it before trying again
+		frappe.db.set_value("CRM Lead", l, "titan_lr_waiting", "old reason")
+		self.send(l, "LR")
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_waiting"))
+
+	# ---------------------------------------------------------------- D5b
+	def test_document_email_asks_for_a_read_receipt_and_carries_open_tracking(self):
+		import quopri
+
+		from frappe.email.doctype.email_queue.email_queue import SendMailContext
+		l = self.mail_lead("Receipt")
+		self.send(l, "Invoice")
+		comm = self.comm_of(l, "Invoice")
+		self.assertTrue(comm)
+		self.assertEqual(comm, self.events(l, "Document sent")[-1].data["communication"])
+		self.assertEqual(frappe.db.get_value("Communication", comm, "read_receipt"), 1)
+		q = frappe.get_doc("Email Queue", {"communication": comm})
+		self.assertIn("Disposition-Notification-To", q.message)
+		self.assertIn("<!--email_open_check-->", q.message, "Frappe's footer has the tracking image's place")
+		ctx = SendMailContext(q)
+		ctx.email_account_doc = q.get_email_account(raise_error=True)
+		ctx.email_account_doc.track_email_status = 1
+		pixel = quopri.decodestring(ctx.get_tracker_str(q.recipients[0].recipient).encode()).decode()
+		self.assertIn(f"frappe.core.doctype.communication.email.mark_email_as_seen?name={comm}", pixel)
+		# the anonymous image request reaches our handler, which runs Frappe's own
+		self.assertEqual(frappe.override_whitelisted_method("frappe.core.doctype.communication.email.mark_email_as_seen"),
+			"titan_desk.dispatch.mark_email_as_seen")
+		self.assertIn(dispatch.mark_email_as_seen, frappe.guest_methods)
+		# other emails to the lead don't ask for a read receipt
+		frappe.set_user(self.sales)
+		desk.send_reply(l, "Any questions?", channel="Email", keep_ai=0)
+		frappe.set_user("Administrator")
+		other = frappe.get_all("Communication", filters={"reference_name": l, "name": ["!=", comm], "communication_medium": "Email"},
+			pluck="read_receipt")
+		self.assertEqual(other, [0])
+
+	def test_opening_the_email_shows_on_its_document_only(self):
+		l = self.mail_lead("Opened", window=False)
+		self.send(l, "MTC")
+		self.send(l, "Invoice")
+		mtc, inv = self.comm_of(l, "MTC"), self.comm_of(l, "Invoice")
+		self.assertNotEqual(mtc, inv)
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_mtc_waiting"))
+		# an unrelated email to the lead is opened: nothing changes
+		frappe.set_user(self.sales)
+		desk.send_reply(l, "Our catalogue", channel="Email", keep_ai=0)
+		frappe.set_user("Administrator")
+		other = frappe.get_all("Communication", filters={"reference_name": l, "name": ["not in", [mtc, inv]],
+			"communication_medium": "Email"}, pluck="name")[0]
+		self.open_email(other)
+		self.assertTrue(frappe.db.get_value("Communication", other, "read_by_recipient"))
+		self.assertEqual((self.receipt(l).titan_mtc_received_on, self.receipt(l, "Invoice").titan_invoice_received_on), (None, None))
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_mtc_opened_on"))
+		# the MTC email is opened (as Guest): Frappe marks it read and the MTC shows "Email opened"; owner E1: it is not
+		# marked received and its reminders keep going
+		self.open_email(mtc)
+		c = frappe.db.get_value("Communication", mtc, ["read_by_recipient", "read_by_recipient_on", "delivery_status"], as_dict=True)
+		self.assertEqual((c.read_by_recipient, c.delivery_status), (1, "Read"))
+		r = frappe.db.get_value("CRM Lead", l, ["titan_mtc_received_on", "titan_mtc_opened_on", "titan_mtc_waiting",
+			"titan_invoice_received_on", "titan_invoice_opened_on"], as_dict=True)
+		self.assertEqual(get_datetime(r.titan_mtc_opened_on), get_datetime(c.read_by_recipient_on))
+		self.assertEqual((r.titan_mtc_received_on, r.titan_invoice_received_on, r.titan_invoice_opened_on), (None, None, None))
+		self.assertTrue(r.titan_mtc_waiting, "an open doesn't clear a waiting reminder")
+		self.assertFalse(self.events(l, "Document received"), "an open is not a receipt")
+		it = self.item(l)
+		self.assertEqual(get_datetime(it["email_opened_on"]), get_datetime(c.read_by_recipient_on))
+		self.assertEqual((it["received_on"], bool(it["next_reminder_on"])), (None, True))
+		self.assertIsNone(self.item(l, "Invoice")["email_opened_on"])
+		# idempotent: opened again later, the first open is kept; both acknowledgements still go
+		first = r.titan_mtc_opened_on
+		self.open_email(mtc)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, "titan_mtc_opened_on"), first)
+		self.doc_template()
+		self.assertEqual(self.job(l, self.later(2)), 2, "reminders continue after an open")
+		# guest-safe: unknown, empty and odd names do nothing and raise nothing
+		for bad in ("not-a-communication", "", None, "' or 1=1 --"):
+			self.open_email(bad)
+		self.assertEqual(dispatch.record_email_open(["x"]), [])
+		frappe.set_user("Administrator")
+
+	def test_a_person_marking_received_first_keeps_their_record(self):
+		l = self.mail_lead("PersonFirst")
+		self.send(l)
+		frappe.set_user(self.sales)
+		dispatch.mark_received(l, "MTC")
+		frappe.set_user("Administrator")
+		before = self.receipt(l).titan_mtc_received_on
+		self.open_email(self.comm_of(l))
+		self.assertEqual(self.receipt(l).titan_mtc_received_on, before)
+		ev = self.events(l, "Document received")
+		self.assertEqual((len(ev), ev[0].actor), (1, "Person"))
+		self.assertTrue(self.item(l)["email_opened_on"], "the open is still shown")
+
+	def test_sending_again_tracks_the_new_email_only(self):
+		l = self.mail_lead("Resend")
+		self.send(l, "LR")
+		first = self.comm_of(l, "LR")
+		self.send(l, "LR")
+		second = self.comm_of(l, "LR")
+		self.assertNotEqual(first, second)
+		self.open_email(first)
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_opened_on"), "an open of the earlier email no longer counts")
+		self.open_email(second)
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_lr_opened_on"))
+		self.assertIsNone(self.receipt(l, "LR").titan_lr_received_on)
+		# a third send restarts the tracking: not received, not opened, pointing at the new email
+		self.send(l, "LR")
+		r = frappe.db.get_value("CRM Lead", l, ["titan_lr_received_on", "titan_lr_opened_on", "titan_lr_email"], as_dict=True)
+		self.assertEqual((r.titan_lr_received_on, r.titan_lr_opened_on), (None, None))
+		self.assertNotIn(r.titan_lr_email, (first, second))
+
+	def test_archived_lead_and_reads_from_other_paths(self):
+		# archived: the email open is still recorded (it's only a date; no reminders go anyway)
+		a = self.mail_lead("OpenArch")
+		frappe.db.set_value("CRM Lead", a, "titan_archived", 1)
+		self.send(a)
+		self.open_email(self.comm_of(a))
+		self.assertTrue(frappe.db.get_value("CRM Lead", a, "titan_mtc_opened_on"))
+		# marked read some other way (no tracking image through our handler): the Communication hook on a save ...
+		l = self.mail_lead("OpenSave")
+		self.send(l, "Invoice")
+		doc = frappe.get_doc("Communication", self.comm_of(l, "Invoice"))
+		doc.read_by_recipient = 1
+		doc.read_by_recipient_on = now_datetime()
+		doc.save(ignore_permissions=True)
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_invoice_opened_on"))
+		# ... and the hourly job's sweep after Frappe's own handler (frappe.db.set_value: no doc event)
+		from frappe.core.doctype.communication.email import update_communication_as_read
+		m = self.mail_lead("OpenSweep")
+		self.send(m, "MTC")
+		update_communication_as_read(self.comm_of(m))
+		self.assertIsNone(frappe.db.get_value("CRM Lead", m, "titan_mtc_opened_on"))
+		self.job(m)
+		self.assertTrue(frappe.db.get_value("CRM Lead", m, "titan_mtc_opened_on"))
+		self.assertIsNone(self.receipt(m).titan_mtc_received_on)
 
 
 # ==================================================================== verification findings (8 Dec 2026)

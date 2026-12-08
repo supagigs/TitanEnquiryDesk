@@ -40,11 +40,12 @@
           <router-link :to="`/inbox/${l.name}`" class="pp-name" :title="archived ? 'Archived: the chat opens for reading; restore the lead to act on it' : null">{{ l.organization || l.lead_name || l.name }}</router-link>
           <span class="pp-tags"><span v-if="l.titan_is_test" class="chip td-test">Test</span><span v-if="l.lead_temperature" class="tag" :class="l.lead_temperature">{{ l.lead_temperature }}</span></span>
         </div>
-        <div v-if="l.repeat_buyer || l.quote_sent_on || overdueOf(l).length" class="pp-kv pp-tr">
+        <div v-if="l.repeat_buyer || l.quote_sent_on || overdueOf(l).length || unconfirmedOf(l).length || waitingOf(l).length" class="pp-kv pp-tr">
           <span v-if="l.repeat_buyer" class="chip pp-rb">Repeat buyer</span>
           <span v-if="l.quote_sent_on" class="chip" :class="l.quote_no_reply ? 'pp-qnr' : 'pp-qs'">Quote sent {{ dayLabel(l.quote_sent_on) }}{{ l.quote_no_reply ? ' · no reply' : '' }}</span>
           <span v-if="overdueOf(l).length" class="chip td-due" :title="`Overdue: ${overdueOf(l).join(', ')}`">Documents overdue: {{ overdueOf(l).join(', ') }}</span>
           <span v-if="unconfirmedOf(l).length" class="chip td-due" :title="`No confirmation after 3 reminders: ${unconfirmedOf(l).join(', ')}`">Receipt not confirmed: {{ unconfirmedOf(l).join(', ') }}</span>
+          <span v-if="waitingOf(l).length" class="chip td-due" :title="`A due reminder couldn't be sent: ${waitingOf(l).join(', ')}`">Reminder waiting: {{ waitingOf(l).join(', ') }}</span>
         </div>
         <div class="mut sm">{{ l.titan_product_line || 'No product line' }} · {{ l.owner_name || l.lead_owner || 'Unassigned' }}</div>
         <div class="tr" role="img" :aria-label="`Requirement ${pct(l)}% captured`"><i :style="{ width: pct(l) + '%' }"></i></div>
@@ -90,6 +91,7 @@ const temp = ref(''), ai = ref(''), esc = ref(false), owner = ref(''), line = re
 const qnr = ref(false), dov = ref(false)  // 1.1.1: quote sent with no reply; documents overdue
 const overdueOf = (l) => (Array.isArray(l.documents_overdue) ? l.documents_overdue : [])
 const unconfirmedOf = (l) => (Array.isArray(l.receipt_not_confirmed) ? l.receipt_not_confirmed : [])
+const waitingOf = (l) => (Array.isArray(l.reminder_waiting) ? l.reminder_waiting : [])
 const aiOpts = [{ v: '', label: 'Any AI status' }, { v: 'Active', label: 'AI active' }, { v: 'hold', label: 'AI on hold' }]
 const filtered = computed(() => !!(temp.value || ai.value || esc.value || owner.value || line.value || qnr.value || dov.value))
 
@@ -117,7 +119,7 @@ const shown = computed(() => (d.value?.leads || []).filter((l) =>
   (!owner.value || l.lead_owner === owner.value) &&
   (!line.value || l.titan_product_line === line.value) &&
   (!qnr.value || !!l.quote_no_reply) &&
-  (!dov.value || overdueOf(l).length > 0)))
+  (!dov.value || overdueOf(l).length > 0 || unconfirmedOf(l).length > 0 || waitingOf(l).length > 0)))
 const by = (st) => shown.value.filter((l) => l.status === st)
 const owners = computed(() => {
   if (d.value?.owners?.length) return d.value.owners

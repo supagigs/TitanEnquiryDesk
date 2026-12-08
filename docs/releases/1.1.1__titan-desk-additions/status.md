@@ -11,14 +11,20 @@
 - 17:25 Independent review: 13 findings. Two owner answers (archived leads aren't escalated; manager notifications only for escalations after go-live) built by the lead; the rest being fixed.
 - 17:45 Verification of the review fixes: 1 high (a held message's release could make a private file public), 1 medium (an archived lead could still be escalated by the Hot rule), 3 low. Owner then decided documents are sensitive: email only, private, with WhatsApp acknowledgement reminders (5 answers recorded in plan.md). The public-copy path is removed with it.
 
+## Owner answers after the PR (8 Dec 2026, 18:41–19:25)
+
+- D1. Reminders keep to the business hours in Titan Desk Settings, on business days. **Built.**
+- D2. A reminder that is due but can't go shows on Today's "Documents owed" card as "Reminder waiting", with the reason. **Built** (also on Pipeline and in the chat).
+- D3. The "Ask for email" message counts as a person's reply. Kept as built.
+- D4. Two documents emailed together keep separate acknowledgements and reminders. Kept as built.
+- D5. Sending a document again restarts its tracking. An archived lead gets the email only, with no WhatsApp acknowledgement or reminders. Kept as built.
+- D5b. Document emails ask for a read receipt and carry email-open tracking. **Built.**
+- E1. An opened email is shown only ("Email opened HH:MM"). It doesn't mark the document received, because some mail apps open emails on their own, and the reminders continue until receipt is confirmed. **Built** (this replaces D5b's auto-receive).
+- E2. Returned read receipts aren't read by the desk (Frappe doesn't process them). That is enough for now.
+- E3. Frappe's unsigned email-open tracking link is accepted: an open is display only.
+- D6. Old held WhatsApp document messages are refused at approval. Kept as built.
+- D7. The e2e scripts add the dummy outgoing email account when they start and remove it when they finish. **Built.**
+
 ## Open questions for the owner
 
-Built as described below; the owner can change any of these.
-
-- D1. Reminders go at the same time of day as the acknowledgement, with no quiet hours. Keep them to business hours?
-- D2. A reminder that can't go (no "Document sent" template outside the window) waits and retries hourly; it is not listed on Today until the third reminder has gone. List it there as "Reminder waiting"?
-- D3. The "Ask for email" message counts as a person's reply (they pressed the button). Confirm.
-- D4. Two documents emailed together get separate acknowledgements and reminders. Combine them?
-- D5. Sending a document again restarts its tracking; an archived lead gets the email but no WhatsApp acknowledgement or reminders.
-- D6. Held document messages from before this change are refused at release (Failed, nothing sent): reject them from Approvals.
-- D7. Keep the staging-only "Titan E2E Outbox" email account, or have the e2e scripts create and remove it?
+None.

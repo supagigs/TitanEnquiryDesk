@@ -68,6 +68,18 @@ LEAD_FIELDS = [
 	dict(fieldname="titan_invoice_received_on", fieldtype="Datetime", label="Invoice received (confirmed) on", read_only=1, no_copy=1, insert_after="titan_doc_receipt_cb2"),
 	dict(fieldname="titan_invoice_reminders", fieldtype="Int", label="Invoice reminders sent", read_only=1, no_copy=1, insert_after="titan_invoice_received_on"),
 	dict(fieldname="titan_invoice_last_reminder", fieldtype="Datetime", label="Invoice last reminder", read_only=1, no_copy=1, insert_after="titan_invoice_reminders"),
+	# 1.1.1 (owner, D2 and D5b, 8 Dec 2026): why a due reminder couldn't go (set by the send, cleared when one goes, the
+	# document is received or sent again); which email (Communication) carries the document, and when it was opened
+	# (Frappe's email-open tracking: opening it marks the document received)
+	dict(fieldname="titan_mtc_waiting", fieldtype="Small Text", label="MTC reminder waiting", read_only=1, no_copy=1, insert_after="titan_mtc_last_reminder"),
+	dict(fieldname="titan_mtc_email", fieldtype="Data", label="MTC email (Communication)", read_only=1, no_copy=1, hidden=1, insert_after="titan_mtc_waiting"),
+	dict(fieldname="titan_mtc_opened_on", fieldtype="Datetime", label="MTC email opened on", read_only=1, no_copy=1, insert_after="titan_mtc_email"),
+	dict(fieldname="titan_lr_waiting", fieldtype="Small Text", label="LR reminder waiting", read_only=1, no_copy=1, insert_after="titan_lr_last_reminder"),
+	dict(fieldname="titan_lr_email", fieldtype="Data", label="LR email (Communication)", read_only=1, no_copy=1, hidden=1, insert_after="titan_lr_waiting"),
+	dict(fieldname="titan_lr_opened_on", fieldtype="Datetime", label="LR email opened on", read_only=1, no_copy=1, insert_after="titan_lr_email"),
+	dict(fieldname="titan_invoice_waiting", fieldtype="Small Text", label="Invoice reminder waiting", read_only=1, no_copy=1, insert_after="titan_invoice_last_reminder"),
+	dict(fieldname="titan_invoice_email", fieldtype="Data", label="Invoice email (Communication)", read_only=1, no_copy=1, hidden=1, insert_after="titan_invoice_waiting"),
+	dict(fieldname="titan_invoice_opened_on", fieldtype="Datetime", label="Invoice email opened on", read_only=1, no_copy=1, insert_after="titan_invoice_email"),
 ]
 
 # 1.1.0 (G4): messages FlowForge marked as needing no reply

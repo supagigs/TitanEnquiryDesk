@@ -68,7 +68,10 @@
           <!-- emailed documents: the customer confirms receipt on WhatsApp; reminders after 1, 2 and 4 business days -->
           <div v-if="d.sent_on" class="idocs-r">
             <span v-if="d.received_on" class="td-pill ok" :title="`Received ${whenFull(d.received_on)}`">Received {{ dayLabel(d.received_on) }}</span>
-            <template v-else>
+            <!-- owner D5b: the document email's open tracking; opening it marks the document received -->
+            <span v-if="d.email_opened_on" class="mut" :title="`Email opened ${whenFull(d.email_opened_on)}. Some mail apps open emails on their own, so this doesn't confirm receipt.`">Email opened {{ openedAt(d.email_opened_on) }}</span>
+            <template v-if="!d.received_on">
+              <span v-if="d.reminder_waiting" class="td-pill hold" title="A reminder is due but couldn't be sent: see why below">Reminder waiting</span>
               <span v-if="d.receipt_not_confirmed" class="td-pill bad">Receipt not confirmed</span>
               <span v-else-if="d.reminders" class="mut">Reminder {{ d.reminders }} of {{ d.max_reminders || 3 }}<template v-if="d.next_reminder_on">, next {{ whenFull(d.next_reminder_on) }}</template></span>
               <span v-else-if="d.ack_sent" class="mut">Asked to confirm receipt<template v-if="d.next_reminder_on">; first reminder {{ whenFull(d.next_reminder_on) }}</template></span>
@@ -111,7 +114,7 @@ let uidN = 0
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ago, api, dayLabel, toDate } from '../api'
+import { ago, api, dayLabel, hhmm, toDate } from '../api'
 import { act } from '../use'
 
 const props = defineProps({ c: { type: Object, required: true }, busy: Boolean, photoQuery: Boolean })
@@ -153,6 +156,7 @@ const DOCS = [{ doc: 'MTC', label: 'MTC' }, { doc: 'LR', label: 'LR' }, { doc: '
 const dispatchDate = computed(() => String(props.c.documents?.dispatch_date || '').slice(0, 10))
 const docItems = computed(() => (Array.isArray(props.c.documents?.items) && props.c.documents.items.length ? props.c.documents.items : DOCS))
 const overdueCount = computed(() => docItems.value.filter((d) => d.overdue).length)
+const openedAt = (dt) => { const d = toDate(dt); return !d ? '' : d.toDateString() === new Date().toDateString() ? hhmm(d) : `${dayLabel(d)}, ${hhmm(d)}` }
 const whenFull = (dt) => toDate(dt)?.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) || ''
 const savingDate = ref(false), receiving = ref(null)
 async function markReceived(d) {

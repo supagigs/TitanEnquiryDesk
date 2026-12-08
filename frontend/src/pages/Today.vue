@@ -61,7 +61,8 @@
         <div v-if="!owedLeads.length" class="empty">No documents owed. MTC, LR and invoices appear here once a dispatch date is set.</div>
         <div v-for="l in owedLeads" :key="l.name" class="it" :class="{ 'td-od': (l.overdue || []).length }">
           <div style="flex:1;min-width:0"><div style="font-weight:500">{{ l.organization || l.lead_name || l.name }}</div>
-            <div class="td-docs"><span v-for="x in l.overdue || []" :key="'o' + x" class="td-pill bad">{{ x }} overdue</span><span v-for="x in l.due || []" :key="'d' + x" class="td-pill off">{{ x }} due</span><span v-for="x in l.receipt_not_confirmed || []" :key="'r' + x" class="td-pill hold">{{ x }} receipt not confirmed</span></div></div>
+            <div class="td-docs"><span v-for="x in l.overdue || []" :key="'o' + x" class="td-pill bad">{{ x }} overdue</span><span v-for="x in l.due || []" :key="'d' + x" class="td-pill off">{{ x }} due</span><span v-for="x in l.receipt_not_confirmed || []" :key="'r' + x" class="td-pill hold">{{ x }} receipt not confirmed</span><span v-for="x in l.reminder_waiting || []" :key="'w' + x" class="td-pill hold">{{ x }} reminder waiting</span></div>
+            <div v-for="w in l.waiting_reasons || []" :key="'wr' + w.label" class="mut sm td-wait" role="note"><span aria-hidden="true">⚠</span> {{ w.label }}: {{ w.reason || 'the reminder could not be sent' }}</div></div>
           <router-link :to="`/inbox/${l.name}`" class="td-btnlink sec">Open chat</router-link>
         </div>
       </section>
