@@ -8,6 +8,7 @@
           <span v-if="a.is_test" class="chip ap-tst">Test</span>
           <span v-if="a.held" class="chip ap-held" title="Supervised mode: this automated message was held and waits for a person">Held in supervised mode</span>
           <span v-if="a.purpose && a.purpose !== 'Reply'" class="chip">{{ a.purpose }}</span>
+          <span v-if="a.is_quote && !pending" class="chip ap-quote">Quote{{ a.quote_reference ? ' · ' + a.quote_reference : '' }}</span>
           <span v-if="!pending" class="chip" :class="`ap-st-${(a.status || '').toLowerCase()}`">{{ a.status }}</span>
         </div>
         <div class="mut ap-meta">{{ meta }}</div>
@@ -19,8 +20,29 @@
       <li v-for="(m, i) in snippet" :key="i" :class="{ out: m.out }"><span class="mut">{{ m.out ? 'Sent' : 'Customer' }} · {{ ago(m.at) }}</span> {{ m.text }}</li>
     </ol>
 
+    <!-- 1.1.1: a scheduled reply that came back because the 24-hour window closed first (owner, 8 Dec 2026) -->
+    <div v-if="!scheduled && a.status === 'Pending' && a.send_note" class="ap-note warn" role="note"><span aria-hidden="true">⚠</span><span>{{ a.send_note }}</span></div>
+    <!-- 1.1.1: approved with a send time; held until then (Send now / Cancel) -->
+    <template v-if="scheduled">
+      <div class="ap-sched">
+        <span class="ap-clock" aria-hidden="true">🕑</span>
+        <span><b>Scheduled for {{ whenLabel(a.send_after) || 'later' }}</b><span v-if="a.decided_by" class="mut"> · approved by {{ a.decided_by }}</span></span>
+      </div>
+      <div v-if="scheduledText || tplName(a.template)" class="ap-sent">
+        <span class="mut sm">Will send{{ a.chosen_option ? ` (${a.chosen_option}${a.edited ? ', edited' : ''})` : '' }}{{ tplName(a.template) ? ` · template ${tplName(a.template)}` : '' }}</span>
+        <div v-if="scheduledText">{{ scheduledText }}</div>
+      </div>
+      <div v-if="a.send_note" class="ap-note warn" role="note"><span aria-hidden="true">⚠</span><span>{{ a.send_note }}</span></div>
+      <div v-if="err" class="ap-err sm" role="alert">{{ err }}</div>
+      <div class="apb">
+        <button type="button" class="blk" :disabled="busy" @click="sendNow">{{ busy === 'now' ? 'Sending…' : 'Send now' }}</button>
+        <button type="button" :disabled="busy" title="Cancel the schedule; the reply goes back to Approvals › Pending" @click="cancelSchedule">{{ busy === 'cancel' ? 'Cancelling…' : 'Cancel' }}</button>
+        <span class="mut sm ap-bhint">Cancel puts it back in Pending.</span>
+      </div>
+    </template>
+
     <!-- decided: read-only summary (a Failed one can be tried again, below) -->
-    <template v-if="!actionable">
+    <template v-else-if="!actionable">
       <div v-if="a.sent_text || a.draft" class="ap-sent">
         <span class="mut sm">{{ a.status === 'Sent' ? 'Sent' : 'Draft' }}{{ a.chosen_option ? ` (${a.chosen_option}${a.edited ? ', edited' : ''})` : '' }}{{ a.template ? ` · template ${tplName(a.template)}` : '' }}{{ notification ? ` · WhatsApp Notification ${notification}` : '' }}</span>
         <div>{{ a.sent_text || a.draft }}</div>
@@ -81,6 +103,32 @@
       </div>
 
       <div v-if="showBlocked" class="ap-note bad" role="alert"><span aria-hidden="true">⛔</span><span>{{ a.blocked }}</span></div>
+
+      <!-- 1.1.1: quote tracking -->
+      <div v-if="canQuote" class="ap-qrow">
+        <label class="ap-tick"><input v-model="isQuote" type="checkbox" /> This is a quote</label>
+        <input v-if="isQuote" v-model.trim="quoteRef" class="ap-qref" :aria-label="'Quote reference (optional)'" placeholder="Quote reference (optional)" maxlength="140" />
+      </div>
+
+      <!-- 1.1.1: Approve & send later -->
+      <form v-if="later" class="ap-later" :aria-label="'Approve and send later'" @submit.prevent="scheduleLater" @keydown.esc.stop="later = false">
+        <div class="ap-row">
+          <div class="seg" role="group" aria-label="Send later by">
+            <button type="button" :class="{ on: laterMode === 'time' }" :aria-pressed="laterMode === 'time'" @click="laterMode = 'time'">At a time</button>
+            <button type="button" :class="{ on: laterMode === 'delay' }" :aria-pressed="laterMode === 'delay'" @click="laterMode = 'delay'">After a delay</button>
+          </div>
+          <label v-if="laterMode === 'time'" class="ap-lf"><span class="vh">Send at</span><input ref="laterEl" v-model="laterAt" type="datetime-local" :min="minLocal" required /></label>
+          <label v-else class="ap-lf"><span class="vh">Delay in minutes</span><input ref="laterEl" v-model.number="laterMin" type="number" min="1" step="1" inputmode="numeric" required /><span class="mut sm">minutes</span></label>
+          <span v-if="laterTarget && laterMode === 'delay'" class="mut sm">Sends at {{ whenLabel(laterTarget) }}</span>
+        </div>
+        <div v-if="windowWarning" class="ap-note warn" role="note" aria-live="polite"><span aria-hidden="true">⚠</span><span>{{ windowWarning }}</span></div>
+        <div v-if="laterError" class="ap-err sm" role="alert">{{ laterError }}</div>
+        <div class="apb">
+          <button class="blk" :disabled="!canSchedule">{{ busy === 'later' ? 'Scheduling…' : 'Approve & schedule' }}</button>
+          <button type="button" :disabled="!!busy" @click="later = false">Cancel</button>
+        </div>
+      </form>
+
       <div v-if="err" class="ap-err sm" role="alert">{{ err }}</div>
 
       <form v-if="rejecting" class="ap-rej" @submit.prevent="reject" @keydown.esc.stop="cancelReject">
@@ -91,9 +139,10 @@
           <button type="button" :disabled="busy" @click="cancelReject">Cancel</button>
         </div>
       </form>
-      <div v-else class="apb">
+      <div v-else-if="!later" class="apb">
         <button type="button" class="blk" :disabled="!canApprove" @click="approve">{{ busy ? 'Sending…' : failed ? 'Try again' : useTemplate ? 'Send template' : 'Approve & send' }}</button>
-        <button type="button" :disabled="busy" @click="startReject">{{ failed ? 'Dismiss' : options.length > 1 ? 'Reject all options' : 'Reject' }}</button>
+        <button v-if="canLater" type="button" :disabled="!canApprove" @click="openLater">Approve &amp; send later</button>
+        <button type="button" :disabled="!!busy" @click="startReject">{{ failed ? 'Dismiss' : options.length > 1 ? 'Reject all options' : 'Reject' }}</button>
       </div>
     </template>
   </article>
@@ -106,9 +155,9 @@ let uidN = 0
 </script>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ago, api } from '../api'
+import { ago, api, hhmm, toDate, toLocalInput, toServer, whenLabel } from '../api'
 import { toast } from '../store'
 
 const props = defineProps({
@@ -124,6 +173,7 @@ const uid = `apc${++uidN}`
 const a = computed(() => props.approval || {})
 const pending = computed(() => (a.value.status || 'Pending') === 'Pending')
 const failed = computed(() => a.value.status === 'Failed')
+const scheduled = computed(() => a.value.status === 'Scheduled')
 const actionable = computed(() => pending.value || failed.value)  // a Failed approval can be tried again
 // A message held in supervised mode with no lead (sent from a deal or contact page): titled by its number.
 const noLead = computed(() => !a.value.lead && !!a.value.held)
@@ -194,11 +244,97 @@ const canApprove = computed(() => {
   return !!(texts[pick.value] || '').trim()
 })
 
+// 1.1.1 quote tick (FlowForge may have ticked it on the draft)
+const canQuote = computed(() => !!a.value.lead && !notification.value)
+const isQuote = ref(!!a.value.is_quote), quoteRef = ref(a.value.quote_reference || '')
+const quoteArgs = () => (canQuote.value ? { is_quote: isQuote.value, quote_reference: isQuote.value ? quoteRef.value : null } : {})
+
+// 1.1.1 Approve & send later. Free-form text is never held past the 24-hour window: the server brings the time
+// forward to 10 minutes before it closes (or sends at once). Templates can be scheduled at any time.
+const canLater = computed(() => pending.value && !notification.value)
+const later = ref(false), laterMode = ref('time'), laterAt = ref(''), laterMin = ref(60), laterEl = ref(null)
+const now = ref(Date.now())
+let nowT = null
+watch(later, (v) => { clearInterval(nowT); if (v) { now.value = Date.now(); nowT = setInterval(() => (now.value = Date.now()), 30000) } })
+onUnmounted(() => clearInterval(nowT))
+const minLocal = computed(() => toLocalInput(new Date(now.value)))
+const laterTarget = computed(() => {
+  if (laterMode.value === 'time') return toDate(laterAt.value)
+  const m = Number(laterMin.value)
+  return m > 0 ? new Date(now.value + m * 60000) : null
+})
+const laterError = computed(() => {
+  if (laterMode.value === 'delay') return laterMin.value !== '' && !(Number(laterMin.value) >= 1) ? 'Enter a delay of at least 1 minute.' : ''
+  const t = laterTarget.value
+  return t && t.getTime() <= now.value ? 'Choose a time in the future.' : ''
+})
+const windowCloses = computed(() => toDate(a.value.window_closes_at))
+const windowWarning = computed(() => {
+  const t = laterTarget.value, close = windowCloses.value
+  if (!t || !close || useTemplate.value || t <= close) return ''
+  const fwd = new Date(close.getTime() - 10 * 60000)
+  return fwd.getTime() <= now.value
+    ? `The WhatsApp window closes at ${hhmm(close)}: it will be sent right away instead`
+    : `The WhatsApp window closes at ${hhmm(close)}: it will be sent at ${hhmm(fwd)} instead`
+})
+const canSchedule = computed(() => canApprove.value && !!laterTarget.value && !laterError.value)
+function openLater() {
+  if (!laterAt.value) laterAt.value = toLocalInput(new Date(Date.now() + 60 * 60000))
+  later.value = true; err.value = ''
+  nextTick(() => laterEl.value?.focus())
+}
+async function scheduleLater() {
+  if (!canSchedule.value) return
+  busy.value = 'later'; err.value = ''
+  const o = options.value[pick.value]
+  const args = { ...(useTemplate.value ? { option: o?.label || null, template: tpl.value } : { option: o?.label || null, text: texts[pick.value] }), ...quoteArgs() }
+  if (laterMode.value === 'time') args.send_after = toServer(laterTarget.value)
+  else args.send_delay_minutes = Math.round(Number(laterMin.value))
+  try {
+    const row = await api.decideOption(a.value.name, 'Approved', args)
+    if (row?.status === 'Failed') { err.value = row.reject_reason || 'WhatsApp did not send.'; emit('done', row); return }
+    const when = whenLabel(row?.send_after) || whenLabel(laterTarget.value)
+    toast(row?.status === 'Sent' ? 'Sent now: the WhatsApp window was about to close' : `Scheduled for ${when}${row?.send_note ? '. ' + row.send_note : ''}`)
+    later.value = false
+    emit('done', row || { name: a.value.name, status: 'Scheduled' })
+  } catch (e) {
+    err.value = e.message
+    if (/24-hour window has closed/i.test(e.message || '')) emit('reload')
+  } finally { busy.value = false }
+}
+
+// 1.1.1 a Scheduled approval: what it will send, Send now, Cancel (back to Pending)
+const scheduledText = computed(() => {
+  const x = a.value
+  if (x.sent_text) return x.sent_text
+  const o = (Array.isArray(x.options) ? x.options : []).find((y) => y && y.label === x.chosen_option)
+  return o?.text || (tplName(x.template) ? x.template?.preview || '' : x.draft || '')
+})
+async function sendNow() {
+  if (busy.value) return
+  busy.value = 'now'; err.value = ''
+  try {
+    const row = await api.sendScheduledNow(a.value.name)
+    if (row?.status === 'Failed') { err.value = row.reject_reason || 'WhatsApp did not send.'; toast('Not sent. It is under Approvals › Failed, where you can try again.'); emit('done', row); return }
+    toast('Sent')
+    emit('done', row && row.name ? row : { name: a.value.name, status: 'Sent' })
+  } catch (e) { err.value = e.message } finally { busy.value = false }
+}
+async function cancelSchedule() {
+  if (busy.value) return
+  busy.value = 'cancel'; err.value = ''
+  try {
+    const row = await api.cancelScheduled(a.value.name)
+    toast('Schedule cancelled; the reply is back in Approvals › Pending')
+    emit('done', row && row.name ? row : { name: a.value.name, status: 'Pending' })
+  } catch (e) { err.value = e.message } finally { busy.value = false }
+}
+
 async function approve() {
   if (!canApprove.value) return
   busy.value = true; err.value = ''
   const o = options.value[pick.value]
-  const args = notification.value ? {} : useTemplate.value ? { option: o?.label || null, template: tpl.value } : { option: o?.label || null, text: texts[pick.value] }
+  const args = notification.value ? {} : { ...(useTemplate.value ? { option: o?.label || null, template: tpl.value } : { option: o?.label || null, text: texts[pick.value] }), ...quoteArgs() }
   try {
     const row = await api.decideOption(a.value.name, 'Approved', args)
     if (row?.status === 'Failed') {
@@ -206,7 +342,7 @@ async function approve() {
       if (!failed.value) toast('Not sent. It is under Approvals › Failed, where you can try again.')
       emit('done', row); return
     }
-    toast(notification.value || useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`)
+    toast((notification.value || useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`) + (canQuote.value && isQuote.value ? ' · marked as a quote' : ''))
     emit('done', row)
   } catch (e) {
     err.value = e.message
@@ -278,7 +414,22 @@ textarea{width:100%;font-size:14px;border-radius:10px;padding:8px 10px;resize:ve
 .apb button,.ap-open,.ap-rej button{transition:transform .1s ease-out}
 .apb button:active:not(:disabled),.ap-rej button:active:not(:disabled){transform:scale(.97)}
 .ap-danger{background:var(--hot);color:#fff}.ap-danger:hover{background:var(--hot);opacity:.9}
+.ap-st-scheduled{background:var(--blue2);color:var(--blue)}
+.ap-quote{background:light-dark(#e3f5ea,#12301f);color:var(--ok)}
+.ap-qrow{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13.5px}
+.ap-tick{display:inline-flex;align-items:center;gap:6px;cursor:pointer;min-height:32px}
+.ap-tick input{width:16px;height:16px;margin:0;accent-color:var(--btn)}
+.ap-qref{flex:1 1 200px;max-width:320px;font-size:14px;padding:4px 10px}
+.ap-later{display:grid;gap:8px;background:var(--soft);border-radius:10px;padding:10px 12px;transform-origin:top left;animation:ap-in .18s cubic-bezier(.32,.72,0,1)}
+.apc.inl .ap-later{background:light-dark(#fff,#15121f)}
+@keyframes ap-in{from{opacity:0;transform:scale(.98)}}
+.ap-lf{display:inline-flex;align-items:center;gap:6px}
+.ap-lf input{font-size:14px;padding:4px 8px;min-height:32px}
+.ap-lf input[type=number]{width:90px}
+.ap-sched{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.ap-sched b{font-weight:600}
+.ap-bhint{align-self:center}
 .ap-sent{font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere}.ap-sent div{margin-top:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media(max-width:760px){.apc{padding:14px}.apc.inl{margin:8px 6px;max-height:none}.ap-hint{margin-left:0;width:100%}.apb button{flex:1}}
+@media(max-width:760px){.apc{padding:14px}.apc.inl{margin:8px 6px;max-height:none}.ap-hint{margin-left:0;width:100%}.apb button{flex:1 1 auto}.ap-bhint{width:100%}.ap-qref{max-width:none}}
 </style>

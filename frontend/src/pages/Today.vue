@@ -45,6 +45,27 @@
         <div class="end"><span v-if="l.lead_temperature" class="tag" :class="l.lead_temperature">{{ l.lead_temperature }}</span><router-link :to="`/inbox/${l.name}`"><button :class="{ blk: i === 0 }">Open chat</button></router-link></div>
       </div>
     </div>
+    <!-- 1.1.1: quotes waiting for a reply; documents owed (own leads for sales, all for managers) -->
+    <div v-if="qnr || owed" class="two td-fol">
+      <section v-if="qnr" class="card" aria-labelledby="td-qnr-h">
+        <div class="hd"><h2 id="td-qnr-h" style="font-size:18px">Quotes waiting for a reply</h2><span class="mut">{{ qnr.count ?? (qnr.leads || []).length }}</span></div>
+        <div v-if="!(qnr.leads || []).length" class="empty">No quotes waiting. A quote shows here until the customer writes back.</div>
+        <div v-for="l in qnr.leads || []" :key="l.name" class="it">
+          <div style="flex:1;min-width:0"><div style="font-weight:500">{{ l.organization || l.lead_name || l.name }}</div>
+            <div class="mut sm">Quote sent {{ dayLabel(l.quote_sent_on) || '—' }}{{ l.quote_sent_on ? ` · ${daysSince(l.quote_sent_on)}` : '' }}</div></div>
+          <router-link :to="`/inbox/${l.name}`" class="td-btnlink sec">Open chat</router-link>
+        </div>
+      </section>
+      <section v-if="owed" class="card" aria-labelledby="td-owed-h">
+        <div class="hd" style="gap:8px;flex-wrap:wrap"><h2 id="td-owed-h" style="font-size:18px">Documents owed <span class="chip" style="font-weight:500;vertical-align:2px">{{ owed.scope === 'mine' ? 'Your leads' : 'Team' }}</span></h2><span class="mut">{{ owed.count ?? owedLeads.length }}</span></div>
+        <div v-if="!owedLeads.length" class="empty">No documents owed. MTC, LR and invoices appear here once a dispatch date is set.</div>
+        <div v-for="l in owedLeads" :key="l.name" class="it" :class="{ 'td-od': (l.overdue || []).length }">
+          <div style="flex:1;min-width:0"><div style="font-weight:500">{{ l.organization || l.lead_name || l.name }}</div>
+            <div class="td-docs"><span v-for="x in l.overdue || []" :key="'o' + x" class="td-pill bad">{{ x }} overdue</span><span v-for="x in l.due || []" :key="'d' + x" class="td-pill off">{{ x }} due</span></div></div>
+          <router-link :to="`/inbox/${l.name}`" class="td-btnlink sec">Open chat</router-link>
+        </div>
+      </section>
+    </div>
     <div class="two">
       <div class="card"><div class="hd"><h2 style="font-size:18px">Being followed up</h2><span class="mut">{{ d.ai_active.length }}</span></div>
         <div v-if="!d.ai_active.length" class="empty">No leads on automatic follow-up.</div>
@@ -79,7 +100,7 @@
 </template>
 <script setup>
 import { computed } from 'vue'
-import { api } from '../api'
+import { api, dayLabel, toDate } from '../api'
 import { store } from '../store'
 import { useLoad } from '../use'
 const boot = computed(() => store.boot)
@@ -94,6 +115,11 @@ const greet = computed(() => { const h = new Date().getHours(); return h < 12 ? 
 const maxSrc = computed(() => Math.max(1, ...Object.values(d.value?.sources || {})))
 const dailyMax = computed(() => Math.max(1, ...(d.value?.daily || []).flatMap((x) => series.map((s) => x[s.key] || 0))))
 const maxLine = computed(() => Math.max(1, ...Object.values(d.value?.lines || {})))
+// 1.1.1 follow-through cards (absent until the server sends them)
+const qnr = computed(() => d.value?.quotes_no_reply || null)
+const owed = computed(() => d.value?.documents_owed || null)
+const owedLeads = computed(() => [...(owed.value?.leads || [])].sort((a, b) => ((b.overdue || []).length > 0) - ((a.overdue || []).length > 0)))
+const daysSince = (dt) => { const t = toDate(dt); if (!t) return ''; const n = Math.floor((Date.now() - t) / 86400000); return n <= 0 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago` }
 // G13: this week's escalations (test and archived leads already left out by the server)
 const esc = computed(() => d.value?.escalations || null)
 const maxReason = computed(() => Math.max(1, ...(esc.value?.by_reason || []).map((r) => r.count || 0)))
@@ -116,5 +142,9 @@ const mins = (m) => { if (m == null || m === '') return '—'; const n = Math.ro
 .td-escb li div{height:8px;background:var(--line);border-radius:4px}.td-escb i{display:block;height:100%;border-radius:4px;background:var(--hot)}.td-escb b{text-align:right;font-weight:500}
 .td-escm{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0}
 .td-escm dt{color:var(--mut);font-size:13px}.td-escm dd{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}
+.td-fol{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+.td-fol .it{align-items:center}
+.td-od{background:light-dark(#fff6f5,#2a1816)}
+.td-docs{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
 @media(max-width:900px){.td-escg{grid-template-columns:1fr}}
 </style>

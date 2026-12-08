@@ -27,6 +27,7 @@ export const api = {
   today: () => call(D + 'get_today'),
   inbox: (view, search, temperature) => call(D + 'get_inbox', { view, search, temperature: temperature || null }),
   conversation: (lead) => call(D + 'get_conversation', { lead }),
+  // 1.1.1: a.is_quote (0/1) and a.quote_reference are passed through when set
   sendReply: (a) => call(D + 'send_reply', a, { post: true }),
   updateSpec: (lead, product_line, values) => call(D + 'update_spec', { lead, product_line, values }, { post: true }),
   resolve: (lead) => call(D + 'resolve_escalation', { lead }, { post: true }),
@@ -58,7 +59,12 @@ export const api = {
   resumeAi: (lead) => call(D + 'resume_ai', { lead }, { post: true }),
   pauseAi: (lead) => call(D + 'pause_ai', { lead }, { post: true }),
   approvalsFiltered: (status, filter) => call(D + 'get_approvals', { status, filter: filter || null }),
-  decideOption: (name, decision, { reason, text, option, template } = {}) => call(D + 'decide_approval', { name, decision, reason, text, option, template }, { post: true }),
+  // 1.1.1: is_quote / quote_reference (quote tracking), send_after / send_delay_minutes (Approve & send later)
+  decideOption: (name, decision, { reason, text, option, template, is_quote, quote_reference, send_after, send_delay_minutes } = {}) => call(D + 'decide_approval', {
+    name, decision, reason, text, option, template,
+    ...(is_quote != null ? { is_quote: is_quote ? 1 : 0, quote_reference: (is_quote && quote_reference) || null } : {}),
+    ...(send_after ? { send_after } : {}), ...(send_delay_minutes ? { send_delay_minutes } : {}),
+  }, { post: true }),
   previewApproval: (name, template) => call(D + 'preview_approval', { name, template: template || null }),
   bulkReject: (names, reason) => call(D + 'bulk_reject', { names, reason }, { post: true }),
   markIgnored: (message, reason) => call(D + 'mark_ignored', { message, reason }, { post: true }),
@@ -78,6 +84,15 @@ export const api = {
   kbEntriesFiltered: (entry_type, search, review_due, audience) => call(K + 'get_entries', { entry_type, search, review_due: review_due ? 1 : 0, audience: audience || null }),
   kbReviewed: (name) => call(K + 'mark_reviewed', { name }, { post: true }),
   flowforge: () => call('titan_desk.flowforge.get_flowforge_overview'),
+  // 1.1.1
+  escalateLead: (lead, reason, note) => call(D + 'escalate_lead', { lead, reason, note: note || null }, { post: true }),
+  escalationReasons: () => call(D + 'get_escalation_reasons'),
+  markQuoteSent: (lead, sent_on, reference) => call(D + 'mark_quote_sent', { lead, sent_on: sent_on || null, reference: reference || null }, { post: true }),
+  setDispatchDate: (lead, date) => call('titan_desk.dispatch.set_dispatch_date', { lead, date: date || null }, { post: true }),
+  sendDocument: (lead, doc_type, file_url, channel, caption) => call('titan_desk.dispatch.send_document', { lead, doc_type, file_url, channel, caption: caption || null }, { post: true }),
+  setRepeatBuyer: (lead, value) => call('titan_desk.leads.set_repeat_buyer', { lead, value: value ? 1 : 0 }, { post: true }),
+  sendScheduledNow: (name) => call(D + 'send_scheduled_now', { name }, { post: true }),
+  cancelScheduled: (name) => call(D + 'cancel_scheduled', { name }, { post: true }),
 }
 
 export function ago(dt) {
@@ -91,17 +106,37 @@ export function ago(dt) {
   if (s < 7 * 86400) return d.toLocaleDateString('en-IN', { weekday: 'short' })
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 }
+// 1.1.1 date helpers. Server datetimes are "YYYY-MM-DD HH:MM:SS" in the site's time zone, read as local time (as above).
+export const toDate = (dt) => { if (!dt) return null; const d = dt instanceof Date ? dt : new Date(String(dt).replace(' ', 'T')); return isNaN(d) ? null : d }
+export const hhmm = (dt) => { const d = toDate(dt); return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '' }
+export const dayLabel = (dt) => { const d = toDate(dt); return d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '' }
+// "14:50" today, "Tue 14:50" this week, "9 Dec, 14:50" later
+export function whenLabel(dt) {
+  const d = toDate(dt); if (!d) return ''
+  const t = hhmm(d), today = new Date(); today.setHours(0, 0, 0, 0)
+  const days = Math.floor((new Date(d).setHours(0, 0, 0, 0) - today) / 86400000)
+  if (days === 0) return t
+  if (days === 1) return `tomorrow ${t}`
+  return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${t}`
+}
+const p2 = (n) => String(n).padStart(2, '0')
+// A Date as the server's "YYYY-MM-DD HH:MM:SS" (local time) and as a date-only value
+export const toServer = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:00`
+export const toDateValue = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+export const toLocalInput = (d) => `${toDateValue(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`
 export const time = (dt) => dt ? new Date(String(dt).replace(' ', 'T')).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''
 export const initials = (n) => (n || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 const AV = ['#25a35a', '#3a76f0', '#d9822b', '#8e5bd6', '#d14a6a', '#169c8f', '#b5651d', '#5b7fa6']
 export const avatarColor = (s) => AV[[...(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length]
 
 // Upload a private file (knowledge base documents); returns its file_url.
-export async function uploadFile(file) {
+// 1.1.1: { doctype, docname } attaches it to a record (dispatch documents go on the CRM Lead).
+export async function uploadFile(file, { doctype, docname } = {}) {
   const fd = new FormData()
   fd.append('file', file, file.name)
   fd.append('is_private', '1')
   fd.append('folder', 'Home/Attachments')
+  if (doctype && docname) { fd.append('doctype', doctype); fd.append('docname', docname) }
   const res = await fetch('/api/method/upload_file', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Frappe-CSRF-Token': window.csrf_token || '' } })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new ApiError(res.status === 403 ? 'You do not have permission to upload files.' : 'Upload failed.')

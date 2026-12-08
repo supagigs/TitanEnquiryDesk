@@ -23,7 +23,9 @@
         <div class="wch">
           <span class="wav" :style="{ background: avatarColor(c.lead.name) }">{{ initials(c.lead.organization || c.lead.lead_name) }}</span>
           <div class="iwho">
-            <div class="iwho-n"><b style="font-weight:500">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span></div>
+            <div class="iwho-n"><b style="font-weight:500">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_repeat_buyer" class="chip irb">Repeat buyer</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span>
+              <span v-if="quote.sent_on" class="chip" :class="quote.no_reply ? 'iqnr' : 'iqs'" :title="quoteTitle">Quote sent {{ dayLabel(quote.sent_on) }}{{ quote.no_reply ? ' · no reply' : '' }}</span>
+              <span v-if="docsOverdue.length" class="chip td-due" :title="`Overdue: ${docsOverdue.join(', ')}`">Documents overdue</span></div>
             <div class="mut sm iwho-s">{{ c.lead.mobile_no || 'No number' }}{{ c.lead.source ? ' · ' + c.lead.source : '' }} · <span :class="{ iai: aiState === 'AI replying' }">{{ aiState }}</span></div>
           </div>
           <button v-if="primary" type="button" :class="primary === 'Pause AI' ? 'iquiet' : 'blk'" :disabled="!c.can_act || busy" :title="primaryTitle" @click="doAction(primary)">{{ primary }}</button>
@@ -31,8 +33,9 @@
         </div>
         <div ref="msgs" class="msgs">
           <div class="wsys" style="background:light-dark(#fdf4c5,#2a2a1a)">Messages are saved on the CRM lead{{ boot.zoho_mode === 'Simulated' ? ' · Zoho sync simulated' : '' }}</div>
-          <div v-if="!(c.messages || []).length" class="wsys">No messages yet.</div>
+          <div v-if="!(c.messages || []).length && !scheduled.length" class="wsys">No messages yet.</div>
           <InboxMessage v-for="(m, i) in c.messages || []" :key="m.name || i" :m="m" :can-act="!!c.can_act" :busy="unignoring === m.name" @unignore="unignore" />
+          <InboxMessage v-for="s in scheduled" :key="'sch-' + s.name" :scheduled="s" :can-act="!!c.can_act" :busy="schedBusy === s.name" @sendnow="schedAct('now', $event)" @cancelscheduled="schedAct('cancel', $event)" />
           <div v-if="escalated && c.lead.titan_escalation_reason" class="wsys">AI on hold · escalated to sales: {{ c.lead.titan_escalation_reason }}</div>
           <div v-if="archived" class="wsys">Archived lead: hidden from lists and the AI stays off. You can still reply, take over or book a call. {{ c.can_archive ? 'Restore it from ⋯ to hand it back to the AI.' : 'A manager can restore it.' }}</div>
           <div v-else-if="!escalated && aiState === 'AI on hold'" class="wsys">AI on hold{{ c.lead.lead_owner ? ` · ${c.lead.lead_owner} is handling this chat` : '' }}</div>
@@ -41,19 +44,41 @@
         <ApprovalCard v-if="c.pending_approval" :key="c.pending_approval.name" :approval="c.pending_approval" inline @done="afterApproval" @reload="refresh" />
 
         <div v-if="!c.in_window && channel === 'WhatsApp'" class="wsys" style="margin:6px auto">More than 24 h since the customer's last message: choose an approved template.</div>
+        <!-- 1.1.1: Send MTC / LR / invoice: the file is uploaded to the lead, then sent on WhatsApp or by email -->
+        <form v-if="docFor" ref="docForm" class="idoc" :aria-label="`Send ${docLabel(docFor)}`" @submit.prevent="sendDoc" @keydown.esc.stop.prevent="closeDoc(true)">
+          <div class="idoc-h"><b>Send {{ docLabel(docFor) }}</b><span v-if="docSentOn" class="mut sm">Last sent {{ dayLabel(docSentOn) }}</span></div>
+          <div class="idoc-r">
+            <label class="idoc-f idoc-file"><span>File</span><input ref="docFileEl" type="file" :disabled="docBusy" @change="docFile = $event.target.files?.[0] || null" /></label>
+            <label class="idoc-f"><span>Channel</span><select v-model="docChannel" :disabled="docBusy"><option>WhatsApp</option><option>Email</option></select></label>
+            <label class="idoc-f idoc-cap"><span>{{ docChannel === 'Email' ? 'Message' : 'Caption' }} <span class="mut">(optional)</span></span><input v-model="docCaption" :disabled="docBusy" maxlength="1000" :placeholder="`${docLabel(docFor, true)} for your order`" /></label>
+          </div>
+          <div v-if="docBlocked" class="idoc-w" role="note"><span aria-hidden="true">⚠</span> {{ docBlocked }}</div>
+          <div class="idoc-b">
+            <button class="blk" :disabled="!canSendDoc">{{ docBusy === 'upload' ? 'Uploading…' : docBusy ? 'Sending…' : `Send ${docLabel(docFor)}` }}</button>
+            <button type="button" :disabled="!!docBusy" @click="closeDoc(true)">Cancel</button>
+          </div>
+        </form>
+
         <form class="wcmp icmp" @submit.prevent="send">
           <select v-model="channel" aria-label="Channel"><option>WhatsApp</option><option>Email</option></select>
           <select v-if="channel === 'WhatsApp' && !c.in_window" v-model="template" aria-label="Template" class="itpl"><option value="">Choose template…</option><option v-for="t in c.templates || []" :key="t">{{ t }}</option></select>
           <input v-else v-model="text" :placeholder="`Message as ${boot.full_name || 'you'}`" aria-label="Message" />
-          <label v-if="!archived" class="ikeep" :title="escalated ? 'Escalated lead: tick to hand it back to the AI after your reply' : 'Untick to put the AI on hold after your reply'"><input v-model="keepAi" type="checkbox" /> AI keeps handling this lead</label>
           <button class="wsend" :disabled="busy || !c.can_act || !canSend" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button>
+          <div class="iopts">
+            <label v-if="!archived" class="ikeep" :title="escalated ? 'Escalated lead: tick to hand it back to the AI after your reply' : 'Untick to put the AI on hold after your reply'"><input v-model="keepAi" type="checkbox" /> AI keeps handling this lead</label>
+            <label class="ikeep"><input v-model="isQuote" type="checkbox" /> This is a quote</label>
+            <input v-if="isQuote" v-model.trim="quoteRef" class="iqref" aria-label="Quote reference (optional)" placeholder="Quote reference (optional)" maxlength="140" />
+            <span class="idocb" role="group" aria-label="Send a dispatch document">
+              <button v-for="d in DOCS" :key="d" type="button" :aria-pressed="docFor === d" :disabled="!c.can_act" @click="openDoc(d, $event.currentTarget)">Send {{ docLabel(d) }}</button>
+            </span>
+          </div>
         </form>
         <form v-if="boot.is_manager && waSim" class="wcmp" style="border-top:1px solid var(--line)" @submit.prevent="simIn"><label for="inbox-sim" class="mut sm">Test: customer says</label><input id="inbox-sim" v-model="simText" placeholder="Simulated incoming message" /><button>Add</button></form>
       </template>
       <div v-else class="empty" style="margin:auto">{{ convErr || 'Choose a chat.' }}</div>
     </div>
 
-    <InboxSheet v-if="c" :c="c" :busy="busy" :photo-query="photoQuery" @conv="setConv" @action="doAction" />
+    <InboxSheet v-if="c" :c="c" :busy="busy" :photo-query="photoQuery" @conv="setConv" @action="doAction" @reload="refresh" @senddoc="openDoc" />
     <div v-else class="card pad spec"></div>
   </div>
 </template>
@@ -65,7 +90,7 @@ import ApprovalCard from '../components/ApprovalCard.vue'
 import InboxMessage from '../components/InboxMessage.vue'
 import InboxMoreMenu from '../components/InboxMoreMenu.vue'
 import InboxSheet from '../components/InboxSheet.vue'
-import { ago, api, avatarColor, initials } from '../api'
+import { ago, api, avatarColor, dayLabel, initials, toDateValue, toLocalInput, uploadFile } from '../api'
 import { connected, leadOf, onRealtime } from '../realtime'
 import { store, toast } from '../store'
 import { act } from '../use'
@@ -77,6 +102,7 @@ const temps = ['Hot', 'Warm', 'Cold'], temp = ref('')
 const view = ref('All'), q = ref(''), list = ref([]), listErr = ref(''), sel = ref(route.params.lead || null)
 const c = ref(null), convErr = ref(''), text = ref(''), template = ref(''), channel = ref('WhatsApp'), busy = ref(false), simText = ref(''), msgs = ref(null)
 const waSim = ref(false), keepAi = ref(true), unignoring = ref(null)
+const isQuote = ref(false), quoteRef = ref(''), schedBusy = ref(null)
 let keepFor = null
 
 const PHOTO = /photo|drawing|image|picture/i
@@ -100,6 +126,20 @@ const menuItems = computed(() => {
   const x = c.value; if (!x) return []
   const L = x.lead || {}, out = []
   out.push({ key: 'takeover', label: 'Take over (assign to me)', disabled: !x.can_act })  // allowed on archived leads too (owner, 7 Dec)
+  // 1.1.1
+  out.push({ key: 'escalate', label: 'Escalate…', disabled: !x.can_act, form: {
+    title: 'Escalate to sales',
+    help: archived.value ? 'Assigns the salesperson and logs the reason. The AI stays off.' : 'Puts the AI on hold, assigns the salesperson and logs the reason.',
+    submit: 'Escalate',
+    fields: [{ key: 'reason', label: 'Reason', type: 'select', options: reasons.value, required: true, empty: 'No escalation reasons set up' },
+      { key: 'note', label: 'Note', type: 'textarea', maxlength: 280, placeholder: 'What the salesperson should know' }] } })
+  const nowLocal = toLocalInput(new Date())
+  out.push({ key: 'quote', label: 'Mark quote sent…', disabled: !x.can_act, form: {
+    title: 'Mark quote sent', help: 'For a quote sent by email or outside the desk.', submit: 'Mark sent',
+    // date and time (owner, 8 Dec 2026), so "quote sent, no reply" knows exactly which customer messages came after it
+    fields: [{ key: 'date', label: 'Sent on (date and time)', type: 'datetime-local', required: true, value: nowLocal, max: nowLocal },
+      { key: 'reference', label: 'Quote reference', maxlength: 140 }] } })
+  out.push(L.titan_repeat_buyer ? { key: 'unrepeat', label: 'Not a repeat buyer', disabled: !x.can_act } : { key: 'repeat', label: 'Mark as repeat buyer', disabled: !x.can_act })
   if (x.can_archive) out.push(L.titan_archived ? { key: 'restore', label: 'Restore lead' } : { key: 'archive', label: 'Archive lead' })
   if (isAdmin.value) {
     out.push(L.titan_is_test ? { key: 'untest', label: 'Unmark as test lead' } : { key: 'test', label: 'Mark as test lead' })
@@ -110,6 +150,75 @@ const menuItems = computed(() => {
   }
   return out
 })
+// 1.1.1 header tags, escalation reasons, scheduled messages
+const quote = computed(() => c.value?.quote || {})
+const quoteTitle = computed(() => [quote.value.reference ? `Reference ${quote.value.reference}` : '', quote.value.count > 1 ? `${quote.value.count} quotes sent` : '', quote.value.no_reply ? 'No customer reply since' : ''].filter(Boolean).join(' · ') || null)
+const docsOverdue = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.overdue).map((d) => d.label || d.doc))
+const scheduled = computed(() => (Array.isArray(c.value?.scheduled) ? c.value.scheduled : []).filter((x) => x && x.name))
+const fallbackReasons = ref(null)
+const reasonLabel = (r) => (r && typeof r === 'object' ? r.reason_label || r.reason || r.label || r.name : r)
+const reasons = computed(() => {
+  const own = Array.isArray(c.value?.escalation_reasons) ? c.value.escalation_reasons : null
+  return [...new Set((own && own.length ? own : fallbackReasons.value || []).map(reasonLabel).filter(Boolean))]
+})
+watch(() => c.value?.lead?.name, () => {
+  if (c.value && !(c.value.escalation_reasons || []).length && fallbackReasons.value == null) {
+    fallbackReasons.value = []
+    api.escalationReasons().then((r) => { fallbackReasons.value = Array.isArray(r) ? r : [] }).catch(() => {})
+  }
+})
+function applyOrRefresh(r) { if (r && r.lead && !r.access_lost) setConv(r); else return refresh() }
+async function schedAct(kind, name) {
+  if (schedBusy.value) return
+  schedBusy.value = name
+  try {
+    if (kind === 'now') {
+      const r = await act(api.sendScheduledNow(name))
+      toast(r?.status === 'Failed' ? `Not sent: ${r.reject_reason || 'WhatsApp did not send'}. Try again from Approvals › Failed.` : 'Sent')
+    } else await act(api.cancelScheduled(name), 'Schedule cancelled; the reply is back in Approvals › Pending')
+    await refresh(); loadList()
+  } catch {} finally { schedBusy.value = null }
+}
+
+// 1.1.1 dispatch documents
+const DOCS = ['MTC', 'LR', 'Invoice']
+const docLabel = (d, cap) => (d === 'Invoice' ? (cap ? 'Invoice' : 'invoice') : d)
+const docFor = ref(null), docFile = ref(null), docChannel = ref('WhatsApp'), docCaption = ref(''), docBusy = ref(false), docFileEl = ref(null), docForm = ref(null)
+let docOpener = null
+const docSentOn = computed(() => (c.value?.documents?.items || []).find((d) => d && d.doc === docFor.value)?.sent_on || null)
+const docBlocked = computed(() => {
+  if (!c.value) return ''
+  if (docChannel.value === 'WhatsApp' && !c.value.in_window) return "More than 24 h since the customer's last message: WhatsApp can't take a document now. Send it by email, or wait for the customer to write."
+  if (docChannel.value === 'Email' && !c.value.lead?.email) return 'This lead has no email address.'
+  return ''
+})
+const canSendDoc = computed(() => !!docFor.value && !!docFile.value && !docBlocked.value && !docBusy.value && !!c.value?.can_act)
+function openDoc(d, opener) {
+  docOpener = opener instanceof HTMLElement ? opener : document.activeElement
+  if (docFor.value !== d) { docFile.value = null; docCaption.value = '' }
+  docFor.value = d
+  if (c.value && !c.value.in_window && c.value.lead?.email) docChannel.value = 'Email'
+  nextTick(() => { docForm.value?.scrollIntoView?.({ block: 'nearest' }); docFileEl.value?.focus() })
+}
+function closeDoc(refocus) {
+  if (docBusy.value) return
+  docFor.value = null; docFile.value = null; docCaption.value = ''
+  if (refocus && docOpener?.isConnected) docOpener.focus()
+}
+async function sendDoc() {
+  if (!canSendDoc.value) return
+  const lead = sel.value, d = docFor.value, ch = docChannel.value
+  try {
+    docBusy.value = 'upload'
+    const url = await act(uploadFile(docFile.value))  // unattached: send_document attaches it to the lead after checking access
+    docBusy.value = 'send'
+    const r = await act(api.sendDocument(lead, d, url, ch, docCaption.value.trim() || null), `${docLabel(d, true)} sent ${ch === 'Email' ? 'by email' : 'on WhatsApp'}`)
+    docBusy.value = false
+    closeDoc(false)
+    await applyOrRefresh(r); loadList()
+  } catch {} finally { docBusy.value = false }
+}
+
 const canSend = computed(() => (channel.value === 'WhatsApp' && c.value && !c.value.in_window ? !!template.value : !!text.value.trim()))
 
 function preview(l) {
@@ -139,7 +248,7 @@ function setConv(x) {
   const atBottom = !msgs.value || msgs.value.scrollHeight - msgs.value.scrollTop - msgs.value.clientHeight < 80
   c.value = x
   if (keepFor !== x.lead.name) { keepFor = x.lead.name; keepAi.value = x.state ? !!x.state.keep_ai_default : !x.lead.titan_escalation_reason }
-  if (changed) { text.value = ''; template.value = '' }
+  if (changed) { text.value = ''; template.value = ''; isQuote.value = false; quoteRef.value = ''; docFor.value = null; docFile.value = null; docCaption.value = '' }
   if (changed || atBottom) nextTick(() => msgs.value && (msgs.value.scrollTop = msgs.value.scrollHeight))
 }
 async function refresh() { if (sel.value) await open(sel.value, true) }
@@ -148,8 +257,11 @@ async function send() {
   if (busy.value || !canSend.value) return; busy.value = true
   const keep = keepAi.value && !archived.value
   try {
-    const x = await act(api.sendReply({ lead: sel.value, text: text.value, channel: channel.value, template: template.value || null, keep_ai: keep ? 1 : 0 }), keep ? 'Sent; the AI keeps handling this lead' : archived.value || c.value?.lead?.titan_ai_status === 'Stopped' ? 'Sent; the AI stays off' : 'Sent; AI on hold for this lead')
-    text.value = ''; template.value = ''; keepFor = null; setConv(x); loadList()
+    const q = isQuote.value
+    const x = await act(api.sendReply({ lead: sel.value, text: text.value, channel: channel.value, template: template.value || null, keep_ai: keep ? 1 : 0,
+      is_quote: q ? 1 : 0, quote_reference: q ? quoteRef.value || null : null }),
+    (keep ? 'Sent; the AI keeps handling this lead' : archived.value || c.value?.lead?.titan_ai_status === 'Stopped' ? 'Sent; the AI stays off' : 'Sent; AI on hold for this lead') + (q ? ' · marked as a quote' : ''))
+    text.value = ''; template.value = ''; isQuote.value = false; quoteRef.value = ''; keepFor = null; setConv(x); loadList()
   } catch {} finally { busy.value = false }
 }
 async function doAction(a) {
@@ -162,11 +274,27 @@ async function doAction(a) {
     loadList()
   } catch {} finally { busy.value = false }
 }
-async function onMenu(key) {
+async function onMenu(key, v = {}) {
   const lead = sel.value; if (!lead || busy.value) return
   busy.value = true
   try {
-    if (key === 'takeover') { await act(api.takeOver(lead), 'You own this lead now'); await refresh() }
+    if (key === 'escalate') {
+      const r = await act(api.escalateLead(lead, v.reason, v.note || null), `Escalated: ${v.reason}`)
+      if (r && r.access_lost) {
+        // Escalating an unassigned lead hands it to the default escalation user, so this person can no longer open it.
+        toast('Escalated. It is now assigned to the escalation user, so it has left your inbox.')
+        await loadList()
+        c.value = null; sel.value = null; router.replace('/inbox')
+      } else await applyOrRefresh(r)
+    }
+    else if (key === 'quote') {
+      // "YYYY-MM-DDTHH:MM" from the form → "YYYY-MM-DD HH:MM:00"; nothing (or unchanged "now") = the server's now
+      const nowLocal = toLocalInput(new Date())
+      const when = v.date && v.date !== nowLocal ? `${v.date.replace('T', ' ')}:00` : null
+      await applyOrRefresh(await act(api.markQuoteSent(lead, when, v.reference || null), 'Quote marked as sent'))
+    }
+    else if (key === 'repeat' || key === 'unrepeat') await applyOrRefresh(await act(api.setRepeatBuyer(lead, key === 'repeat'), key === 'repeat' ? 'Marked as a repeat buyer' : 'No longer marked as a repeat buyer'))
+    else if (key === 'takeover') { await act(api.takeOver(lead), 'You own this lead now'); await refresh() }
     else if (key === 'archive') { await act(api.archive(lead), 'Archived. Find it under Pipeline › Archived'); await refresh() }
     else if (key === 'restore') { await act(api.restore(lead), 'Restored'); await refresh() }
     else if (key === 'test' || key === 'untest') { await act(api.setTestLead(lead, key === 'test'), key === 'test' ? 'Marked as a test lead' : 'No longer a test lead'); await refresh() }
@@ -217,10 +345,33 @@ watch(() => route.params.lead, (v) => v && v !== sel.value && open(v, true))
 .icmp{flex-wrap:wrap;row-gap:4px}
 .icmp>input{flex:1 1 160px}
 .itpl{flex:1 1 160px}
-.ikeep{order:5;width:100%;display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);cursor:pointer;padding:0 4px}
+.iopts{order:5;width:100%;display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap;padding:0 4px}
+.ikeep{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);cursor:pointer;min-height:28px}
 .icmp .ikeep input{flex:none;min-height:0;width:15px;height:15px;margin:0;accent-color:#00a884}
+.icmp .iqref{flex:0 1 220px;min-height:28px;font-size:13px;padding:2px 8px;border:1px solid var(--line)}
+.idocb{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.idocb button{min-height:28px;font-size:12.5px;padding:0 10px;background:var(--bg);border:1px solid var(--line);transition:transform .1s ease-out}
+.idocb button[aria-pressed=true]{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.idocb button:active:not(:disabled){transform:scale(.97)}
+.irb{background:light-dark(#efe9ff,#2a2244);color:light-dark(#6e4ff0,#b9a6ff);font-size:11.5px;padding:0 7px}
+.iqs{background:light-dark(#e3f5ea,#12301f);color:var(--ok);font-size:11.5px;padding:0 7px}
+.iqnr{background:light-dark(#fff3d6,#3a2c0c);color:light-dark(#8a5a00,#f3c66b);font-size:11.5px;padding:0 7px}
+.iwho-n .td-due{font-size:11.5px;padding:0 7px}
+.idoc{display:grid;gap:8px;margin:6px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);transform-origin:bottom right;animation:idoc-in .18s cubic-bezier(.32,.72,0,1)}
+@keyframes idoc-in{from{opacity:0;transform:scale(.98)}}
+.idoc-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.idoc-h b{font-weight:600}
+.idoc-r{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:flex-end}
+.idoc-f{display:grid;gap:3px;font-size:12.5px;color:var(--mut)}
+.idoc-f select,.idoc-f input{color:var(--ink);font-size:13.5px;min-height:32px}
+.idoc-f select{border:1px solid var(--line);background:var(--bg)}
+.idoc-file input{padding:4px 6px;max-width:260px}
+.idoc-cap{flex:1 1 200px}.idoc-cap input{width:100%;padding:4px 10px}
+.idoc-w{font-size:12.5px;color:light-dark(#8a5a00,#f3c66b);background:var(--warnbg);border-radius:8px;padding:6px 10px}
+.idoc-b{display:flex;gap:8px}
 @media(max-width:760px){
   .wch{gap:8px}
   .iwho{flex-basis:calc(100% - 52px)}
+  .idocb{margin-left:0;width:100%}
+  .idoc{margin:6px}.idoc-file input{max-width:100%}.idoc-b button{flex:1}
 }
 </style>

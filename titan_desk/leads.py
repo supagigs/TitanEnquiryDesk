@@ -93,6 +93,94 @@ def restore_lead(lead):
 	return {"name": lead, "archived": False}
 
 
+# ---------------------------------------------------------------- 1.1.1 (4): repeat buyer
+CLOSED_STAGES = ("Lost", "Junk", "Converted")
+
+
+def _won_stages():
+	"""Stages that mean the buyer really ordered (owner, 8 Dec 2026): only "Converted". Frappe CRM's "Qualified" (a stage of
+	type Won) doesn't count; a lead converted to a deal in Frappe CRM counts through its converted flag."""
+	return ["Converted"]
+
+
+def _org_key(value):
+	"""A company name compared ignoring case and spaces (owner answer, 8 Dec 2026)."""
+	import re
+
+	return re.sub(r"\s+", "", str(value or "")).lower()
+
+
+def _digits(value):
+	import re
+
+	return re.sub(r"\D", "", str(value or ""))
+
+
+def is_repeat_buyer(lead):
+	"""1.1.1 (4), owner answer 8 Dec 2026: the same mobile number, or the same company name (ignoring case and spaces),
+	has an earlier lead that was won: converted to a deal in Frappe CRM, or stage "Converted" (owner, 8 Dec 2026: "Qualified" doesn't count).
+	Earlier = created before this lead. Test leads never count as an earlier purchase (BR9)."""
+	l = frappe.db.get_value("CRM Lead", lead, ["name", "mobile_no", "organization", "creation"], as_dict=True)
+	if not l:
+		return False
+	mobile, org = _digits(l.mobile_no), _org_key(l.organization)
+	if len(mobile) < 6 and not org:
+		return False
+	match = []
+	params = {"lead": l.name, "creation": l.creation, "won": tuple(_won_stages()), "mobile": mobile, "org": org}
+	if len(mobile) >= 6:
+		match.append("""replace(replace(replace(replace(ifnull(mobile_no, ''), '+', ''), ' ', ''), '-', ''), '(', '') = %(mobile)s""")
+	if org:
+		match.append("""lower(replace(replace(replace(replace(ifnull(organization, ''), ' ', ''), char(9), ''), char(10), ''),
+			char(13), '')) = %(org)s""")
+	return bool(frappe.db.sql(f"""select name from `tabCRM Lead`
+		where name != %(lead)s and creation < %(creation)s and ifnull(titan_is_test, 0) = 0
+		and (ifnull(converted, 0) = 1 or status in %(won)s)
+		and ({" or ".join(match)}) limit 1""", params))
+
+
+def open_lead_names():
+	"""Leads still open: not converted to a deal and not in a closed stage (Lost, Junk, Converted, or a stage of type Won
+	or Lost). Used by the one-time repeat-buyer patch (owner answer, 8 Dec 2026)."""
+	closed = set(CLOSED_STAGES)
+	if _has("CRM Lead Status"):
+		closed |= set(frappe.get_all("CRM Lead Status", filters={"type": ["in", ["Won", "Lost"]]}, pluck="name"))
+	return frappe.get_all("CRM Lead", filters={"converted": ["!=", 1], "status": ["not in", sorted(closed)]},
+		pluck="name", order_by="creation asc", limit=0)
+
+
+def mark_repeat_buyer_on_insert(doc):
+	"""CRM Lead after_insert: set Repeat buyer by the rule, unless it was set or cleared by hand."""
+	if cint(doc.get("titan_repeat_buyer_manual")):
+		return
+	value = 1 if is_repeat_buyer(doc.name) else 0
+	if value != cint(doc.get("titan_repeat_buyer")):
+		frappe.db.set_value("CRM Lead", doc.name, "titan_repeat_buyer", value, update_modified=False)
+		doc.titan_repeat_buyer = value
+	if value:
+		log_event("Repeat buyer", doc.name, {"value": 1, "how": "Automatic"}, field="titan_repeat_buyer", old=0, new=1)
+
+
+@frappe.whitelist(methods=["POST"])
+def set_repeat_buyer(lead, value):
+	"""Set or clear Repeat buyer by hand (chat ⋯ menu): it sticks (titan_repeat_buyer_manual = 1)."""
+	require_lead_access(lead)
+	_lead(lead)
+	old = cint(frappe.db.get_value("CRM Lead", lead, "titan_repeat_buyer"))
+	new = 1 if _truthy(value) else 0
+	frappe.db.set_value("CRM Lead", lead, {"titan_repeat_buyer": new, "titan_repeat_buyer_manual": 1})
+	log_event("Repeat buyer", lead, {"value": new, "how": "Set by hand"}, field="titan_repeat_buyer", old=old, new=new)
+	from titan_desk.desk import get_conversation
+
+	return get_conversation(lead)
+
+
+def _truthy(v):
+	if isinstance(v, str):
+		return v.strip().lower() in ("1", "true", "yes", "on")
+	return bool(v)
+
+
 # ---------------------------------------------------------------- E2 / E5: test leads (admins only)
 @frappe.whitelist(methods=["POST"])
 def set_test_lead(lead, is_test):

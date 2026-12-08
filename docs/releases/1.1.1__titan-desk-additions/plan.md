@@ -16,7 +16,7 @@ Source: "Titan Desk additions: requirements" (8 Dec 2026, Yash). Owner answers t
 
 - Lead fields: quote sent on (datetime), quote reference (text), quote count (int).
 - **Owner answer:** a **"This is a quote"** tick box in the Inbox composer and on approval cards; when ticked, an optional **quote reference** box appears (typed). Sending with the tick sets quote sent on = now, reference, count + 1.
-- Marking by hand (sent by email or elsewhere): **Mark quote sent** in the chat's ⋯ menu (date, reference).
+- Marking by hand (sent by email or elsewhere): **Mark quote sent** in the chat's ⋯ menu. **Owner answer (build):** date **and time** (default now; not in the future) and reference, so "no reply" is exact.
 - Visible on the lead (chat header tag "Quote sent <date>", requirement sheet) and on Pipeline cards.
 - **"Quote sent, no reply"** = a quote has been sent and no customer message (WhatsApp or email, ignored messages excluded) since it. Filter on the Pipeline and a card on Today.
 
@@ -25,12 +25,12 @@ Source: "Titan Desk additions: requirements" (8 Dec 2026, Yash). Owner answers t
 - **Owner answer:** on the lead, one dispatch: dispatch date; MTC, LR and invoice each with sent/not sent and sent date.
 - Due: MTC and invoice on the dispatch date; LR within 1 business day of dispatch. **Owner answer:** business days from the company's default ERPNext **Holiday List** (weekly offs and holidays); Monday–Saturday if none is set.
 - Overdue documents are highlighted on the lead (chat header and requirement sheet) and on Pipeline cards. **Owner answer:** a **Documents owed** card on Today (salesperson: own leads; managers: all leads, the overdue list), and a Pipeline filter "Documents overdue".
-- **Owner answer:** sending is built for these three documents: **Send MTC / Send LR / Send invoice** in the chat picks a file and sends it on WhatsApp (document with caption) or email (attachment); that marks it sent with the date. WhatsApp follows the 24-hour window (outside it, a free-form document can't be sent; the desk says so) and supervised mode (a person's send from the desk goes out). Dispatch date is set in the chat (requirement sheet).
+- **Owner answer:** sending is built for these three documents: **Send MTC / Send LR / Send invoice** in the chat picks a file and sends it on WhatsApp (document with caption) or email (attachment); that marks it sent with the date. WhatsApp follows the 24-hour window (outside it, a free-form document can't be sent; the desk says so) and supervised mode (a person's send from the desk goes out). **Owner answers (build):** a private file is sent on WhatsApp from a public copy on the lead (Meta fetches by link; the original stays private); a document FlowForge sends in supervised mode is held and counts as sent when the held message is approved and sent. Dispatch date is set in the chat (requirement sheet).
 
 ## 4. Repeat buyer indicator (should have)
 
 - Lead field "Repeat buyer" (check) plus whether it was set by hand.
-- **Owner answer:** set automatically when the lead is created and the same mobile number, or the same company name (ignoring case and spaces), has an earlier lead that was won: converted to a deal in Frappe CRM, or stage "Converted", or a stage of type Won.
+- **Owner answer:** set automatically when the lead is created and the same mobile number, or the same company name (ignoring case and spaces), has an earlier lead that was won: converted to a deal in Frappe CRM, or stage "Converted". **Owner answer (build):** Frappe CRM's "Qualified" (a stage of type Won) does not count; only real orders.
 - New leads only; a manual set or clear always sticks. **Owner answer:** a one-time patch marks existing open leads by the same rule.
 - Shown in the chat header next to the Test tag, and on Pipeline cards; set or cleared by hand from the chat's ⋯ menu.
 
@@ -38,8 +38,9 @@ Source: "Titan Desk additions: requirements" (8 Dec 2026, Yash). Owner answers t
 
 - **Owner answer:** set by FlowForge on the draft (`create_approval(..., send_after=<datetime> or send_delay_minutes=<n>)`) and by the approver (**Approve & send later** with a time or delay on the approval card).
 - An approved message with a send-after time is held by Titan Desk (approval status **Scheduled**) and sent at that time by a job that runs every minute.
+- **Owner answer (build):** a held WhatsApp Notification approval can't be scheduled; it is sent on approval, as in 1.1.0.
 - The chat and Approvals show it as scheduled, with **Send now** and **Cancel**. **Owner answer:** Cancel returns it to **Pending** in Approvals.
-- **Owner answer:** nothing is held past the 24-hour window: if the window would close first, the send time is **brought forward to 10 minutes before the window closes** (immediately if less than 10 minutes are left). Templates (outside the window) can be scheduled at any time.
+- **Owner answer:** nothing is held past the 24-hour window: if the window would close first, the send time is **brought forward to 10 minutes before the window closes** (immediately if less than 10 minutes are left). Templates (outside the window) can be scheduled at any time. **Owner answer (build):** if the window has closed when a scheduled free-text reply comes due (scheduler down, failure), it goes back to Pending with the note "Window closed before it was sent".
 - **Owner addition:** a **warning note** on scheduled messages about the 24-hour window: when the time was brought forward ("Brought forward to 14:50: the WhatsApp window closes at 15:00"), and on the card while choosing a time that falls after the window closes.
 
 ## Out of scope

@@ -146,6 +146,9 @@ def on_lead_before_insert(doc, method=None):
 
 def on_lead_insert(doc, method=None):
 	log_event("Lead created", doc.name, {"source": doc.source})
+	# 1.1.1 (4): Repeat buyer, set by the rule unless set or cleared by hand
+	from titan_desk.leads import mark_repeat_buyer_on_insert
+	mark_repeat_buyer_on_insert(doc)
 
 
 def normalise_phone(value, country=None):

@@ -5,6 +5,9 @@
 - 14:45 Requirements received ("Titan Desk additions: requirements"). Owner asked to add, review and test quickly, asking instead of assuming.
 - 14:50–16:22 Sixteen clarifying questions answered by the owner, plus one addition (a 24-hour-window warning note on scheduled messages); all recorded in plan.md. Release 1.1.1 (owner).
 - 16:40 Branch `release/1.1.1` from main (1.1.0). Data model added (lead fields for repeat buyer, quote and dispatch; approval fields for quote and send-after; new event names; patch for existing repeat buyers). Server and screens built in parallel.
+- 16:31 Plan approved by the owner.
+- 16:45 Screens built. Two questions from the build answered by the owner: a quote marked by hand takes a date and time; held WhatsApp Notifications can't be scheduled.
+- 17:05 Server built. Four more questions answered by the owner: repeat buyer counts only real orders ("Qualified" doesn't); private files go on WhatsApp as a public copy; a scheduled reply that misses the window returns to Pending with a note; a held document counts as sent when released. The other build notes follow the plan and 1.1.0 rules (recorded in the code and tests).
 
 ## Open questions for the owner
 

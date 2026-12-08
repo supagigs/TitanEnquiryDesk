@@ -50,8 +50,30 @@
       </dl>
     </template>
 
+    <!-- 1.1.1: one dispatch per lead; MTC and invoice due on the dispatch date, LR 1 business day after -->
+    <section class="idisp" :aria-labelledby="`${uid}-disp`">
+      <h3 :id="`${uid}-disp`">Dispatch &amp; documents <span v-if="overdueCount" class="td-pill bad">{{ overdueCount }} overdue</span></h3>
+      <div class="idisp-d">
+        <label :for="`${uid}-dd`" class="mut">Dispatch date</label>
+        <input :id="`${uid}-dd`" type="date" :value="dispatchDate" :disabled="!c.can_act || savingDate" @change="setDispatch($event.target.value)" />
+      </div>
+      <ul class="idocs" aria-label="Documents">
+        <li v-for="d in docItems" :key="d.doc" :class="{ od: d.overdue }">
+          <span class="idocs-n">{{ d.label || d.doc }}</span>
+          <span class="mut idocs-due">{{ d.due_on ? 'Due ' + dayLabel(d.due_on) : dispatchDate ? '' : 'No dispatch date' }}</span>
+          <span v-if="d.sent_on" class="td-pill ok" :title="`Sent ${whenFull(d.sent_on)}`">Sent {{ dayLabel(d.sent_on) }}</span>
+          <span v-else-if="d.overdue" class="td-pill bad">Overdue</span>
+          <span v-else class="td-pill off">Not sent</span>
+          <button v-if="c.can_act && !d.sent_on" type="button" class="ilink idocs-s" :aria-label="`Send ${d.label || d.doc}`" @click="emit('senddoc', d.doc)">Send</button><span v-else aria-hidden="true"></span>
+        </li>
+      </ul>
+    </section>
+
     <h3>Status</h3>
-    <dl><dt>Owner</dt><dd>{{ c.lead.lead_owner || 'Unassigned' }}</dd><dt>Stage</dt><dd>{{ c.lead.status }}</dd><dt>AI</dt><dd>{{ c.lead.titan_ai_status || '—' }}</dd><dt>Next follow-up</dt><dd>{{ c.lead.titan_next_followup || '—' }}</dd><dt>Zoho ID</dt><dd>{{ c.lead.titan_zoho_id || '—' }}</dd></dl>
+    <dl><dt>Owner</dt><dd>{{ c.lead.lead_owner || 'Unassigned' }}</dd><dt>Stage</dt><dd>{{ c.lead.status }}</dd><dt>AI</dt><dd>{{ c.lead.titan_ai_status || '—' }}</dd><dt>Next follow-up</dt><dd>{{ c.lead.titan_next_followup || '—' }}</dd>
+      <dt>Quote</dt><dd><template v-if="quote.sent_on">Sent {{ dayLabel(quote.sent_on) }}{{ quote.reference ? ' · ' + quote.reference : '' }}{{ quote.count > 1 ? ` · ${quote.count} quotes` : '' }}<span v-if="quote.no_reply" class="td-pill hold" style="margin-left:6px">No reply</span></template><template v-else>Not sent</template></dd>
+      <dt>Repeat buyer</dt><dd>{{ c.lead.titan_repeat_buyer ? 'Yes' : 'No' }}</dd>
+      <dt>Zoho ID</dt><dd>{{ c.lead.titan_zoho_id || '—' }}</dd></dl>
     <div class="acts"><button type="button" @click="router.push('/calendar')">Book a call</button><a class="ilinkbtn" :href="`/crm/leads/${encodeURIComponent(c.lead.name)}`">Open in CRM</a></div>
 
     <!-- G1: activity -->
@@ -77,11 +99,11 @@ let uidN = 0
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ago, api } from '../api'
+import { ago, api, dayLabel, toDate } from '../api'
 import { act } from '../use'
 
 const props = defineProps({ c: { type: Object, required: true }, busy: Boolean, photoQuery: Boolean })
-const emit = defineEmits(['conv', 'action'])
+const emit = defineEmits(['conv', 'action', 'reload', 'senddoc'])
 const router = useRouter()
 const uid = `ish${++uidN}`
 const orig = ref(false), allEvents = ref(false), editing = ref(null)
@@ -112,6 +134,23 @@ const enq = computed(() => pickText(L.value.titan_enquiry_message, L.value.titan
 const sum = computed(() => pickText(L.value.titan_ai_summary, L.value.titan_summary_original))
 const enquiry = computed(() => enq.value.text), enquiryNote = computed(() => (enq.value.text ? enq.value.note : ''))
 const summary = computed(() => sum.value.text), summaryNote = computed(() => (sum.value.text ? sum.value.note : ''))
+
+// 1.1.1 quote and dispatch documents (shapes from get_conversation; defaults while a field is missing)
+const quote = computed(() => props.c.quote || {})
+const DOCS = [{ doc: 'MTC', label: 'MTC' }, { doc: 'LR', label: 'LR' }, { doc: 'Invoice', label: 'Invoice' }]
+const dispatchDate = computed(() => String(props.c.documents?.dispatch_date || '').slice(0, 10))
+const docItems = computed(() => (Array.isArray(props.c.documents?.items) && props.c.documents.items.length ? props.c.documents.items : DOCS))
+const overdueCount = computed(() => docItems.value.filter((d) => d.overdue).length)
+const whenFull = (dt) => toDate(dt)?.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) || ''
+const savingDate = ref(false)
+async function setDispatch(v) {
+  if (v === dispatchDate.value) return
+  savingDate.value = true
+  try {
+    const r = await act(api.setDispatchDate(L.value.name, v || null), v ? `Dispatch date set to ${dayLabel(v)}` : 'Dispatch date cleared')
+    if (r && r.lead) emit('conv', r); else emit('reload')
+  } catch { emit('reload') } finally { savingDate.value = false }
+}
 
 // G1 activity
 const events = computed(() => (Array.isArray(props.c.events) ? props.c.events : []))
@@ -167,4 +206,12 @@ async function save(lineChanged) {
 .iold{color:var(--mut);text-decoration:line-through;text-decoration-color:light-dark(#0004,#fff4)}.inew{font-weight:500}
 .ilink{background:none;padding:0;min-height:0;margin-top:8px;color:var(--blue);font-size:13px}
 .ilink:hover{background:none;text-decoration:underline}
+.idisp h3{display:flex;gap:8px;align-items:center}
+.idisp-d{display:flex;gap:10px;align-items:center;font-size:13.5px}
+.idisp-d input{width:auto;flex:1;max-width:190px;padding:3px 8px;font-size:13.5px}
+.idocs{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;font-size:13.5px}
+.idocs li{display:grid;grid-template-columns:60px minmax(0,1fr) auto 34px;gap:8px;align-items:center;padding:5px 8px;border-radius:8px}
+.idocs li.od{background:light-dark(#fff0f0,#3a1a1a)}
+.idocs-n{font-weight:500}.idocs-due{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.idocs .idocs-s{margin:0;min-height:24px}
 </style>

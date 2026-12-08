@@ -24,7 +24,11 @@ website_route_rules = [{"from_route": "/titan-desk/<path:app_path>", "to_route":
 
 scheduler_events = {
 	"daily": ["titan_desk.retention.purge_old_records", "titan_desk.knowledge.send_review_reminders"],
-	"cron": {"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"]},
+	"cron": {
+		"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"],
+		# 1.1.1: managers notified when an escalation passes the response target; replies scheduled to send later
+		"* * * * *": ["titan_desk.escalation.notify_managers", "titan_desk.desk.run_scheduled_sends"],
+	},
 }
 
 doc_events = {
