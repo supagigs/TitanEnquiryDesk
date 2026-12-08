@@ -8,3 +8,4 @@ Status: not released (built and tested; PR into `main` awaiting owner review).
 |---|---|
 | [plan.md](plan.md) | The five additions with the owner's answers to the clarifying questions |
 | [status.md](status.md) | Build log and open questions |
+| [test-report.md](test-report.md) | Final test results and the three review rounds |
