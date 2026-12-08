@@ -11,12 +11,24 @@
   "status",
   "draft",
   "source",
+  "purpose",
+  "contains_price",
+  "is_test",
+  "held_message",
+  "notification",
+  "notification_send",
   "flowforge_run_id",
   "cb",
   "decided_by",
   "decided_on",
   "reject_reason",
-  "sent_message"
+  "sent_message",
+  "chosen_option",
+  "edited",
+  "template",
+  "sent_text",
+  "options_section",
+  "options"
  ],
  "fields": [
   {
@@ -24,7 +36,7 @@
    "fieldtype": "Link",
    "label": "Lead",
    "options": "CRM Lead",
-   "reqd": 1,
+   "description": "Empty for a message held in supervised mode that is not linked to a lead (managers see it, titled by its number).",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -56,13 +68,54 @@
    "fieldname": "draft",
    "fieldtype": "Small Text",
    "label": "Draft reply",
-   "reqd": 1
+   "description": "Single-draft approvals. Approvals with options keep the text in Options; template proposals have none."
   },
   {
    "fieldname": "source",
    "fieldtype": "Data",
    "label": "Source",
    "description": "Who drafted it, e.g. FlowForge or \"manual\""
+  },
+  {
+   "fieldname": "purpose",
+   "fieldtype": "Select",
+   "label": "Purpose",
+   "options": "Reply\nWelcome\nFollow-up\nQuote reminder\nLate reply",
+   "default": "Reply"
+  },
+  {
+   "fieldname": "contains_price",
+   "fieldtype": "Check",
+   "label": "Contains a price"
+  },
+  {
+   "fieldname": "is_test",
+   "fieldtype": "Check",
+   "label": "Test lead",
+   "fetch_from": "lead.titan_is_test",
+   "read_only": 1
+  },
+  {
+   "fieldname": "held_message",
+   "fieldtype": "Data",
+   "label": "Held message ID",
+   "read_only": 1,
+   "description": "Automated message held in supervised mode (G10)"
+  },
+  {
+   "fieldname": "notification",
+   "fieldtype": "Data",
+   "label": "WhatsApp Notification",
+   "read_only": 1,
+   "description": "Name of the WhatsApp Notification this held message came from (text, so the notification can still be deleted)"
+  },
+  {
+   "fieldname": "notification_send",
+   "fieldtype": "JSON",
+   "label": "Notification send",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "What the held WhatsApp Notification would have sent (its WhatsApp request and reference document), recorded when it was held."
   },
   {
    "fieldname": "flowforge_run_id",
@@ -99,13 +152,49 @@
    "fieldtype": "Data",
    "label": "Sent message ID",
    "read_only": 1
+  },
+  {
+   "fieldname": "chosen_option",
+   "fieldtype": "Data",
+   "label": "Chosen option",
+   "read_only": 1
+  },
+  {
+   "fieldname": "edited",
+   "fieldtype": "Check",
+   "label": "Edited before sending",
+   "read_only": 1
+  },
+  {
+   "fieldname": "template",
+   "fieldtype": "Link",
+   "label": "Template sent",
+   "options": "WhatsApp Templates",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_text",
+   "fieldtype": "Text",
+   "label": "Sent text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "options_section",
+   "fieldtype": "Section Break",
+   "label": "Options"
+  },
+  {
+   "fieldname": "options",
+   "fieldtype": "Table",
+   "label": "Options",
+   "options": "Titan Reply Option"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-26 21:30:00.000000",
+ "modified": "2026-12-08 08:45:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",
@@ -116,29 +205,28 @@
    "read": 1,
    "write": 1,
    "create": 1,
-   "delete": 1,
-   "report": 1,
-   "export": 1,
-   "print": 1,
-   "email": 1,
-   "share": 1
-  },
-  {
-   "role": "Titan Sales Manager",
-   "read": 1,
-   "write": 1,
-   "create": 1,
    "delete": 0,
    "report": 1,
    "export": 1,
    "print": 1,
    "email": 1,
-   "share": 1
+   "share": 0
+  },
+  {
+   "role": "Titan Sales Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
   },
   {
    "role": "Titan Sales User",
-   "read": 1,
-   "write": 1
+   "read": 1
   }
  ],
  "sort_field": "modified",

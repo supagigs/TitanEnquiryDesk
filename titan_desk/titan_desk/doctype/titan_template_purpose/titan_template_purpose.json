@@ -1,0 +1,51 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-07 20:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "purpose",
+   "fieldtype": "Select",
+   "label": "Used for",
+   "options": "Welcome\nFollow-up\nQuote reminder\nLate reply",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "template",
+   "fieldtype": "Link",
+   "label": "WhatsApp template",
+   "options": "WhatsApp Templates",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "placeholder_map",
+   "fieldtype": "JSON",
+   "label": "Placeholders",
+   "description": "e.g. {\"1\": \"lead_name\", \"2\": \"company_website\"}",
+   "in_list_view": 0
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-07 20:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Titan Desk",
+ "name": "Titan Template Purpose",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "description": "",
+ "field_order": [
+  "purpose",
+  "template",
+  "placeholder_map"
+ ]
+}

@@ -4,7 +4,7 @@ import frappe
 
 from titan_desk import zoho
 from titan_desk.events import log_event
-from titan_desk.permissions import is_manager, require_desk_user, require_lead_access, require_manager
+from titan_desk.permissions import is_admin, is_manager, require_desk_user, require_lead_access, require_manager
 
 
 @frappe.whitelist()
@@ -16,6 +16,8 @@ def get_boot():
 		"full_name": frappe.utils.get_fullname(frappe.session.user),
 		"roles": [r for r in frappe.get_roles() if r.startswith("Titan") or r == "System Manager"],
 		"is_manager": is_manager(),
+		"is_admin": is_admin(),
+		"flowforge_page": is_manager(),  # G14/BR22: Titan Sales Managers and Admins
 		"supervised_mode": supervised_mode_active(s),
 		"supervised_end": str(s.supervised_end) if s.supervised_end else None,
 		"automation_engine": s.automation_engine or "FlowForge",
@@ -40,8 +42,11 @@ def supervised_mode_active(s=None):
 
 @frappe.whitelist(methods=["POST"])
 def take_over(lead):
+	"""A person takes the lead: owner = me, AI on hold. An escalation stays until Mark handled / Resume AI."""
+	from titan_desk.events import set_lead
 	require_lead_access(lead)
-	frappe.db.set_value("CRM Lead", lead, {"lead_owner": frappe.session.user, "titan_ai_status": "Paused (human)"})
+	# Allowed on an archived lead too (owner, 7 Dec 2026): it stays archived and hidden; the AI stays off (not Active).
+	set_lead(lead, {"lead_owner": frappe.session.user, "titan_ai_status": "Paused (human)"}, how="Take over")
 	log_event("Taken over", lead)
 	zoho.push_lead(lead)
 	return _lead_state(lead)
@@ -49,11 +54,19 @@ def take_over(lead):
 
 @frappe.whitelist(methods=["POST"])
 def toggle_ai(lead):
+	"""Active → "Paused" (a person's hold). Anything else → Active with Resume AI semantics (B2/B3, BR3):
+	the escalation, if any, ends. Archived leads: refused until restored (BR10)."""
+	from titan_desk.desk import _ai_state, _refuse_if_archived
+	from titan_desk.escalation import end_escalation
+	from titan_desk.events import set_lead
 	require_lead_access(lead)
+	_refuse_if_archived(_ai_state(lead))
 	cur = frappe.db.get_value("CRM Lead", lead, "titan_ai_status")
-	new = "Paused" if cur == "Active" else "Active"
-	frappe.db.set_value("CRM Lead", lead, "titan_ai_status", new)
-	log_event("AI paused" if new == "Paused" else "AI resumed", lead)
+	if cur == "Active":
+		set_lead(lead, {"titan_ai_status": "Paused"}, how="Pause AI")
+		log_event("AI paused", lead, {"how": "Pause AI"})
+	else:
+		end_escalation(lead, "Resume AI")
 	zoho.push_lead(lead)
 	return _lead_state(lead)
 
@@ -110,4 +123,106 @@ def get_automation_settings():
 		"whatsapp_mode": s.whatsapp_mode, "whatsapp_account": s.whatsapp_account,
 		"response_target_minutes": s.response_target_minutes,
 		"retention_days": s.retention_days,
+		# 1.1.0 (G9, BR20): each salesperson's own follow-up timing
+		"user_timing": _user_timing(),
+		# 1.1.0 (C4, G12): templates by purpose and company details for placeholders
+		"template_purposes": [{"purpose": r.purpose, "template": r.template, "placeholder_map": _json(r.placeholder_map),
+			"approved": _template_approved(r.template)} for r in s.get("template_purposes") or []],
+		"company_website": s.company_website, "company_email": s.company_email,
+		# 1.1.0 (E2): FlowForge treats these numbers as test leads
+		"test_phone_numbers": _test_numbers(s.test_phone_numbers),
+		# 1.1.0 (G16, BR21): who to notify when an escalation passes the response target
+		"escalation_managers": escalation_manager_users(s),
+		"knowledge_review_days": s.knowledge_review_days or 90,
 	}
+
+
+def _json(value):
+	if not value or isinstance(value, dict):
+		return value or {}
+	try:
+		return frappe.parse_json(value) or {}
+	except Exception:
+		return {}
+
+
+def _template_approved(template):
+	if not template or not frappe.db.exists("DocType", "WhatsApp Templates"):
+		return False
+	return (frappe.db.get_value("WhatsApp Templates", template, "status") or "").upper() == "APPROVED"
+
+
+def _test_numbers(raw):
+	from titan_desk.phone import normalise
+	return [normalise(n.strip()) for n in (raw or "").replace(",", "\n").splitlines() if n.strip()]
+
+
+def _user_timing():
+	return frappe.get_all("Titan Follow-up Preference", fields=["user", "followup_hours", "max_followups", "quiet_start", "quiet_end", "enabled"],
+		order_by="user asc")
+
+
+def manager_candidates():
+	"""Enabled users with the Titan Sales Manager role (the only people who can be chosen as managers to notify)."""
+	users = frappe.get_all("Has Role", filters={"role": "Titan Sales Manager", "parenttype": "User",
+		"parent": ["not in", ["Administrator", "Guest"]]}, pluck="parent", distinct=True)
+	return frappe.get_all("User", filters={"name": ["in", users], "enabled": 1}, fields=["name", "full_name"],
+		order_by="full_name asc") if users else []
+
+
+def escalation_manager_users(s=None):
+	"""G16/BR21: the managers chosen in Settings (enabled ones); if none are chosen, every Titan Sales Manager."""
+	s = s or frappe.get_single("Titan Desk Settings")
+	chosen = [r.user for r in s.get("escalation_managers") or [] if r.user]
+	if chosen:
+		enabled = set(frappe.get_all("User", filters={"name": ["in", chosen], "enabled": 1}, pluck="name"))
+		return [u for u in chosen if u in enabled]
+	return [u.name for u in manager_candidates()]
+
+
+# ---------------------------------------------------------------- desk Settings page (G9, G12, G16, E2)
+MANAGER_SETTINGS = ("response_target_minutes", "escalation_managers", "company_website", "company_email", "knowledge_review_days")
+ADMIN_SETTINGS = ("test_phone_numbers", "flowforge_user", "automation_engine", "simulated_whatsapp_account")
+
+
+@frappe.whitelist()
+def get_desk_settings():
+	require_desk_user()
+	s = frappe.get_single("Titan Desk Settings")
+	admin = is_admin()
+	return {
+		"can_edit": is_manager(), "is_admin": admin,
+		"response_target_minutes": s.response_target_minutes,
+		"escalation_managers": [r.user for r in s.get("escalation_managers") or [] if r.user],
+		"manager_candidates": manager_candidates(),
+		"company_website": s.company_website, "company_email": s.company_email,
+		"test_phone_numbers": s.test_phone_numbers if admin else None,
+		"knowledge_review_days": s.knowledge_review_days or 90,
+		"automation_engine": s.automation_engine or "FlowForge",
+		"flowforge_user": s.flowforge_user, "simulated_whatsapp_account": s.simulated_whatsapp_account,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_desk_settings(values):
+	"""Managers save the desk's settings; test numbers, the FlowForge user, the automation engine and the simulated
+	WhatsApp account are admin-only. Titan Desk Settings.validate checks that managers to notify are Titan Sales Managers."""
+	require_manager()
+	values = frappe.parse_json(values) if isinstance(values, str) else (values or {})
+	unknown = [k for k in values if k not in MANAGER_SETTINGS + ADMIN_SETTINGS]
+	if unknown:
+		frappe.throw(f"These settings can't be changed here: {', '.join(unknown)}.")
+	if any(k in ADMIN_SETTINGS for k in values) and not is_admin():
+		frappe.throw("Only a Titan Desk Admin can change test numbers, the FlowForge user, the automation engine or the "
+			"simulated WhatsApp account.", frappe.PermissionError)
+	s = frappe.get_single("Titan Desk Settings")
+	for k, v in values.items():
+		if k == "escalation_managers":
+			users = [u.get("user") if isinstance(u, dict) else u for u in (v or [])]
+			s.set("escalation_managers", [{"user": u} for u in users if u])
+		elif k in ("response_target_minutes", "knowledge_review_days"):
+			s.set(k, frappe.utils.cint(v) if v not in (None, "") else None)
+		else:
+			s.set(k, v or None)
+	s.save(ignore_permissions=True)
+	return get_desk_settings()

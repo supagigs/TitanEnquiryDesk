@@ -8,14 +8,19 @@ contains a price must go through titan_desk.desk.create_approval.
 """
 
 import frappe
-from frappe.utils import cint, flt, getdate, nowdate, strip_html
+import json
+from urllib.parse import quote
+
+from frappe.utils import add_days, cint, flt, getdate, now_datetime, nowdate, strip_html
 
 from titan_desk.permissions import is_manager, require_desk_user, require_manager
 
 ENTRY = "Titan Knowledge Entry"
 ENTRY_TYPES = ("FAQ", "Product note", "Document", "Policy")
 ENTRY_FIELDS = ["name", "entry_type", "title", "content", "attachment", "active", "customer_facing",
-	"product_line", "item_group", "modified"]
+	"product_line", "item_group", "modified", "creation", "keywords", "entry_owner", "last_reviewed_on", "source"]
+CATALOGUE_FIELDS = ["titan_product_line", "titan_grade_equivalents", "titan_size_range", "titan_supply_condition",
+	"titan_testing_documents"]
 PRICE_POLICY = ("Prices are internal. Use them to draft a reply only; any reply containing a price must be "
 	"queued with titan_desk.desk.create_approval for a person to approve.")
 
@@ -49,6 +54,22 @@ def _check_item(item_code):
 
 
 # ---------------------------------------------------------------- read (desk users)
+@frappe.whitelist()
+def get_catalogue_state():
+	"""F1: why the catalogue might be empty: ERPNext missing, no groups chosen, or no enabled sales items in them."""
+	require_desk_user()
+	if not erpnext_installed():
+		return {"erpnext": False, "groups": [], "items_in_groups": 0, "item_list_link": None}
+	chosen = [r.item_group for r in frappe.get_single("Titan Desk Settings").get("knowledge_item_groups") or []]
+	groups = allowed_groups()
+	count = frappe.db.count("Item", _item_filters(groups)) if groups else 0
+	link = None
+	if chosen:
+		group_filter = chosen[0] if len(chosen) == 1 else json.dumps(["in", groups])
+		link = f"/app/item?item_group={quote(group_filter)}"
+	return {"erpnext": True, "groups": chosen, "items_in_groups": count, "item_list_link": link}
+
+
 @frappe.whitelist()
 def get_meta():
 	require_desk_user()
@@ -134,9 +155,15 @@ def _entries_for_item(item, active_only=False):
 	return _with_items(out)
 
 
+def _catalogue_fields(item):
+	"""F2: Titan catalogue fields on ERPNext Item (custom fields; empty when they aren't installed)."""
+	return {f: item.get(f) for f in CATALOGUE_FIELDS}
+
+
 def item_details(item_code, active_only=False):
 	item = frappe.get_doc("Item", item_code)
 	return {
+		**_catalogue_fields(item),
 		"item_code": item.name, "item_name": item.item_name, "item_group": item.item_group,
 		"description": strip_html(item.description or "").strip(), "stock_uom": item.stock_uom, "image": item.image,
 		"has_variants": item.has_variants, "variant_of": item.variant_of,
@@ -157,9 +184,14 @@ def get_item(item_code):
 
 
 @frappe.whitelist()
-def get_entries(entry_type=None, search=None, item=None, product_line=None, active_only=0):
+def get_entries(entry_type=None, search=None, item=None, product_line=None, active_only=0, review_due=0, audience=None):
+	"""G6/G8: audience "Customer" (customer_facing) or "Internal"; review_due=1 only entries due for review."""
 	require_desk_user()
 	filters = {}
+	if audience in ("Customer", "Internal"):
+		filters["customer_facing"] = 1 if audience == "Customer" else 0
+	if cint(review_due):
+		filters["name"] = ["in", _due_entry_names() or [""]]
 	if entry_type:
 		filters["entry_type"] = entry_type
 	if product_line:
@@ -168,7 +200,9 @@ def get_entries(entry_type=None, search=None, item=None, product_line=None, acti
 		filters["active"] = 1
 	if item:
 		filters["name"] = ["in", frappe.get_all("Titan Knowledge Item", filters={"item": item, "parenttype": ENTRY}, pluck="parent") or [""]]
-	or_filters = {"title": ["like", f"%{search}%"], "content": ["like", f"%{search}%"]} if search else None
+	or_filters = {"title": ["like", f"%{search}%"], "content": ["like", f"%{search}%"], "keywords": ["like", f"%{search}%"]} if search else None
+	if item and cint(review_due):
+		filters["name"] = ["in", list(set(filters["name"][1]) & set(_due_entry_names())) or [""]]
 	rows = frappe.get_all(ENTRY, filters=filters, or_filters=or_filters, fields=ENTRY_FIELDS, order_by="modified desc", limit=500)
 	return _with_items(rows)
 
@@ -177,21 +211,48 @@ def _entry(name):
 	return _with_items(frappe.get_all(ENTRY, filters={"name": name}, fields=ENTRY_FIELDS))[0]
 
 
+def review_days():
+	return cint(frappe.db.get_single_value("Titan Desk Settings", "knowledge_review_days")) or 90
+
+
+def _reviewed_on(row):
+	return getdate(row.get("last_reviewed_on") or row.get("creation"))
+
+
+def _is_due(row, days=None):
+	"""G8/BR18: not reviewed (or, never reviewed, not created) in the last N days."""
+	return _reviewed_on(row) <= getdate(add_days(nowdate(), -(days or review_days())))
+
+
+def _due_entry_names():
+	cutoff = add_days(nowdate(), -review_days())
+	return frappe.db.sql_list(f"""select name from `tab{ENTRY}` where active = 1
+		and date(coalesce(last_reviewed_on, creation)) <= %s""", cutoff)
+
+
 def _with_items(rows):
 	items = {}
 	for r in frappe.get_all("Titan Knowledge Item", filters={"parenttype": ENTRY, "parent": ["in", [r.name for r in rows] or [""]]},
 			fields=["parent", "item", "item_name"], order_by="idx asc"):
 		items.setdefault(r.parent, []).append({"item": r.item, "item_name": r.item_name})
+	days = review_days()
+	names = {}
 	for r in rows:
 		r["items"] = items.get(r.name, [])
+		if r.get("entry_owner") and r.entry_owner not in names:
+			names[r.entry_owner] = frappe.utils.get_fullname(r.entry_owner)
+		r["owner_name"] = names.get(r.get("entry_owner")) if r.get("entry_owner") else None
+		r["review_due"] = bool(r.get("active")) and _is_due(r, days)
 	return rows
 
 
 # ---------------------------------------------------------------- write (managers)
 @frappe.whitelist(methods=["POST"])
 def save_entry(entry_type, title, content=None, attachment=None, product_line=None, item_group=None, items=None,
-		active=1, customer_facing=1, name=None):
+		active=1, customer_facing=1, name=None, keywords=None, entry_owner=None, last_reviewed_on=None, source=None):
 	require_manager()
+	if entry_owner and not frappe.db.exists("User", {"name": entry_owner, "enabled": 1}):
+		frappe.throw("Choose an active user as the entry's owner.")
 	if entry_type not in ENTRY_TYPES:
 		frappe.throw("Type must be FAQ, Product note, Document or Policy.")
 	if not (title or "").strip():
@@ -217,11 +278,25 @@ def save_entry(entry_type, title, content=None, attachment=None, product_line=No
 		frappe.throw("Choose an Item Group that is in the knowledge base (Titan Desk Settings).")
 	doc.update({"entry_type": entry_type, "title": title.strip(), "content": (content or "").strip(), "attachment": attachment or None,
 		"product_line": product_line or None, "item_group": item_group or None, "active": cint(active),
-		"customer_facing": cint(customer_facing)})
+		"customer_facing": cint(customer_facing), "keywords": (keywords or "").strip() or None, "entry_owner": entry_owner or None,
+		"last_reviewed_on": getdate(last_reviewed_on) if last_reviewed_on else None, "source": (source or "").strip() or None})
 	if items is not None:
 		doc.set("items", [{"item": code} for code in items])
 	doc.save(ignore_permissions=True)  # Frappe attaches the uploaded file to this entry on save
 	return _entry(doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def mark_reviewed(name):
+	"""G8: the entry was checked today. Managers, or the entry's owner."""
+	require_desk_user()
+	owner = frappe.db.get_value(ENTRY, name, "entry_owner")
+	if owner is None and not frappe.db.exists(ENTRY, name):
+		frappe.throw("Entry not found.", frappe.DoesNotExistError)
+	if not is_manager() and owner != frappe.session.user:
+		frappe.throw("Only a Titan Sales Manager or the entry's owner can mark it reviewed.", frappe.PermissionError)
+	frappe.db.set_value(ENTRY, name, "last_reviewed_on", nowdate())
+	return _entry(name)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -247,3 +322,52 @@ def get_for_automation(item_code=None, query=None, product_line=None):
 			d["prices_internal"] = True
 			items.append(d)
 	return {"entries": entries, "items": items, "price_policy": PRICE_POLICY, "erpnext": erpnext_installed()}
+
+
+@frappe.whitelist()
+def list_knowledge(modified_since=None):
+	"""G7: every active entry (with keywords, audience, owner, review date, source and linked items) changed since
+	modified_since, so FlowForge can build and refresh its own search-by-meaning index. "removed" lists entries that
+	were switched off or deleted since then. Pass back "as_of" next time. Managers and the FlowForge API user only."""
+	require_manager()
+	as_of = now_datetime()
+	filters = {"active": 1}
+	removed = []
+	if modified_since:
+		since = frappe.utils.get_datetime(modified_since)
+		filters["modified"] = [">=", since]
+		removed = frappe.get_all(ENTRY, filters={"active": 0, "modified": [">=", since]}, pluck="name")
+		removed += frappe.get_all("Deleted Document", filters={"deleted_doctype": ENTRY, "creation": [">=", since]}, pluck="deleted_name")
+	rows = _with_items(frappe.get_all(ENTRY, filters=filters, fields=ENTRY_FIELDS, order_by="modified asc"))
+	for r in rows:
+		r["audience"] = "Customer" if r.customer_facing else "Internal"
+	return {"entries": rows, "removed": sorted(set(removed)), "as_of": str(as_of)}
+
+
+# ---------------------------------------------------------------- G8: review reminders (daily)
+def _managers():
+	from titan_desk.api import manager_candidates
+	return [u.name for u in manager_candidates()]
+
+
+def send_review_reminders():
+	"""Daily: an active entry not reviewed in knowledge_review_days gets one bell notification per review period, to its
+	owner, or to every Titan Sales Manager when it has no (enabled) owner, and a "Review due" event."""
+	days = review_days()
+	sent = 0
+	for row in frappe.get_all(ENTRY, filters={"name": ["in", _due_entry_names() or [""]]},
+			fields=["name", "title", "entry_owner", "last_reviewed_on", "creation"]):
+		since = _reviewed_on(row)
+		if frappe.db.exists("Titan Desk Event", {"event": "Review due", "data": ["like", f'%"entry": {json.dumps(row.name)}%'],
+				"creation": [">=", f"{since} 00:00:00"]}):
+			continue  # already reminded for this review period
+		owner_ok = row.entry_owner and frappe.db.get_value("User", row.entry_owner, "enabled")
+		recipients = [row.entry_owner] if owner_ok else _managers()
+		for user in recipients:
+			frappe.get_doc({"doctype": "Notification Log", "for_user": user, "type": "Alert", "document_type": ENTRY,
+				"document_name": row.name, "subject": f"Knowledge entry due for review: {row.title}",
+				"email_content": f"\"{row.title}\" hasn't been reviewed in {days} days. Check it and mark it reviewed."}).insert(ignore_permissions=True)
+		from titan_desk.events import log_event
+		log_event("Review due", None, {"entry": row.name, "title": row.title, "notified": recipients}, user="Administrator")
+		sent += 1
+	return sent

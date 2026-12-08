@@ -91,7 +91,10 @@ class TestTitanDesk(IntegrationTestCase):
 		frappe.set_user(self.admin)
 		zoho.seed_simulated_zoho(days=10)
 		frappe.set_user("Administrator")
-		imp = frappe.get_doc({"doctype": "Titan Zoho Import", "from_date": frappe.utils.add_days(frappe.utils.today(), -11), "to_date": frappe.utils.today()}).insert()
+		# Seeding skips records that already exist, so on a long-lived site they can be older than "days": take the range
+		# from the records themselves (the test used to fail once the seeded dates fell outside the last 11 days).
+		oldest = frappe.db.sql("select min(created_time) from `tabTitan Zoho Sim Record`")[0][0]
+		imp = frappe.get_doc({"doctype": "Titan Zoho Import", "from_date": frappe.utils.getdate(oldest), "to_date": frappe.utils.today()}).insert()
 		first = zoho.run_import(imp.name)
 		expected = frappe.db.count("Titan Zoho Sim Record", {"created_time": ["between", [f"{imp.from_date} 00:00:00", f"{imp.to_date} 23:59:59"]]})
 		self.assertGreaterEqual(expected, 1)

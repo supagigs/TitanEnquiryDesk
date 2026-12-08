@@ -82,12 +82,18 @@ def run():
 		try:
 			text = draft_for(l.name)
 			if supervised:
-				frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "source": "Follow-up scheduler"}).insert(ignore_permissions=True)
+				frappe.get_doc({"doctype": "Titan Reply Approval", "lead": l.name, "channel": "WhatsApp", "draft": text, "purpose": "Follow-up",
+					"source": "Follow-up scheduler"}).insert(ignore_permissions=True)
+			elif in_session_window(l.name):
+				_insert_whatsapp(l.name, text=text, purpose="Follow-up", source="Follow-up scheduler")
 			else:
-				tpl = None if in_session_window(l.name) else frappe.db.get_single_value("Titan Desk Settings", "followup_template")
-				if not in_session_window(l.name) and not tpl:
+				# Outside the window only an approved, fully filled template goes (C1, BR6): the Follow-up purpose's
+				# template, else the older single follow-up template setting. Nothing usable: skip this lead.
+				t = template_for_followup(l.name)
+				if not t:
 					continue
-				_insert_whatsapp(l.name, text=None if tpl else text, template=tpl)
+				_insert_whatsapp(l.name, text=t["preview"], template=t["name"], body_param=t["body_param"], purpose="Follow-up",
+					source="Follow-up scheduler")
 			frappe.db.set_value("CRM Lead", l.name, {"titan_followup_count": cint(l.titan_followup_count) + 1}, update_modified=False)
 			schedule_next(l.name, now)
 		except Exception as e:  # noqa: BLE001
@@ -97,3 +103,14 @@ def run():
 			frappe.db.set_value("CRM Lead", l.name, {"titan_next_followup": None, "titan_ai_status": "Paused (escalated)",
 				"titan_escalation_reason": f"Follow-up failed: {reason}"}, update_modified=False)
 			frappe.log_error(title="Titan Desk: follow-up failed", message=f"{l.name}: {reason}")
+
+
+def template_for_followup(lead):
+	"""The template a follow-up outside the 24-hour window would use, or None if none can be sent."""
+	from titan_desk.wa_templates import resolve
+	t = resolve(lead, purpose="Follow-up")
+	if t["name"] is None:
+		legacy = frappe.db.get_single_value("Titan Desk Settings", "followup_template")
+		if legacy:
+			t = resolve(lead, purpose="Follow-up", template=legacy)
+	return None if t["blocked"] else t
