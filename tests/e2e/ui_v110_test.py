@@ -69,7 +69,7 @@ with sync_playwright() as p:
 	check('B2 ⋯ menu has Take over and Archive', 'Take over' in menu and 'Archive' in menu)
 	pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
 	check('⋯ menu closes on Escape', pg.locator('.imore-menu').count() == 0)
-	check('B4 keep-AI box unticked on an escalated lead', not pg.locator('.ikeep input').is_checked())
+	check('B4 keep-AI box unticked on an escalated lead', not pg.get_by_role('checkbox', name='AI keeps handling this lead').is_checked())
 	check('G3 photo shown as a thumbnail', pg.locator('.iimg').count() >= 1)
 	check('C3 approval card above the composer with three option tabs', pg.locator('.thr .apc [role=tab]').count() == 3)
 	check('C2 price warning on the card', pg.locator('.thr .apc', has_text='Contains a price').count() == 1)
@@ -79,11 +79,11 @@ with sync_playwright() as p:
 	pg.locator('.thr .apc [role=tab]', has_text='Detailed').click()
 	pg.locator('.thr .apc textarea').fill('Thanks for the drawing. Quote today, with the 3.1 certificate.')
 	check('C2 edited option is marked', pg.locator('.thr .apc .ap-ed').count() == 1)
-	pg.locator('.thr .apc button', has_text='Approve & send').click(); pg.wait_for_timeout(1800)
+	pg.locator('.thr .apc').get_by_role('button', name='Approve & send', exact=True).click(); pg.wait_for_timeout(1800)
 	check('C2 approved option appears in the chat', pg.locator('.msgs', has_text='Quote today, with the 3.1 certificate').count() == 1 and pg.locator('.thr .apc').count() == 0)
 	pg.locator('.wch button', has_text='Mark handled').click(); pg.wait_for_timeout(1500)
 	check('B2 Mark handled turns the button into Pause AI', pg.locator('.wch button', has_text='Pause AI').count() == 1)
-	check('B4 keep-AI box ticked once the lead is not escalated', pg.locator('.ikeep input').is_checked())
+	check('B4 keep-AI box ticked once the lead is not escalated', pg.get_by_role('checkbox', name='AI keeps handling this lead').is_checked())
 
 	# Approvals page
 	a = api(ctx, 'titan_desk.desk.create_approval', {'lead': lead, 'draft': 'Shall we call you at 4 pm?'})
