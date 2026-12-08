@@ -14,12 +14,17 @@
   "automation_sources",
   "default_escalation_user",
   "default_country",
+  "flowforge_user",
+  "company_website",
+  "company_email",
   "cb1",
   "supervised_mode",
   "supervised_start",
   "supervised_weeks",
   "supervised_end",
   "retention_days",
+  "escalations_section",
+  "escalation_managers",
   "followup_section",
   "default_followup_hours",
   "default_max_followups",
@@ -35,12 +40,18 @@
   "followup_message",
   "followup_template",
   "other_autoreply_warning",
+  "meta_app_secret",
+  "simulated_whatsapp_account",
+  "template_purposes",
+  "testing_section",
+  "test_phone_numbers",
   "weekly_goals_section",
   "goal_hot_calls",
   "goal_specs_complete",
   "goal_followups_answered",
   "knowledge_section",
-  "knowledge_item_groups"
+  "knowledge_item_groups",
+  "knowledge_review_days"
  ],
  "fields": [
   {
@@ -104,6 +115,25 @@
    "description": "Phone country code for numbers without one when the lead or contact has no country"
   },
   {
+   "fieldname": "flowforge_user",
+   "fieldtype": "Link",
+   "label": "FlowForge API user",
+   "options": "User",
+   "description": "Changes made by this user are logged as Automation"
+  },
+  {
+   "fieldname": "company_website",
+   "fieldtype": "Data",
+   "label": "Company website",
+   "options": "URL"
+  },
+  {
+   "fieldname": "company_email",
+   "fieldtype": "Data",
+   "label": "Company email",
+   "options": "Email"
+  },
+  {
    "fieldname": "cb1",
    "fieldtype": "Column Break",
    "label": "Cb1"
@@ -137,6 +167,18 @@
    "fieldtype": "Int",
    "label": "Keep desk logs for (days)",
    "default": "90"
+  },
+  {
+   "fieldname": "escalations_section",
+   "fieldtype": "Section Break",
+   "label": "Escalations"
+  },
+  {
+   "fieldname": "escalation_managers",
+   "fieldtype": "Table MultiSelect",
+   "label": "Managers to notify",
+   "options": "Titan Escalation Manager",
+   "description": "Notified when the salesperson has not responded within the response target. Only Titan Sales Managers. Empty: every Titan Sales Manager."
   },
   {
    "fieldname": "followup_section",
@@ -233,6 +275,35 @@
    "description": "Tick if whatsapp_chat or a chatbot also replies on this number"
   },
   {
+   "fieldname": "meta_app_secret",
+   "fieldtype": "Password",
+   "label": "Meta app secret",
+   "description": "From your Meta app (App settings → Basic). The WhatsApp webhook refuses posts without Meta's valid signature once this is set."
+  },
+  {
+   "fieldname": "simulated_whatsapp_account",
+   "fieldtype": "Link",
+   "label": "WhatsApp Account for simulated messages",
+   "options": "WhatsApp Account"
+  },
+  {
+   "fieldname": "template_purposes",
+   "fieldtype": "Table",
+   "label": "Templates by purpose",
+   "options": "Titan Template Purpose"
+  },
+  {
+   "fieldname": "testing_section",
+   "fieldtype": "Section Break",
+   "label": "Testing"
+  },
+  {
+   "fieldname": "test_phone_numbers",
+   "fieldtype": "Small Text",
+   "label": "Test phone numbers",
+   "description": "One per line, with country code. Leads from these numbers are test leads (admins only)."
+  },
+  {
    "fieldname": "weekly_goals_section",
    "fieldtype": "Section Break",
    "label": "Weekly goals"
@@ -267,13 +338,19 @@
    "label": "Item Groups in the knowledge base",
    "options": "Titan Knowledge Item Group",
    "description": "Only enabled sales Items in these groups (and their sub-groups) appear in the desk's catalogue and are given to FlowForge"
+  },
+  {
+   "fieldname": "knowledge_review_days",
+   "fieldtype": "Int",
+   "label": "Review knowledge entries every (days)",
+   "default": "90"
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 17:55:20.000000",
+ "modified": "2026-12-07 23:45:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Settings",

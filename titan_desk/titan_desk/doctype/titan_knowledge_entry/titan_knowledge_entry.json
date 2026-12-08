@@ -12,6 +12,10 @@
   "cb1",
   "active",
   "customer_facing",
+  "keywords",
+  "entry_owner",
+  "last_reviewed_on",
+  "source",
   "product_line",
   "item_group",
   "items_section",
@@ -68,6 +72,28 @@
    "description": "Untick for internal notes the automation must not quote or send"
   },
   {
+   "fieldname": "keywords",
+   "fieldtype": "Small Text",
+   "label": "Keywords",
+   "description": "Words customers use for this, one per line or comma separated"
+  },
+  {
+   "fieldname": "entry_owner",
+   "fieldtype": "Link",
+   "label": "Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "last_reviewed_on",
+   "fieldtype": "Date",
+   "label": "Last reviewed on"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Source"
+  },
+  {
    "fieldname": "product_line",
    "fieldtype": "Link",
    "label": "Product line",
@@ -97,7 +123,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 18:00:00.000000",
+ "modified": "2026-12-07 20:40:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Knowledge Entry",

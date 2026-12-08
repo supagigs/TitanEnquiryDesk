@@ -23,15 +23,41 @@ before_uninstall = "titan_desk.install.before_uninstall"
 website_route_rules = [{"from_route": "/titan-desk/<path:app_path>", "to_route": "titan-desk"}]
 
 scheduler_events = {
-	"daily": ["titan_desk.retention.purge_old_records"],
+	"daily": ["titan_desk.retention.purge_old_records", "titan_desk.knowledge.send_review_reminders"],
 	"cron": {"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"]},
 }
 
 doc_events = {
 	"WhatsApp Message": {"after_insert": "titan_desk.events.on_whatsapp_message"},
 	"Contact": {"before_validate": "titan_desk.events.on_contact_validate"},
-	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update"},
+	# 1.1.0 (E2): a test lead is never shared with non-admins (a share would bypass the permission hooks)
+	"DocShare": {"after_insert": "titan_desk.events.on_docshare_insert"},
+	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
+	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
+	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
 }
 
 # Every outgoing WhatsApp message (desk, CRM panel, API) gets its country code checked before it is sent.
-override_doctype_class = {"WhatsApp Message": "titan_desk.overrides.TitanWhatsAppMessage"}
+# 1.1.0 security review: WhatsApp Notification sends are held as approvals while supervised mode is active (BR13).
+override_doctype_class = {"WhatsApp Message": "titan_desk.overrides.TitanWhatsAppMessage",
+	"WhatsApp Notification": "titan_desk.overrides.TitanWhatsAppNotification"}
+
+# 1.1.0 (E2, BR9): test leads are hidden from everyone but Titan Desk Admins. Frappe ANDs these with Frappe CRM's own
+# CRM Lead rules, so CRM's list and form keep working as before for real leads.
+# Records linked to a lead (WhatsApp messages, approvals, desk events) follow the same rule through REST and private file
+# downloads; Titan Sales Users additionally see only their own and unassigned leads' records (see permissions.py).
+permission_query_conditions = {
+	"CRM Lead": "titan_desk.permissions.lead_query_conditions",
+	"WhatsApp Message": "titan_desk.permissions.whatsapp_query_conditions",
+	"Titan Reply Approval": "titan_desk.permissions.approval_query_conditions",
+	"Titan Desk Event": "titan_desk.permissions.event_query_conditions",
+}
+has_permission = {
+	"CRM Lead": "titan_desk.permissions.lead_has_permission",
+	"WhatsApp Message": "titan_desk.permissions.related_has_permission",
+	"Titan Reply Approval": "titan_desk.permissions.related_has_permission",
+	"Titan Desk Event": "titan_desk.permissions.related_has_permission",
+}
+
+# 1.1.0 security (owner, 7 Dec 2026): check Meta's signature on the WhatsApp webhook (titan_desk/webhook.py)
+override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook"}

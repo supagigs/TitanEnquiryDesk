@@ -7,7 +7,12 @@
  "field_order": [
   "event",
   "lead",
+  "lead_label",
   "user",
+  "actor",
+  "field",
+  "old_value",
+  "new_value",
   "data"
  ],
  "fields": [
@@ -15,7 +20,7 @@
    "fieldname": "event",
    "fieldtype": "Select",
    "label": "Event",
-   "options": "Lead created\nMessage in\nMessage out\nTaken over\nAI paused\nAI resumed\nAssigned\nStage changed\nEscalated\nApproval decided\nCall booked\nZoho sync\nFollow-up answered\nSpec complete\nPhone normalised\nPhone not normalised",
+   "options": "Lead created\nMessage in\nMessage out\nTaken over\nAI paused\nAI resumed\nAssigned\nStage changed\nEscalated\nApproval decided\nCall booked\nZoho sync\nFollow-up answered\nSpec complete\nPhone normalised\nPhone not normalised\nEscalation ended\nArchived\nRestored\nReply rejected\nMessage ignored\nMessage un-ignored\nField changed\nReview due\nTest lead reset\nReply held",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -28,10 +33,37 @@
    "in_standard_filter": 1
   },
   {
+   "fieldname": "lead_label",
+   "fieldtype": "Data",
+   "label": "Lead name (kept if the lead is deleted)"
+  },
+  {
    "fieldname": "user",
    "fieldtype": "Link",
    "label": "User",
    "options": "User"
+  },
+  {
+   "fieldname": "actor",
+   "fieldtype": "Select",
+   "label": "Actor",
+   "options": "Person\nAutomation",
+   "default": "Person"
+  },
+  {
+   "fieldname": "field",
+   "fieldtype": "Data",
+   "label": "Field"
+  },
+  {
+   "fieldname": "old_value",
+   "fieldtype": "Data",
+   "label": "Old value"
+  },
+  {
+   "fieldname": "new_value",
+   "fieldtype": "Data",
+   "label": "New value"
   },
   {
    "fieldname": "data",
@@ -43,7 +75,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-03 17:13:45.000000",
+ "modified": "2026-12-07 20:40:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Event",

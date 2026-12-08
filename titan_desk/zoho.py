@@ -93,7 +93,9 @@ def upsert_lead_from_zoho(z, direction="Pull"):
 
 
 def _log(direction, status, zoho_id, lead=None, changed=None, error=None):
+	from titan_desk.events import lead_label
 	frappe.get_doc({"doctype": "Titan Zoho Sync Log", "direction": direction, "status": status, "zoho_id": zoho_id, "lead": lead,
+		"lead_label": lead_label(lead) if lead else None,
 		"fields_changed": ", ".join(changed or []), "error": error}).insert(ignore_permissions=True)
 
 
@@ -126,10 +128,10 @@ def scheduled_pull():
 
 
 def push_lead(lead):
-	"""Send desk fields back to Zoho (simulated). Called after desk actions."""
-	zid = frappe.db.get_value("CRM Lead", lead, "titan_zoho_id")
+	"""Send desk fields back to Zoho (simulated). Called after desk actions. Test leads are never pushed (BR9)."""
+	zid, is_test = frappe.db.get_value("CRM Lead", lead, ["titan_zoho_id", "titan_is_test"]) or (None, 0)
 	client = get_client()
-	if not zid or not client:
+	if not zid or not client or is_test:
 		return
 	values = frappe.db.get_value("CRM Lead", lead, PUSHED_FIELDS, as_dict=True)
 	try:

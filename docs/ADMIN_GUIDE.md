@@ -14,6 +14,13 @@
 | Titan Desk Admin | Settings, Zoho import, spec templates, demo data |
 The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Message, WhatsApp Templates and (read only) ERPNext Item and Item Group for these roles. Adjust them in Role Permission Manager.
 
+From 1.1.0:
+- **WhatsApp Message** is read only for the Titan roles and for Frappe CRM's own Sales User and Sales Manager roles (the desk and Frappe CRM's WhatsApp panel send server-side, so sending still works). A message is visible when Frappe CRM lets the user open its lead or the desk's rule allows it (sales: own and unassigned leads; managers: all); messages of test leads only to Titan Desk Admins. Media customers send is stored as private files.
+- **Titan Reply Approval**: Sales Users and Sales Managers read only; decisions are made in the desk. Nobody (System Manager included) can edit a decided approval's status, message or decision fields outside the desk.
+- **Test leads** are hidden from everyone except Titan Desk Admins and System Managers, in the desk and in Frappe CRM.
+- While supervised mode is on, any outgoing WhatsApp message that was not sent by a person in the desk or released by an approval is held, whatever sent it (FlowForge, WhatsApp Notifications, bulk messages, other apps).
+- A held **WhatsApp Notification** message (from the WhatsApp app's own notification rules) is sent on approval exactly as the notification built it (its template, values, header and buttons) to the number on the card, inside or outside the 24-hour window; its "set property after alert" is applied after sending. It can't be edited. If the notification has been switched off since the hold, it isn't sent: dismiss it. In Simulated mode notifications never call Meta.
+
 ## Titan Desk Settings (/app/titan-desk-settings)
 - **Automation engine** (new in 1.0.0, default **FlowForge**): when FlowForge, this app's own follow-up scheduler, simulated Zoho auto-pull and insert-time scheduling are off; FlowForge runs automation and reads settings through `titan_desk.api.get_automation_settings` (managers and the FlowForge API user only). Keyword escalation stays on as a safety net. Choose **Desk** only if FlowForge is not running.
 - **Automation sources** (new): CRM Lead Sources whose new leads start with AI status Active (IndiaMART is added once, on first install or upgrade). Leads from other sources start Paused. Empty the list to start every new lead Paused; migrate will not refill it.
@@ -27,6 +34,17 @@ The app adds Custom DocPerms on CRM Lead, CRM Lead Status/Source, WhatsApp Messa
 - Retention days (default 90) for desk events, sync logs and decided approvals.
 - Weekly goals shown on Today.
 
+### New in 1.1.0
+- **FlowForge API user:** changes made by this user are logged as *Automation* in the lead's activity; everyone else as *Person*. Give the user the Titan Desk Admin role.
+- **Company website / Company email:** available to template placeholders and FlowForge.
+- **Escalations → Managers to notify:** only users with the Titan Sales Manager role (checked on save). Empty means every Titan Sales Manager. FlowForge notifies them when the salesperson hasn't replied within the response target.
+- **Meta app secret** (encrypted): from the Meta app (App settings → Basic). Once set, the WhatsApp webhook refuses any post without Meta's valid signature (fake customer messages or delivery statuses). Until it is set, posts come in as before and the WhatsApp page and Get started show a warning. Enter it right after deploying.
+- **WhatsApp Account for simulated messages:** used for simulated incoming messages.
+- **Templates by purpose:** set from the desk's WhatsApp page (one template per purpose, placeholder mapping).
+- **Test phone numbers** (one per line, with country code): leads from these numbers become test leads, visible only to Titan Desk Admins (also in Frappe CRM's own lists).
+- **Review knowledge entries every (days)**, default 90.
+- Automation engine, simulated WhatsApp account, test numbers and FlowForge API user can only be changed by a Titan Desk Admin; the rest of the desk Settings page by managers.
+
 ## Zoho import (simulated)
 Create a **Titan Zoho Import** with a date range, or call `titan_desk.api.start_zoho_import`. Re-running a range never creates duplicates (matched on Zoho ID). Sync results are in **Titan Zoho Sync Log**.
 
@@ -38,8 +56,21 @@ The **Knowledge** page in the desk holds Titan's own reference material for sale
 - **Prices are internal:** sales staff see them; FlowForge may use them to draft a reply, but a reply with a price must wait in Approvals.
 - If ERPNext is not installed, the catalogue shows a notice; entries still work without item links.
 
-## Approvals from FlowForge (new in 1.0.0)
+## Approvals from FlowForge (new in 1.0.0, extended in 1.1.0)
 FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the FlowForge API user only; give that user the Titan Desk Admin role) (one per FlowForge run ID, so retries never duplicate). On approve the desk sends by WhatsApp or email per the approval's channel; a failed send is marked Failed with the reason and logged.
+
+1.1.0 calls for FlowForge (the 1.0 calls keep working):
+- `create_approval(lead, options=[{label, text}], channel, flowforge_run_id, purpose, contains_price)`: up to three options (Short / Standard / Detailed); a `purpose` with no text proposes that purpose's template. The single `draft` form still works.
+- `mark_ignored(message, reason)` and `unignore(message)` (G4); `get_history(lead, limit)` for conversation context, WhatsApp and email in time order (G11).
+- `titan_desk.knowledge.list_knowledge(modified_since)` for FlowForge's own search index (G7); `get_for_automation` adds keywords, owner, review date, source and the item catalogue fields.
+- `titan_desk.api.get_automation_settings` adds each salesperson's timing, templates by purpose, test numbers, company details, escalation managers (resolved to users) and the knowledge review interval.
+- Supervised mode: while it is active, any outgoing WhatsApp message not sent by a person in the desk is held (status *Held*) as an approval and sent only when approved.
+- Simulated mode: messages go through the normal save path (every event and FlowForge trigger fires); only the call to Meta is skipped.
+
+## Archive, test leads and deleting leads (new in 1.1.0)
+- Managers archive real leads from the desk (Pipeline or the chat's ⋯ menu): the AI stops, any escalation ends, the lead leaves every list and count, and nothing is deleted. Restore brings it back.
+- Deleting a lead in Frappe CRM is never blocked: Titan records (events, approvals, Zoho sync logs), its WhatsApp messages and CRM's own notifications are unlinked and kept (with the lead's name where there's a field for it), and the lead is taken out of its calendar events.
+- Test leads (see Settings) can be reset or deleted from the desk by a Titan Desk Admin only.
 
 ## Phone numbers (new in 1.0.0)
 WhatsApp needs the country code. Lead numbers and Contact numbers (main mobile and phone, and every row in the contact's phone list) are stored as `+<country code><number>` when saved. The country comes from the lead's **Country** field, else the country on the lead's Organization address, else **Default country** in Titan Desk Settings (India); contacts use their address country, else the default. A national number such as `0501234567` for a UAE lead becomes `+971501234567`, and `09588625216` for an Indian lead `+919588625216`; numbers that already have a country code keep it. Values that are not clearly one number (two numbers in one field, an extension, too short or too long) are left as they are. Before a WhatsApp message is sent, the lead's number gets the country code if it is missing; if it still has none (an unclear value), the send stops with "WhatsApp needs the country code". Existing leads and contacts are converted once on migrate: each change is a Titan Desk Event **Phone normalised** with the old and new value, and each value left alone is a **Phone not normalised** event to fix by hand. These events are kept for the retention period (90 days by default).
@@ -49,10 +80,13 @@ Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply)
 
 ## Scheduled jobs
 - Every 15 min: simulated Zoho pull and follow-up scheduler. Both do nothing while Automation engine is FlowForge.
-- Daily: retention purge.
+- Daily: retention purge; knowledge review reminders (1.1.0).
 
 ## Upgrading to 1.0.0
 Run `bench --site <site> migrate`. Three one-time data fixes run: simulated WhatsApp messages are relabelled "Simulated", next follow-up is cleared on leads with no outbound message, and lead phone numbers are normalised. Test on a staging copy of production first. Afterwards check Automation engine, Automation sources, Default escalation user and the Zoho owner map.
+
+## Upgrading to 1.1.0
+Run `bench --site <site> migrate` on a staging copy of production first. One-time data fixes run: the requirement % is recalculated for every lead from its saved details and product-line template, and the current enquiry, requirement details and AI summary are copied into the new original-language fields (nothing is deleted). A third fix carries the 1.0 **Follow-up template** setting over to the Follow-up purpose. Afterwards, on the desk's **WhatsApp** page, map its placeholders ({{1}} …) and assign approved templates to the other purposes: a template with unmapped placeholders, or a purpose with none, blocks approvals outside the 24-hour window rather than sending something half-filled. Enter the **Meta app secret** and set the **FlowForge API user** first. Without the FlowForge user, the desk cannot tell FlowForge's sends from a person's, so they are not held in supervised mode and FlowForge's changes are logged as Person. Then set company details, escalation managers and test phone numbers.
 
 ## Known limitations (1.0)
 - Zoho live sync and AI-written replies are not in this app; FlowForge will provide them (see the FlowForge contract: [releases/1.0.0__flowforge-settings-layer/contract.md](releases/1.0.0__flowforge-settings-layer/contract.md); planned additions in [releases/1.1.0__developer-report-fixes/contract.md](releases/1.1.0__developer-report-fixes/contract.md)).

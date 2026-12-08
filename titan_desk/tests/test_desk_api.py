@@ -144,7 +144,7 @@ class TestDeskApi(IntegrationTestCase):
 		frappe.set_user(self.sales)
 		t = desk.get_today()
 		self.assertIn("needs", t)
-		self.assertEqual(t["setup"]["total"], 8)
+		self.assertEqual(t["setup"]["total"], 9)  # 1.1.0 adds "Secure the WhatsApp webhook"
 
 
 class FakeMetaResponse:
@@ -314,9 +314,9 @@ class TestRelease100(IntegrationTestCase):
 		a1 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
 		a2 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-1")
 		self.assertEqual(a1["name"], a2["name"])
-		r = desk.decide_approval(a1["name"], "Approved")
-		self.assertEqual(r["status"], "Failed")
-		self.assertIn("24-hour", r["reject_reason"])
+		# 1.1.0 (C1, BR6): outside the 24-hour window with no approved template, approval is blocked and nothing is sent.
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, a1["name"], "Approved")
+		self.assertEqual(frappe.db.get_value("Titan Reply Approval", a1["name"], "status"), "Pending")
 		desk.simulate_incoming(l, "hi")
 		a3 = desk.create_approval(l, "Which grade?", "WhatsApp", "FF-RUN-2")
 		self.assertEqual(desk.decide_approval(a3["name"], "Approved")["status"], "Sent")
