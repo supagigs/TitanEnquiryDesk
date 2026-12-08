@@ -42,7 +42,7 @@ doc_events = {
 	"WhatsApp Notification": {"after_rename": "titan_desk.events.on_notification_rename"},
 	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
 	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
-	# 1.1.1 (owner, D5b): a document email marked read (opened) marks that document received
+	# 1.1.1 (owner, D5b/E1): a document email marked read (opened) shows "Email opened" on that document (not received)
 	"Communication": {"on_update": "titan_desk.dispatch.on_communication_update"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
 }
