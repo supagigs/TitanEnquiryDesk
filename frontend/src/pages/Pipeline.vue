@@ -13,8 +13,10 @@
       <button v-for="a in aiOpts" :key="'a' + a.v" type="button" :aria-pressed="ai === a.v" @click="set('ai', a.v)">{{ a.label }}</button>
     </div>
     <span class="td-sep" aria-hidden="true"></span>
-    <div class="td-chips">
+    <div class="td-chips" role="group" aria-label="Follow-through">
       <button type="button" :aria-pressed="esc" @click="set('esc', !esc)">Escalated only</button>
+      <button type="button" :aria-pressed="qnr" @click="set('qnr', !qnr)">Quote sent, no reply</button>
+      <button type="button" :aria-pressed="dov" @click="set('dov', !dov)">Documents overdue</button>
     </div>
     <label class="pp-sel"><span class="sr">Owner</span>
       <select v-model="owner" aria-label="Owner" @change="load"><option value="">All owners</option><option v-for="o in owners" :key="o.name" :value="o.name">{{ o.full_name || o.name }}</option></select>
@@ -37,6 +39,13 @@
         <div class="pp-top">
           <router-link :to="`/inbox/${l.name}`" class="pp-name" :title="archived ? 'Archived: the chat opens for reading; restore the lead to act on it' : null">{{ l.organization || l.lead_name || l.name }}</router-link>
           <span class="pp-tags"><span v-if="l.titan_is_test" class="chip td-test">Test</span><span v-if="l.lead_temperature" class="tag" :class="l.lead_temperature">{{ l.lead_temperature }}</span></span>
+        </div>
+        <div v-if="l.repeat_buyer || l.quote_sent_on || overdueOf(l).length || unconfirmedOf(l).length || waitingOf(l).length" class="pp-kv pp-tr">
+          <span v-if="l.repeat_buyer" class="chip pp-rb">Repeat buyer</span>
+          <span v-if="l.quote_sent_on" class="chip" :class="l.quote_no_reply ? 'pp-qnr' : 'pp-qs'">Quote sent {{ dayLabel(l.quote_sent_on) }}{{ l.quote_no_reply ? ' · no reply' : '' }}</span>
+          <span v-if="overdueOf(l).length" class="chip td-due" :title="`Overdue: ${overdueOf(l).join(', ')}`">Documents overdue: {{ overdueOf(l).join(', ') }}</span>
+          <span v-if="unconfirmedOf(l).length" class="chip td-due" :title="`No confirmation after 3 reminders: ${unconfirmedOf(l).join(', ')}`">Receipt not confirmed: {{ unconfirmedOf(l).join(', ') }}</span>
+          <span v-if="waitingOf(l).length" class="chip td-due" :title="`A due reminder couldn't be sent: ${waitingOf(l).join(', ')}`">Reminder waiting: {{ waitingOf(l).join(', ') }}</span>
         </div>
         <div class="mut sm">{{ l.titan_product_line || 'No product line' }} · {{ l.owner_name || l.lead_owner || 'Unassigned' }}</div>
         <div class="tr" role="img" :aria-label="`Requirement ${pct(l)}% captured`"><i :style="{ width: pct(l) + '%' }"></i></div>
@@ -70,7 +79,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { ago, api } from '../api'
+import { ago, api, dayLabel } from '../api'
 import { store } from '../store'
 import { act } from '../use'
 import Icon from '../components/Icon.vue'
@@ -79,8 +88,12 @@ const boot = computed(() => store.boot || {})
 const d = ref(null), error = ref(''), loading = ref(true), busy = ref(false)
 const drag = ref(null), over = ref(null)
 const temp = ref(''), ai = ref(''), esc = ref(false), owner = ref(''), line = ref(''), archived = ref(false)
+const qnr = ref(false), dov = ref(false)  // 1.1.1: quote sent with no reply; documents overdue
+const overdueOf = (l) => (Array.isArray(l.documents_overdue) ? l.documents_overdue : [])
+const unconfirmedOf = (l) => (Array.isArray(l.receipt_not_confirmed) ? l.receipt_not_confirmed : [])
+const waitingOf = (l) => (Array.isArray(l.reminder_waiting) ? l.reminder_waiting : [])
 const aiOpts = [{ v: '', label: 'Any AI status' }, { v: 'Active', label: 'AI active' }, { v: 'hold', label: 'AI on hold' }]
-const filtered = computed(() => !!(temp.value || ai.value || esc.value || owner.value || line.value))
+const filtered = computed(() => !!(temp.value || ai.value || esc.value || owner.value || line.value || qnr.value || dov.value))
 
 let seq = 0
 async function load() {
@@ -89,12 +102,12 @@ async function load() {
   try {
     // AI status is filtered here (the server's value set for "on hold" is not fixed); the rest goes to the server.
     const r = await api.pipelineFiltered({ temperature: temp.value || null, escalated: esc.value ? 1 : null, owner: owner.value || null,
-      product_line: line.value || null, archived: archived.value ? 1 : 0 })
+      product_line: line.value || null, archived: archived.value ? 1 : 0, quote_no_reply: qnr.value ? 1 : null, documents_overdue: dov.value ? 1 : null })
     if (n === seq) d.value = r
   } catch (e) { if (n === seq) error.value = e.message } finally { if (n === seq) { loading.value = false; busy.value = false } }
 }
-function set(k, v) { ({ temp, ai, esc, archived })[k].value = v; menuFor.value = null; load() }
-function clear() { temp.value = ''; ai.value = ''; esc.value = false; owner.value = ''; line.value = ''; load() }
+function set(k, v) { ({ temp, ai, esc, archived, qnr, dov })[k].value = v; menuFor.value = null; load() }
+function clear() { temp.value = ''; ai.value = ''; esc.value = false; owner.value = ''; line.value = ''; qnr.value = false; dov.value = false; load() }
 
 const stages = computed(() => d.value?.stages || [])
 // Same filters applied again on the client, so the board is right whatever the server supports.
@@ -104,7 +117,9 @@ const shown = computed(() => (d.value?.leads || []).filter((l) =>
   (!ai.value || (ai.value === 'Active' ? l.titan_ai_status === 'Active' : String(l.titan_ai_status || '').startsWith('Paused'))) &&
   (!esc.value || !!l.titan_escalation_reason) &&
   (!owner.value || l.lead_owner === owner.value) &&
-  (!line.value || l.titan_product_line === line.value)))
+  (!line.value || l.titan_product_line === line.value) &&
+  (!qnr.value || !!l.quote_no_reply) &&
+  (!dov.value || overdueOf(l).length > 0 || unconfirmedOf(l).length > 0 || waitingOf(l).length > 0)))
 const by = (st) => shown.value.filter((l) => l.status === st)
 const owners = computed(() => {
   if (d.value?.owners?.length) return d.value.owners
@@ -175,6 +190,11 @@ async function restore(l) {
 .pp-name{font-weight:500;font-size:14.5px;text-decoration:none}.pp-name:hover{text-decoration:underline}
 .pp-tags{display:flex;gap:4px;flex:none}
 .pp-kv{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+.pp-tr{margin:6px 0 2px}
+.pp-rb{background:light-dark(#efe9ff,#2a2244);color:light-dark(#6e4ff0,#b9a6ff)}
+.pp-qs{background:light-dark(#e3f5ea,#12301f);color:var(--ok)}
+.pp-qnr{background:light-dark(#fff3d6,#3a2c0c);color:light-dark(#8a5a00,#f3c66b)}
+.pp-tr .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pp-esc{background:light-dark(#fde7e4,#3d1c18);color:light-dark(#b8321f,#ff9b8f);max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .pp-last{font-size:12.5px;margin:4px 0;overflow-wrap:anywhere}
 .pp-acts{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}

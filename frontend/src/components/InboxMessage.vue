@@ -1,5 +1,18 @@
 <template>
-  <div v-if="m.ignored" class="iign" :class="m.out ? 'out' : 'in'">
+  <!-- 1.1.1: an approved reply waiting for its send time (conversation.scheduled) -->
+  <div v-if="scheduled" class="wm2 out isch" role="group" :aria-label="`Scheduled message, to be sent ${schedWhen}`">
+    <span class="isch-h"><span aria-hidden="true">🕑</span> Scheduled for {{ schedWhen }}</span>
+    <span v-if="scheduled.is_quote" class="isch-q">Quote{{ scheduled.quote_reference ? ' · ' + scheduled.quote_reference : '' }}</span>
+    <span v-if="schedTpl" class="isch-t mut">Template {{ schedTpl }}</span>
+    <span v-if="schedText" class="itext">{{ schedText }}</span>
+    <span v-if="scheduled.send_note" class="isch-w" role="note"><span aria-hidden="true">⚠</span> {{ scheduled.send_note }}</span>
+    <span v-if="canAct" class="isch-a">
+      <button type="button" class="isch-now" :disabled="busy" @click="emit('sendnow', scheduled.name)">Send now</button>
+      <button type="button" :disabled="busy" title="Cancel the schedule; the reply goes back to Approvals › Pending" @click="emit('cancelscheduled', scheduled.name)">Cancel</button>
+    </span>
+    <span class="wtm">{{ scheduled.channel === 'Email' ? 'Email · ' : '' }}Not sent yet</span>
+  </div>
+  <div v-else-if="m.ignored" class="iign" :class="m.out ? 'out' : 'in'">
     <div><b>Ignored</b><template v-if="m.ignore_reason"> · {{ m.ignore_reason }}</template> <span class="mut">· {{ time(m.at) }}</span></div>
     <div class="iign-t">
       <template v-if="kind">{{ kind === 'image' ? 'Photo' : fileName }}{{ body ? ': ' : '' }}</template>{{ body }}
@@ -23,10 +36,19 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { time } from '../api'
+import { time, whenLabel } from '../api'
 
-const props = defineProps({ m: { type: Object, required: true }, canAct: Boolean, busy: Boolean })
-const emit = defineEmits(['unignore'])
+// scheduled: a Titan Reply Approval row with status Scheduled (1.1.1); m is then not used
+const props = defineProps({ m: { type: Object, default: () => ({}) }, canAct: Boolean, busy: Boolean, scheduled: { type: Object, default: null } })
+const emit = defineEmits(['unignore', 'sendnow', 'cancelscheduled'])
+const schedWhen = computed(() => whenLabel(props.scheduled?.send_after) || 'later')
+const schedTpl = computed(() => { const t = props.scheduled?.template; return (t && typeof t === 'object' ? t.name : t) || '' })
+const schedText = computed(() => {
+  const x = props.scheduled; if (!x) return ''
+  if (x.sent_text) return x.sent_text
+  const o = (Array.isArray(x.options) ? x.options : []).find((y) => y && y.label === x.chosen_option)
+  return o?.text || (schedTpl.value ? x.template?.preview || '' : x.draft || '')
+})
 const broken = ref(false)
 const held = computed(() => !!props.m.held || props.m.status === 'Held')
 // Messages that never reached the customer show what happened instead of the delivered ticks.
@@ -75,4 +97,14 @@ const body = computed(() => {
 .ifile:hover{background:light-dark(#00000014,#ffffff1c)}
 .ifile-ic{font-size:18px;flex:none}.ifile-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}.ifile-k{font-size:12px;flex:none}
 .itext{white-space:pre-wrap}
+.isch{border:1px dashed light-dark(#2b63c6,#7fa6f0);background:light-dark(#eef4ff,#172338);display:grid;gap:3px}
+.isch-h{font-size:12.5px;font-weight:600;color:var(--blue)}
+.isch-q{justify-self:start;font-size:11.5px;font-weight:600;color:var(--ok);background:light-dark(#e3f5ea,#12301f);border-radius:5px;padding:0 6px}
+.isch-t{font-size:12px}
+.isch-w{font-size:12.5px;color:light-dark(#8a5a00,#f3c66b);background:light-dark(#fff3d6,#3a2c0c);border-radius:6px;padding:4px 8px;white-space:normal}
+.isch-a{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;white-space:normal}
+.isch-a button{min-height:28px;font-size:12.5px;background:var(--bg);transition:transform .1s ease-out}
+.isch-a button:active:not(:disabled){transform:scale(.97)}
+.isch-a .isch-now{background:var(--btn);color:var(--btnink)}
+.isch .wtm{float:none;justify-self:end;margin:0 0 -4px}
 </style>

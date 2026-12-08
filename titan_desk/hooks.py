@@ -24,7 +24,13 @@ website_route_rules = [{"from_route": "/titan-desk/<path:app_path>", "to_route":
 
 scheduler_events = {
 	"daily": ["titan_desk.retention.purge_old_records", "titan_desk.knowledge.send_review_reminders"],
-	"cron": {"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"]},
+	"cron": {
+		"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"],
+		# 1.1.1: managers notified when an escalation passes the response target; replies scheduled to send later
+		"* * * * *": ["titan_desk.escalation.notify_managers", "titan_desk.desk.run_scheduled_sends"],
+		# 1.1.1 (3): WhatsApp reminders to confirm receipt of emailed documents (business-day based)
+		"0 * * * *": ["titan_desk.dispatch.send_document_reminders"],
+	},
 }
 
 doc_events = {
@@ -36,6 +42,8 @@ doc_events = {
 	"WhatsApp Notification": {"after_rename": "titan_desk.events.on_notification_rename"},
 	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
 	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
+	# 1.1.1 (owner, D5b/E1): a document email marked read (opened) shows "Email opened" on that document (not received)
+	"Communication": {"on_update": "titan_desk.dispatch.on_communication_update"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
 }
 
@@ -62,4 +70,7 @@ has_permission = {
 }
 
 # 1.1.0 security (owner, 7 Dec 2026): check Meta's signature on the WhatsApp webhook (titan_desk/webhook.py)
-override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook"}
+override_whitelisted_methods = {"frappe_whatsapp.utils.webhook.webhook": "titan_desk.webhook.webhook",
+	# 1.1.1 (owner, D5b): Frappe's email-open tracking image (anonymous): Frappe's handler runs, then the document the
+	# opened email carries shows "Email opened" (shown only, owner E1; titan_desk/dispatch.py)
+	"frappe.core.doctype.communication.email.mark_email_as_seen": "titan_desk.dispatch.mark_email_as_seen"}

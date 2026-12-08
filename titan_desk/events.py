@@ -142,10 +142,16 @@ def on_lead_before_insert(doc, method=None):
 	if doc.get("titan_ai_status") in (None, "", "Active"):
 		doc.titan_ai_status = "Active" if doc.source and doc.source in automation_sources() else "Paused"
 	doc.titan_next_followup = None
+	# 1.1.1 (4): Repeat buyer ticked by hand on a new lead sticks (manual)
+	from titan_desk.leads import repeat_buyer_before_insert
+	repeat_buyer_before_insert(doc)
 
 
 def on_lead_insert(doc, method=None):
 	log_event("Lead created", doc.name, {"source": doc.source})
+	# 1.1.1 (4): Repeat buyer, set by the rule unless set or cleared by hand
+	from titan_desk.leads import mark_repeat_buyer_on_insert
+	mark_repeat_buyer_on_insert(doc)
 
 
 def normalise_phone(value, country=None):

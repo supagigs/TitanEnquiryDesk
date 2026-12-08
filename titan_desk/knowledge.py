@@ -334,7 +334,8 @@ def list_knowledge(modified_since=None):
 	filters = {"active": 1}
 	removed = []
 	if modified_since:
-		since = frappe.utils.get_datetime(modified_since)
+		from titan_desk.desk import parse_client_datetime
+		since = parse_client_datetime(modified_since, "modified_since time")  # a "Z" / "+05:30" value → the site's time zone
 		filters["modified"] = [">=", since]
 		removed = frappe.get_all(ENTRY, filters={"active": 0, "modified": [">=", since]}, pluck="name")
 		removed += frappe.get_all("Deleted Document", filters={"deleted_doctype": ENTRY, "creation": [">=", since]}, pluck="deleted_name")

@@ -53,7 +53,7 @@
                   <template v-if="rows[t.name] && count(t)">
                     <label v-for="i in count(t)" :key="i" class="wa-map"><span>{{ ph(i) }}</span>
                       <select v-model="rows[t.name].map[i]" :disabled="!canEdit || !rows[t.name].purpose || rows[t.name].saving" :aria-label="`Placeholder ${i} of ${t.template_name || t.name}`" @change="previewSoon(t)">
-                        <option value="">Choose a field…</option><option v-for="f in fields" :key="f.value" :value="f.value">{{ f.label }}</option>
+                        <option value="">Choose a field…</option><option v-for="f in fieldsFor(rows[t.name].purpose, rows[t.name].map[i])" :key="f.value" :value="f.value">{{ f.label }}</option>
                       </select></label>
                   </template>
                   <span v-else class="mut sm">No placeholders</span>
@@ -87,7 +87,7 @@ import { api } from '../api'
 import { store, toast } from '../store'
 
 const ph = (i) => `{{${i}}}`
-const PURPOSES = ['Welcome', 'Follow-up', 'Quote reminder', 'Late reply']
+const PURPOSES = ['Welcome', 'Follow-up', 'Quote reminder', 'Late reply', 'Document sent', 'Ask for email']
 const d = ref(null), error = ref('')
 const tp = ref(null), tpErr = ref('')
 const rows = reactive({})
@@ -95,6 +95,9 @@ const canEdit = computed(() => !!store.boot?.is_manager && !!tp.value)
 
 const tplList = computed(() => tp.value?.templates?.length ? tp.value.templates : (d.value?.templates || []))
 const fields = computed(() => tp.value?.fields || [])
+// Some values exist only for some purposes (the document title: "Document sent" and "Ask for email"); a value already
+// chosen stays listed so the select never shows it blank.
+const fieldsFor = (purpose, chosen) => fields.value.filter((f) => !Array.isArray(f.purposes) || f.purposes.includes(purpose) || f.value === chosen)
 const isApproved = (t) => t.approved ?? String(t.status || '').toUpperCase() === 'APPROVED'
 const approvedCount = computed(() => tplList.value.filter(isApproved).length)
 const statusLabel = (t) => { const s = String(t.status || 'Unknown').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1) }

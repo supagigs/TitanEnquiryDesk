@@ -1,7 +1,7 @@
 """WhatsApp templates by purpose (1.1.0: C1, C4, BR6, BR7).
 
 Titan Desk Settings → template_purposes holds one template per purpose (Welcome, Follow-up, Quote reminder,
-Late reply) with a placeholder map like {"1": "first_name", "2": "company_website"}. Outside the 24-hour
+Late reply; 1.1.1: Document sent, Ask for email) with a placeholder map like {"1": "first_name", "2": "company_website"}. Outside the 24-hour
 window only an APPROVED template can be sent, filled from the lead (body_param); a template with a placeholder
 that has no value is never sent half-filled.
 
@@ -16,7 +16,11 @@ import frappe
 from titan_desk.permissions import require_desk_user, require_lead_access, require_manager
 
 WT = "WhatsApp Templates"
-PURPOSES = ["Welcome", "Follow-up", "Quote reminder", "Late reply"]
+# 1.1.1 (3, owner answer 8 Dec 2026): "Document sent" (asks the customer to confirm a document emailed to them, and the
+# reminders) and "Ask for email" (a document can't be emailed: the lead has no email). Desk-generated, never approvals.
+DOCUMENT_PURPOSES = ["Document sent", "Ask for email"]
+APPROVAL_PURPOSES = ["Welcome", "Follow-up", "Quote reminder", "Late reply"]  # purposes an approval can have
+PURPOSES = APPROVAL_PURPOSES + DOCUMENT_PURPOSES
 DEFAULT_PURPOSE = "Follow-up"
 PLACEHOLDER = re.compile(r"\{\{\s*(\d+)\s*\}\}")
 
@@ -36,7 +40,11 @@ EXTRA_FIELDS = [
 	("company_email", "Our email"),
 	("user_full_name", "Salesperson's name"),
 ]
-FIELD_LABELS = dict(LEAD_FIELDS + EXTRA_FIELDS)
+# Values that exist only for the document messages (dispatch.py): mapped only on the DOCUMENT_PURPOSES templates.
+DOCUMENT_FIELDS = [
+	("document_title", "Document (MTC, LR or invoice)"),
+]
+FIELD_LABELS = dict(LEAD_FIELDS + EXTRA_FIELDS + DOCUMENT_FIELDS)
 
 
 def _has(doctype):
@@ -117,18 +125,21 @@ def field_values(lead, settings=None):
 	return vals
 
 
-def fill(template, placeholder_map=None, lead=None, settings=None, info=None, no_lead=False):
+def fill(template, placeholder_map=None, lead=None, settings=None, info=None, no_lead=False, extra=None):
 	"""Fill a template body. Returns {text, missing, params, approved, status}.
 	missing: placeholders ("{{2}}") with no mapping, or (with a lead) whose value is empty.
 	params: the ordered body_param dict frappe_whatsapp sends ({"1": "...", "2": "..."}).
 	settings / info: Titan Desk Settings and template_info(template) when the caller already has them.
 	no_lead: filling for a real send that has no lead (a held message with no lead, BR13): only Settings values and the
-	sender's name exist, so a placeholder mapped to a lead field is missing (never sent as "[First name]")."""
+	sender's name exist, so a placeholder mapped to a lead field is missing (never sent as "[First name]").
+	extra: more values for this send ({"document_title": …}, dispatch.py); they win over the lead's."""
 	info = info or template_info(template)
 	if not info:
 		frappe.throw(f"WhatsApp template {template} not found.")
 	m = parse_map(placeholder_map) if placeholder_map is not None else map_for(template)
 	vals = field_values(lead, settings) if lead or no_lead else {}
+	if extra and (lead or no_lead):
+		vals.update({k: str(v or "").strip() for k, v in extra.items()})
 	filled = bool(lead or no_lead)
 	missing, params = [], {}
 	def sub(match):
@@ -155,7 +166,7 @@ def fill(template, placeholder_map=None, lead=None, settings=None, info=None, no
 		"labels": {n: FIELD_LABELS.get(m.get(n), m.get(n)) for n in placeholders(info["body"]) if m.get(n)}}
 
 
-def resolve(lead, purpose=None, template=None, rows=None, settings=None, no_lead=False):
+def resolve(lead, purpose=None, template=None, rows=None, settings=None, no_lead=False, extra=None):
 	"""The template that will be sent for a lead outside the window (C1/C4).
 	purpose: the approval's purpose; "Reply" (or no row) falls back to Follow-up. template: the approver's pick.
 	rows / settings: purpose_rows() and Titan Desk Settings when the caller already has them (lists of approvals).
@@ -175,7 +186,7 @@ def resolve(lead, purpose=None, template=None, rows=None, settings=None, no_lead
 	if not info:
 		return {"name": None, "purpose": use_purpose, "approved": False, "status": None, "preview": None, "missing": [],
 			"body_param": None, "blocked": f"No approved WhatsApp template for {use_purpose}. Set one on the WhatsApp page."}
-	f = fill(name, map_for(name, use_purpose, rows), lead, settings=settings, info=info, no_lead=no_lead and not lead)
+	f = fill(name, map_for(name, use_purpose, rows), lead, settings=settings, info=info, no_lead=no_lead and not lead, extra=extra)
 	blocked = None
 	if not f["approved"]:
 		blocked = f"The template {name} is not approved by Meta yet (status: {f['status'] or 'unknown'}). Only an approved template can be sent outside the 24-hour window."
@@ -205,6 +216,7 @@ def get_template_purposes():
 			info["purpose"] = purpose_of(name, rows)
 			templates.append(info)
 	fields = [{"value": v, "label": l} for v, l in LEAD_FIELDS + EXTRA_FIELDS]
+	fields += [{"value": v, "label": l, "purposes": DOCUMENT_PURPOSES} for v, l in DOCUMENT_FIELDS]
 	return {"purposes": purposes, "templates": templates, "fields": fields}
 
 
@@ -226,6 +238,8 @@ def save_template_purpose(purpose, template=None, placeholder_map=None):
 				frappe.throw(f"The template {template} has no placeholder {{{{{k}}}}}.")
 			if v and v not in FIELD_LABELS:
 				frappe.throw(f"{v} can't be used in a template.")
+			if v in dict(DOCUMENT_FIELDS) and purpose not in DOCUMENT_PURPOSES:
+				frappe.throw(f"{FIELD_LABELS[v]} can only be used in the {' and '.join(DOCUMENT_PURPOSES)} templates.")
 		m = {k: v for k, v in sorted(m.items(), key=lambda kv: int(kv[0])) if v}
 	s = frappe.get_single("Titan Desk Settings")
 	rows = [r for r in s.get("template_purposes") or [] if r.purpose != purpose]

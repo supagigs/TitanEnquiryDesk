@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.1.0 — not released (owner review)
+## 1.1.1 — not released (building)
+Titan Desk additions for the AI sales assistant workflow; plan in [docs/releases/1.1.1__titan-desk-additions/](docs/releases/1.1.1__titan-desk-additions/).
+- Escalate a lead from automation (or by hand) exactly like a keyword rule; Titan Desk notifies the escalation managers when nobody replies within the response target.
+- Quote sent tracking ("This is a quote" on send, or marked by hand), "quote sent, no reply" on Today and the Pipeline.
+- Dispatch and documents: dispatch date, MTC / LR / invoice sent from the chat, due dates by the ERPNext Holiday List, overdue lists.
+- Repeat buyer mark (automatic on new leads, by hand, one-time patch for open leads).
+- Send at a set time: scheduled approved replies, brought forward before the 24-hour window closes, with a warning note; send now or cancel.
+- Documents (owner D2): a WhatsApp acknowledgement or reminder that is due but can't go is shown as "Reminder waiting" with the reason on Today (Documents owed), in the Pipeline's Documents overdue filter and as a chat tag, until it goes or the document is received or sent again.
+- Documents (owner D5b): document emails ask for a read receipt and carry Frappe's email-open tracking; the document panel shows "Email opened HH:MM" (shown only: reminders continue until receipt is confirmed, owner E1). Needs "Track Email Status" on the outgoing Email Account (see the admin guide).
+
+## 1.1.0 — merged to main 8 Dec 2026 (PR #10)
 Developer report fixes and improvements; plan and status in [docs/releases/1.1.0__developer-report-fixes/](docs/releases/1.1.0__developer-report-fixes/).
 - Defects: requirement % saved on every save and the same on every screen (A1); rejecting a draft keeps the escalation reason (B1); Mark handled hands the lead back to the AI, one way to end an escalation, one state-based header button (B2, B3); no silent template switch outside the 24-hour window (C1); simulated mode behaves like live (E1); deleting a lead in CRM is never blocked (E3); catalogue empty states and list scrolling (F1, F3); supervised mode enforced at send (G10).
 - Approvals with options, edit and price warning, in the Approvals page and the Inbox; templates by purpose with placeholder mapping and preview; bulk reject; "AI keeps handling this lead" on manual replies (B4, C2–C5, G12).

@@ -2,7 +2,8 @@
   <div class="aphd">
     <div>
       <h2 class="hello" style="margin-top:0">{{ heading }}</h2>
-      <p class="lede">One card per message. Pick one of the drafts (Short, Standard or Detailed), adjust it if needed, and send. Only one option can ever be sent.</p>
+      <p v-if="status === 'Scheduled'" class="lede">Approved replies waiting for their send time. Send one now, or cancel it to put it back in Pending. Nothing free-form is held past WhatsApp's 24-hour window.</p>
+      <p v-else class="lede">One card per message. Pick one of the drafts (Short, Standard or Detailed), adjust it if needed, and send. Only one option can ever be sent.</p>
     </div>
     <div class="seg" role="group" aria-label="Status">
       <button v-for="s in statuses" :key="s" type="button" :class="{ on: status === s }" :aria-pressed="status === s" @click="setStatus(s)">{{ s }}</button>
@@ -46,7 +47,7 @@ import { api } from '../api'
 import { connected, onRealtime } from '../realtime'
 import { store, toast } from '../store'
 
-const statuses = ['Pending', 'Sent', 'Rejected', 'Failed']
+const statuses = ['Pending', 'Scheduled', 'Sent', 'Rejected', 'Failed']  // 1.1.1: Scheduled (approved, sent at a set time)
 const status = ref('Pending'), filter = ref('all')
 const list = ref(null), error = ref(''), loading = ref(true)
 const sel = ref(new Set())
@@ -57,12 +58,14 @@ const canBulk = computed(() => !!store.boot?.is_manager && status.value === 'Pen
 const allSelected = computed(() => !!list.value?.length && list.value.every((a) => sel.value.has(a.name)))
 const someSelected = computed(() => sel.value.size > 0 && !allSelected.value)
 const heading = computed(() => {
+  if (status.value === 'Scheduled') return list.value?.length === 1 ? '1 reply scheduled' : list.value?.length ? `${list.value.length} replies scheduled` : 'Scheduled replies'
   if (status.value !== 'Pending') return `${status.value} approvals`
   const n = list.value?.length
   if (n == null) return 'Approvals'
   return n === 1 ? '1 reply waiting' : `${n} replies waiting`
 })
 const emptyText = computed(() => {
+  if (status.value === 'Scheduled') return 'Nothing scheduled. Replies approved with “Approve & send later” wait here until their send time.'
   if (status.value === 'Failed') return 'Nothing failed. Replies that WhatsApp did not send appear here, to try again.'
   if (status.value !== 'Pending') return `Nothing ${status.value.toLowerCase()}.`
   return filter.value === 'outside' ? 'Nothing waiting outside the 24-hour window.' : filter.value === 'test' ? 'No test-lead approvals waiting.' : 'Nothing waiting. New drafts appear here as customers write in.'
