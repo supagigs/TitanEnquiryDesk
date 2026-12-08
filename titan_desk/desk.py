@@ -306,9 +306,12 @@ def get_conversation(lead):
 				"caption": (m.message or None) if m.attach else None, "ignored": bool(m.titan_ignored),
 				"ignore_reason": m.titan_ignore_reason, "held": m.status == HELD})
 	for c in frappe.get_all("Communication", filters={"reference_doctype": "CRM Lead", "reference_name": lead, "communication_medium": "Email"},
-			fields=["name", "subject", "content", "sent_or_received", "creation", "sender_full_name"], order_by="creation asc"):
+			fields=["name", "subject", "content", "sent_or_received", "creation", "sender_full_name", "owner"], order_by="creation asc"):
 		msgs.append({"name": c.name, "channel": "Email", "out": c.sent_or_received == "Sent", "text": frappe.utils.strip_html(c.content or "")[:2000],
-			"subject": c.subject, "at": c.creation, "by": c.sender_full_name, "by_person": None, "attach": None, "content_type": "text",
+			"subject": c.subject, "at": c.creation,
+			# a sent email shows who sent it from the desk, not the email account's name
+			"by": frappe.utils.get_fullname(c.owner) if c.sent_or_received == "Sent" and c.owner not in ("Guest", "Administrator") else c.sender_full_name,
+			"by_person": None, "attach": None, "content_type": "text",
 			"caption": None, "ignored": False, "ignore_reason": None, "held": False})
 	msgs.sort(key=lambda m: get_datetime(m["at"]))
 	spec = _spec(l.as_dict())
@@ -1182,7 +1185,8 @@ def _reject(doc, reason):
 	"""B1, BR2: the reason stays on the approval and in a "Reply rejected" event. The lead is never touched."""
 	if doc.status == "Failed" and doc.reject_reason:
 		# Dismissing a failed send keeps why it failed (the Error Log is kept too).
-		reason = f"{reason} (dismissed after a failed send: {doc.reject_reason})"[:1000]
+		tail = f" (dismissed after a failed send: {doc.reject_reason[:400]})"
+		reason = reason[: max(1000 - len(tail), 100)] + tail
 	doc.update({"status": "Rejected", "decided_by": frappe.session.user, "decided_on": now_datetime(), "reject_reason": reason})
 	_save_approval(doc)
 	if doc.held_message and frappe.db.get_value(WA, doc.held_message, "status") == HELD:
@@ -1233,8 +1237,8 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 				or frappe.db.get_value("WhatsApp Notification", doc.notification, "disabled")):
 			# Owner decision (8 Dec 2026): a notification switched off (or removed) since the hold isn't sent.
 			# Dismiss the approval instead; if Meta refuses the template, the approval shows Failed.
-			frappe.throw(f"The WhatsApp Notification {doc.notification} has been switched off since this message was held, "
-				"so it isn't sent. Dismiss it with a reason.", title="Can't send this reply")
+			frappe.throw(f"The WhatsApp Notification {doc.notification} has been switched off, renamed or removed since this "
+				"message was held, so it isn't sent. Dismiss it with a reason.", title="Can't send this reply")
 		held = frappe.db.get_value(WA, doc.held_message, ["status", "message"], as_dict=True) or frappe._dict()
 		if held.status != HELD:
 			frappe.throw("The held message of this approval is no longer waiting, so there is nothing to send.")
@@ -1508,6 +1512,7 @@ def get_whatsapp_status():
 		"other_autoreply": _settings().other_autoreply_warning,
 		# 1.1.0 security: until the Meta app secret is set, the webhook can't check Meta's signature (owner, 7 Dec 2026)
 		"webhook_signed": bool(_meta_secret_set()),
+		"webhook_secret": __import__("titan_desk.webhook", fromlist=["secret_state"]).secret_state(),
 	}
 
 
@@ -1539,10 +1544,9 @@ def _status_templates():
 
 # ---------------------------------------------------------------- Getting started
 def _meta_secret_set():
-	from titan_desk.webhook import SECRET_UNREADABLE, app_secret
+	from titan_desk.webhook import secret_state
 
-	secret = app_secret()
-	return bool(secret) and secret is not SECRET_UNREADABLE
+	return secret_state() == "set"
 
 
 @frappe.whitelist()

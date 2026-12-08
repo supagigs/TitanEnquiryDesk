@@ -1692,7 +1692,7 @@ class TestV110A(IntegrationTestCase):
 		calls, meta_patched = self.meta_calls()
 		applied, spied = self.set_property_spy()
 		with meta_patched, spied:
-			with self.assertRaisesRegex(frappe.ValidationError, "switched off since this message was held"):
+			with self.assertRaisesRegex(frappe.ValidationError, "switched off, renamed or removed since this"):
 				desk.decide_approval(a, "Approved")
 			self.assertEqual((calls, applied), ([], []))
 			self.assertEqual(frappe.db.get_value(WA, m, "status"), "Held")

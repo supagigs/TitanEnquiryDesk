@@ -162,6 +162,13 @@ def on_lead_validate(doc, method=None):
 			doc.set(field, normalise_phone(doc.get(field), country))
 	set_spec_completeness(doc)
 	flag_test_lead(doc)
+	if not doc.is_new() and doc.has_value_changed("titan_archived"):
+		# E4, BR10: only Archive and Restore (managers, in the desk) change this; a record save can't un-archive a lead.
+		frappe.throw("Use Archive or Restore in Titan Desk to change this.", title="Archive is managed in Titan Desk")
+	if (not doc.is_new() and doc.get("titan_archived") and doc.get("titan_ai_status") == "Active"
+			and doc.has_value_changed("titan_ai_status")):
+		# BR10: an archived lead's AI is never switched on, whatever saves the record (form, REST, FlowForge).
+		frappe.throw("This lead is archived: restore it before switching the AI on.", title="Restore the lead first")
 
 
 def spec_dict(value):
@@ -326,3 +333,9 @@ def revoke_test_lead_shares(lead):
 def on_docshare_insert(doc, method=None):
 	if doc.share_doctype == "CRM Lead" and doc.share_name and frappe.db.get_value("CRM Lead", doc.share_name, "titan_is_test"):
 		revoke_test_lead_shares(doc.share_name)
+
+
+def on_notification_rename(doc, method=None, old=None, new=None, merge=False):
+	"""Titan Reply Approval.notification is plain text (so the notification can be deleted); follow a rename."""
+	if old and new and old != new:
+		frappe.db.sql("update `tabTitan Reply Approval` set notification=%s where notification=%s", (new, old))

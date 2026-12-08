@@ -32,6 +32,8 @@ doc_events = {
 	"Contact": {"before_validate": "titan_desk.events.on_contact_validate"},
 	# 1.1.0 (E2): a test lead is never shared with non-admins (a share would bypass the permission hooks)
 	"DocShare": {"after_insert": "titan_desk.events.on_docshare_insert"},
+	# A held approval names its WhatsApp Notification as text: keep it right when the notification is renamed
+	"WhatsApp Notification": {"after_rename": "titan_desk.events.on_notification_rename"},
 	# 1.1.0 security review: customer media frappe_whatsapp's webhook attaches to an incoming WhatsApp Message is private
 	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
 	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},

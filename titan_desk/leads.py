@@ -36,7 +36,7 @@ def _lead(lead):
 	if not frappe.db.exists("CRM Lead", lead):
 		frappe.throw("Lead not found.", frappe.DoesNotExistError)
 	return frappe.db.get_value("CRM Lead", lead, ["name", "titan_archived", "titan_ai_status", "titan_escalation_reason",
-		"titan_is_test"], as_dict=True)
+		"titan_is_test", "status", "converted"], as_dict=True)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -81,6 +81,11 @@ def restore_lead(lead):
 	if (l.titan_ai_status or "Stopped") != "Stopped":
 		# A person took over, paused or booked a call while it was archived: keep that hold, don't switch the AI on.
 		previous = l.titan_ai_status
+	elif (l.status in ("Lost", "Junk", "Converted") or cint(l.converted)
+			or frappe.db.get_value("CRM Lead Status", l.status, "type") in ("Won", "Lost")):
+		# Closed while archived (a closed stage, converted to a deal by Frappe CRM, or a stage of type Won/Lost such as
+		# "Unqualified"): its AI stays off.
+		previous = "Stopped"
 	frappe.db.set_value("CRM Lead", lead, {"titan_archived": 0, "titan_archived_on": None})
 	set_lead(lead, {"titan_ai_status": previous}, how="Restored")
 	log_event("Restored", lead, {"ai_status": previous})

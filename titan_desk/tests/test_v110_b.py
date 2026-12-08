@@ -1007,3 +1007,76 @@ class TestV110ReviewFixes(IntegrationTestCase):
 		with boom:
 			seed.execute()
 		self.assertEqual(frappe.get_all("Titan Template Purpose", filters={"parent": "Titan Desk Settings", "purpose": "Follow-up"}, pluck="template"), [tpl])
+
+
+class TestV110ReviewFixes2(IntegrationTestCase):
+	"""Fixes from the review of f345df2 (8 Dec 2026)."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.l = frappe.get_doc({"doctype": "CRM Lead", "first_name": "V110 review fix 2", "titan_ai_status": "Active"}).insert(ignore_permissions=True).name
+
+	def test_restore_closed_stage_stays_stopped(self):
+		leads.archive_lead(self.l)
+		frappe.db.set_value("CRM Lead", self.l, "status", "Converted")
+		leads.restore_lead(self.l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, ["titan_archived", "titan_ai_status"]), (0, "Stopped"))
+
+	def test_record_save_cannot_switch_archived_ai_on(self):
+		leads.archive_lead(self.l)
+		doc = frappe.get_doc("CRM Lead", self.l)
+		doc.titan_ai_status = "Active"
+		self.assertRaises(frappe.ValidationError, doc.save, ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, "titan_ai_status"), "Stopped")
+
+	def test_unreadable_secret_message_never_reaches_caller(self):
+		from unittest.mock import patch
+		from titan_desk import webhook
+		def failing(*a, **k):
+			frappe.msgprint("Failed to decrypt key x. Encryption key is invalid! Please check site_config.json")
+			return None
+		with patch("titan_desk.webhook.frappe.db.exists", return_value=True), \
+				patch("titan_desk.webhook.frappe.utils.password.get_decrypted_password", side_effect=failing):
+			before = list(frappe.local.message_log or [])
+			self.assertEqual(webhook.secret_state(), "unreadable")
+			self.assertEqual(list(frappe.local.message_log or []), before)
+
+	def test_flowforge_emails_are_not_person_replies(self):
+		from titan_desk import reports
+		ff = make_user("v110.ff@titan.test", ["Titan Desk Admin"])
+		frappe.db.set_single_value("Titan Desk Settings", "flowforge_user", ff)
+		try:
+			c = frappe.get_doc({"doctype": "Communication", "communication_medium": "Email", "sent_or_received": "Sent",
+				"subject": "x", "content": "x", "reference_doctype": "CRM Lead", "reference_name": self.l}).insert(ignore_permissions=True)
+			frappe.db.set_value("Communication", c.name, "owner", ff, update_modified=False)
+			out = reports._person_replies([self.l], "2000-01-01", {ff})
+			self.assertEqual(out.get(self.l), None)
+		finally:
+			frappe.db.set_single_value("Titan Desk Settings", "flowforge_user", None)
+
+	def test_notification_rename_follows(self):
+		from titan_desk.events import on_notification_rename
+		frappe.db.sql("update `tabTitan Reply Approval` set notification='v110-old-notif' where name in (select * from (select name from `tabTitan Reply Approval` limit 1) t)")
+		on_notification_rename(None, old="v110-old-notif", new="v110-new-notif")
+		self.assertFalse(frappe.db.exists("Titan Reply Approval", {"notification": "v110-old-notif"}))
+
+
+	def test_record_save_cannot_unarchive(self):
+		leads.archive_lead(self.l)
+		doc = frappe.get_doc("CRM Lead", self.l)
+		doc.titan_archived = 0
+		doc.titan_ai_status = "Active"
+		self.assertRaises(frappe.ValidationError, doc.save, ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, ["titan_archived", "titan_ai_status"]), (1, "Stopped"))
+
+	def test_restore_crm_converted_or_lost_type_stays_stopped(self):
+		leads.archive_lead(self.l)
+		frappe.db.set_value("CRM Lead", self.l, {"converted": 1, "status": "Qualified"})
+		leads.restore_lead(self.l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, "titan_ai_status"), "Stopped")
+		lost = frappe.db.get_value("CRM Lead Status", {"type": "Lost"}, "name")
+		if lost:
+			frappe.db.set_value("CRM Lead", self.l, {"converted": 0, "status": lost, "titan_ai_status": "Active"})
+			leads.archive_lead(self.l)
+			leads.restore_lead(self.l)
+			self.assertEqual(frappe.db.get_value("CRM Lead", self.l, "titan_ai_status"), "Stopped")

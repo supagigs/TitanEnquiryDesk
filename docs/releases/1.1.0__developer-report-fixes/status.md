@@ -26,6 +26,7 @@ Running log of the implementation. The plan is [plan.md](plan.md); open question
 - 01:05 Older tests fixed: the setup-step count (9 with the webhook step); the simulated Zoho import test depended on when the sample records were seeded; the day-by-day chart could add up to more than the weekly goal when a lead's events fell on two days of the week (each lead is now counted on its first day, so the days always add up to the week).
 - 08:17 (8 Dec) Owner merged PR #9, but into PR #8's branch after #8 had merged, so 1.1.0 is not on main yet; a new PR from `release/1.1.0` into main follows.
 - 08:30 Independent review of the changes made from the owner's answers: 2 defects (an archived lead's AI could become Active through an ignored message after a take-over; Restore could undo a hold set while archived), 4 medium (webhook check off if the secret can't be decrypted; the Follow-up patch could stop a migrate on leftover settings data; desk email replies weren't recorded, so FlowForge's history missed them; a WhatsApp Notification couldn't be deleted once an approval named it) and 6 low. All fixed with tests.
+- 09:10 Fifth and sixth reviews (of the fixes themselves): 6 + 2 issues, all fixed with tests. Staging: 164 unit tests, HTTP 15/15 and 47/47, browser 27/27 and 36/36, live 4/4.
 
 ## Open questions for the owner
 

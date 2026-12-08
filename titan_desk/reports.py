@@ -36,6 +36,8 @@ def _person_replies(leads, since, desk_users):
 			where reference_doctype='CRM Lead' and reference_name in %(leads)s and type='Outgoing'
 			and ifnull(titan_by_person, 0)=1 and ifnull(titan_ignored, 0)=0 and ifnull(status, '') not in %(not_sent)s
 			and creation > %(since)s""", params, as_dict=True)
+	ff = frappe.db.get_single_value("Titan Desk Settings", "flowforge_user")
+	desk_users = set(desk_users or []) - {ff}  # FlowForge's emails are automation, not a person's reply (BR21)
 	if desk_users:
 		rows += frappe.db.sql("""select reference_name lead, creation from `tabCommunication`
 			where reference_doctype='CRM Lead' and reference_name in %(leads)s and communication_medium='Email'

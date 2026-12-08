@@ -7,7 +7,8 @@
     <div v-if="!d.installed" class="note warn">The WhatsApp app is not installed on this site.</div>
     <template v-else>
       <div v-if="d.mode === 'Simulated'" class="note"><span>ⓘ</span><span>Simulated mode: messages are saved and every automation runs as usual, but nothing is sent to Meta. Switch to Live in Titan Desk Settings once the Meta business is verified.</span></div>
-      <div v-if="d.webhook_signed === false" class="note warn" role="note"><span>⚠</span><span>The WhatsApp webhook can't check that messages really come from Meta yet. A Titan Desk Admin enters the <b>Meta app secret</b> in <a href="/app/titan-desk-settings">Titan Desk Settings</a>.</span></div>
+      <div v-if="d.webhook_secret === 'unreadable'" class="note err" role="alert"><span>⚠</span><span>The stored <b>Meta app secret</b> can't be read, so incoming WhatsApp messages are being refused. A Titan Desk Admin enters it again in <a href="/app/titan-desk-settings">Titan Desk Settings</a>.</span></div>
+      <div v-else-if="d.webhook_signed === false" class="note warn" role="note"><span>⚠</span><span>The WhatsApp webhook can't check that messages really come from Meta yet. A Titan Desk Admin enters the <b>Meta app secret</b> in <a href="/app/titan-desk-settings">Titan Desk Settings</a>.</span></div>
       <div v-if="d.other_autoreply" class="note warn"><span>⚠</span><span>Another app may also auto-reply on this number. Check the WhatsApp chatbot app so customers don't get two answers.</span></div>
       <div class="kpis">
         <div class="kpi"><span class="mut">Accounts</span><b>{{ (d.accounts || []).length }}</b></div>

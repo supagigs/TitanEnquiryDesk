@@ -23,12 +23,23 @@ def app_secret():
 		"fieldname": "meta_app_secret"})
 	if not stored:
 		return ""
+	# Frappe's decrypt() leaves "Failed to decrypt key ... check site_config.json" in the message log even when it doesn't
+	# raise; that text must never reach a webhook caller or a desk page, so the log is put back as it was.
+	saved_log = list(getattr(frappe.local, "message_log", None) or [])
 	try:
 		secret = frappe.utils.password.get_decrypted_password("Titan Desk Settings", "Titan Desk Settings", "meta_app_secret",
 			raise_exception=False)
 	except Exception:
 		secret = None
+	finally:
+		frappe.local.message_log = saved_log
 	return secret or SECRET_UNREADABLE  # undecryptable: refuse, don't fall back to "not set up"
+
+
+def secret_state():
+	"""For the desk: "not set", "set" or "unreadable" (stored but can't be decrypted: incoming messages are refused)."""
+	secret = app_secret()
+	return "unreadable" if secret is SECRET_UNREADABLE else ("set" if secret else "not set")
 
 
 def signature_ok(body, header, secret):
