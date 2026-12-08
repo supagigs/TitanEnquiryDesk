@@ -44,6 +44,7 @@
           <span v-if="l.repeat_buyer" class="chip pp-rb">Repeat buyer</span>
           <span v-if="l.quote_sent_on" class="chip" :class="l.quote_no_reply ? 'pp-qnr' : 'pp-qs'">Quote sent {{ dayLabel(l.quote_sent_on) }}{{ l.quote_no_reply ? ' · no reply' : '' }}</span>
           <span v-if="overdueOf(l).length" class="chip td-due" :title="`Overdue: ${overdueOf(l).join(', ')}`">Documents overdue: {{ overdueOf(l).join(', ') }}</span>
+          <span v-if="unconfirmedOf(l).length" class="chip td-due" :title="`No confirmation after 3 reminders: ${unconfirmedOf(l).join(', ')}`">Receipt not confirmed: {{ unconfirmedOf(l).join(', ') }}</span>
         </div>
         <div class="mut sm">{{ l.titan_product_line || 'No product line' }} · {{ l.owner_name || l.lead_owner || 'Unassigned' }}</div>
         <div class="tr" role="img" :aria-label="`Requirement ${pct(l)}% captured`"><i :style="{ width: pct(l) + '%' }"></i></div>
@@ -88,6 +89,7 @@ const drag = ref(null), over = ref(null)
 const temp = ref(''), ai = ref(''), esc = ref(false), owner = ref(''), line = ref(''), archived = ref(false)
 const qnr = ref(false), dov = ref(false)  // 1.1.1: quote sent with no reply; documents overdue
 const overdueOf = (l) => (Array.isArray(l.documents_overdue) ? l.documents_overdue : [])
+const unconfirmedOf = (l) => (Array.isArray(l.receipt_not_confirmed) ? l.receipt_not_confirmed : [])
 const aiOpts = [{ v: '', label: 'Any AI status' }, { v: 'Active', label: 'AI active' }, { v: 'hold', label: 'AI on hold' }]
 const filtered = computed(() => !!(temp.value || ai.value || esc.value || owner.value || line.value || qnr.value || dov.value))
 

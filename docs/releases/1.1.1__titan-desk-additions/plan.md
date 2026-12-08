@@ -32,6 +32,7 @@ Source: "Titan Desk additions: requirements" (8 Dec 2026, Yash). Owner answers t
 - WhatsApp message and reminders: free text inside the 24-hour window; outside it, the approved template set for the new purpose **"Document sent"** on the WhatsApp page. With no template set, the email still goes, the reminder waits and the chat says why.
 - **Owner answer:** these acknowledgement reminders go out **directly, even in supervised mode** (they are routine acknowledgements, not replies). This is a deliberate exception to BR13, limited to these reminder messages sent by Titan Desk.
 - **No email on the lead:** the desk asks the customer for their email on WhatsApp instead (free text inside 24 h; outside, the template for the new purpose **"Ask for email"**; none set = the chat says to set one), and the document isn't sent until an email is added.
+- **Owner answer:** documents are sent only by a person from the chat (FlowForge can't send them); the reminders that follow go out automatically. Only a person marks a document received.
 - Dispatch date is set in the requirement sheet.
 
 ## 4. Repeat buyer indicator (should have)

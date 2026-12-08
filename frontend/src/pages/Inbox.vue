@@ -25,7 +25,8 @@
           <div class="iwho">
             <div class="iwho-n"><b style="font-weight:500">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_repeat_buyer" class="chip irb">Repeat buyer</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span>
               <span v-if="quote.sent_on" class="chip" :class="quote.no_reply ? 'iqnr' : 'iqs'" :title="quoteTitle">Quote sent {{ dayLabel(quote.sent_on) }}{{ quote.no_reply ? ' · no reply' : '' }}</span>
-              <span v-if="docsOverdue.length" class="chip td-due" :title="`Overdue: ${docsOverdue.join(', ')}`">Documents overdue</span></div>
+              <span v-if="docsOverdue.length" class="chip td-due" :title="`Overdue: ${docsOverdue.join(', ')}`">Documents overdue</span>
+              <span v-if="docsUnconfirmed.length" class="chip td-due" :title="`No confirmation after 3 reminders: ${docsUnconfirmed.join(', ')}`">Receipt not confirmed</span></div>
             <div class="mut sm iwho-s">{{ c.lead.mobile_no || 'No number' }}{{ c.lead.source ? ' · ' + c.lead.source : '' }} · <span :class="{ iai: aiState === 'AI replying' }">{{ aiState }}</span></div>
           </div>
           <button v-if="primary" type="button" :class="primary === 'Pause AI' ? 'iquiet' : 'blk'" :disabled="!c.can_act || busy" :title="primaryTitle" @click="doAction(primary)">{{ primary }}</button>
@@ -44,17 +45,17 @@
         <ApprovalCard v-if="c.pending_approval" :key="c.pending_approval.name" :approval="c.pending_approval" inline @done="afterApproval" @reload="refresh" />
 
         <div v-if="!c.in_window && channel === 'WhatsApp'" class="wsys" style="margin:6px auto">More than 24 h since the customer's last message: choose an approved template.</div>
-        <!-- 1.1.1: Send MTC / LR / invoice: the file is uploaded to the lead, then sent on WhatsApp or by email -->
-        <form v-if="docFor" ref="docForm" class="idoc" :aria-label="`Send ${docLabel(docFor)}`" @submit.prevent="sendDoc" @keydown.esc.stop.prevent="closeDoc(true)">
-          <div class="idoc-h"><b>Send {{ docLabel(docFor) }}</b><span v-if="docSentOn" class="mut sm">Last sent {{ dayLabel(docSentOn) }}</span></div>
-          <div class="idoc-r">
+        <!-- 1.1.1: Send MTC / LR / invoice: emailed only (the file stays private); with no email on the lead, the customer is asked for it on WhatsApp -->
+        <form v-if="docFor" ref="docForm" class="idoc" :aria-label="docNoEmail ? `Ask for email to send the ${docLabel(docFor)}` : `Email ${docLabel(docFor)}`" @submit.prevent="sendDoc" @keydown.esc.stop.prevent="closeDoc(true)">
+          <div class="idoc-h"><b>{{ docNoEmail ? `Send ${docLabel(docFor)}` : `Email ${docLabel(docFor)}` }}</b><span v-if="!docNoEmail" class="mut sm">to {{ c.lead.email }}</span><span v-if="docSentOn" class="mut sm">· Last sent {{ dayLabel(docSentOn) }}</span></div>
+          <div v-if="!docNoEmail" class="idoc-r">
             <label class="idoc-f idoc-file"><span>File</span><input ref="docFileEl" type="file" :disabled="docBusy" @change="docFile = $event.target.files?.[0] || null" /></label>
-            <label class="idoc-f"><span>Channel</span><select v-model="docChannel" :disabled="docBusy"><option>WhatsApp</option><option>Email</option></select></label>
-            <label class="idoc-f idoc-cap"><span>{{ docChannel === 'Email' ? 'Message' : 'Caption' }} <span class="mut">(optional)</span></span><input v-model="docCaption" :disabled="docBusy" maxlength="1000" :placeholder="`${docLabel(docFor, true)} for your order`" /></label>
+            <label class="idoc-f idoc-cap"><span>Message <span class="mut">(optional)</span></span><input v-model="docCaption" :disabled="docBusy" maxlength="1000" :placeholder="`Please find the ${docLabel(docFor)} attached.`" /></label>
           </div>
-          <div v-if="docBlocked" class="idoc-w" role="note"><span aria-hidden="true">⚠</span> {{ docBlocked }}</div>
+          <div v-if="docNoEmail" class="idoc-w" role="note"><span aria-hidden="true">⚠</span> This lead has no email address, and documents are sent by email only. Ask the customer for it on WhatsApp, then send the {{ docLabel(docFor) }} once the email is added.</div>
+          <div v-else class="mut sm">After the email, the customer is asked on WhatsApp to confirm they received it.</div>
           <div class="idoc-b">
-            <button class="blk" :disabled="!canSendDoc">{{ docBusy === 'upload' ? 'Uploading…' : docBusy ? 'Sending…' : `Send ${docLabel(docFor)}` }}</button>
+            <button ref="docSendEl" class="blk" :disabled="!canSendDoc">{{ docBusy === 'upload' ? 'Uploading…' : docBusy ? 'Sending…' : docNoEmail ? 'Ask for email on WhatsApp' : `Email ${docLabel(docFor)}` }}</button>
             <button type="button" :disabled="!!docBusy" @click="closeDoc(true)">Cancel</button>
           </div>
         </form>
@@ -155,6 +156,7 @@ const menuItems = computed(() => {
 const quote = computed(() => c.value?.quote || {})
 const quoteTitle = computed(() => [quote.value.reference ? `Reference ${quote.value.reference}` : '', quote.value.count > 1 ? `${quote.value.count} quotes sent` : '', quote.value.no_reply ? 'No customer reply since' : ''].filter(Boolean).join(' · ') || null)
 const docsOverdue = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.overdue).map((d) => d.label || d.doc))
+const docsUnconfirmed = computed(() => (c.value?.documents?.items || []).filter((d) => d && d.receipt_not_confirmed).map((d) => d.label || d.doc))
 const scheduled = computed(() => (Array.isArray(c.value?.scheduled) ? c.value.scheduled : []).filter((x) => x && x.name))
 const fallbackReasons = ref(null)
 const reasonLabel = (r) => (r && typeof r === 'object' ? r.reason_label || r.reason || r.label || r.name : r)
@@ -184,22 +186,17 @@ async function schedAct(kind, name) {
 // 1.1.1 dispatch documents
 const DOCS = ['MTC', 'LR', 'Invoice']
 const docLabel = (d, cap) => (d === 'Invoice' ? (cap ? 'Invoice' : 'invoice') : d)
-const docFor = ref(null), docFile = ref(null), docChannel = ref('WhatsApp'), docCaption = ref(''), docBusy = ref(false), docFileEl = ref(null), docForm = ref(null)
+const docFor = ref(null), docFile = ref(null), docCaption = ref(''), docBusy = ref(false), docFileEl = ref(null), docForm = ref(null), docSendEl = ref(null)
 let docOpener = null
 const docSentOn = computed(() => (c.value?.documents?.items || []).find((d) => d && d.doc === docFor.value)?.sent_on || null)
-const docBlocked = computed(() => {
-  if (!c.value) return ''
-  if (docChannel.value === 'WhatsApp' && !c.value.in_window) return "More than 24 h since the customer's last message: WhatsApp can't take a document now. Send it by email, or wait for the customer to write."
-  if (docChannel.value === 'Email' && !c.value.lead?.email) return 'This lead has no email address.'
-  return ''
-})
-const canSendDoc = computed(() => !!docFor.value && !!docFile.value && !docBlocked.value && !docBusy.value && !!c.value?.can_act)
+const docNoEmail = computed(() => !!c.value && !String(c.value.lead?.email || '').trim())
+// No email: nothing is uploaded or sent; the button asks the customer for their email on WhatsApp.
+const canSendDoc = computed(() => !!docFor.value && (docNoEmail.value || !!docFile.value) && !docBusy.value && !!c.value?.can_act)
 function openDoc(d, opener) {
   docOpener = opener instanceof HTMLElement ? opener : document.activeElement
   if (docFor.value !== d) { docFile.value = null; docCaption.value = '' }
   docFor.value = d
-  if (c.value && !c.value.in_window && c.value.lead?.email) docChannel.value = 'Email'
-  nextTick(() => { docForm.value?.scrollIntoView?.({ block: 'nearest' }); docFileEl.value?.focus() })
+  nextTick(() => { docForm.value?.scrollIntoView?.({ block: 'nearest' }); (docFileEl.value || docSendEl.value)?.focus() })
 }
 function closeDoc(refocus) {
   if (docBusy.value) return
@@ -208,12 +205,17 @@ function closeDoc(refocus) {
 }
 async function sendDoc() {
   if (!canSendDoc.value) return
-  const lead = sel.value, d = docFor.value, ch = docChannel.value
+  const lead = sel.value, d = docFor.value, ask = docNoEmail.value
   try {
-    docBusy.value = 'upload'
-    const url = await act(uploadFile(docFile.value))  // unattached: send_document attaches it to the lead after checking access
+    let url = null
+    if (!ask) {
+      docBusy.value = 'upload'
+      url = await act(uploadFile(docFile.value))  // unattached: send_document attaches it to the lead after checking access
+    }
     docBusy.value = 'send'
-    const r = await act(api.sendDocument(lead, d, url, ch, docCaption.value.trim() || null), `${docLabel(d, true)} sent ${ch === 'Email' ? 'by email' : 'on WhatsApp'}`)
+    const r = await act(api.sendDocument(lead, d, url, ask ? null : docCaption.value.trim() || null))
+    // the server's note says what happened when there was more to it (no email; the WhatsApp confirmation waits)
+    toast(r?.note || `${docLabel(d, true)} emailed; the customer is asked on WhatsApp to confirm receipt`)
     docBusy.value = false
     closeDoc(false)
     await applyOrRefresh(r); loadList()

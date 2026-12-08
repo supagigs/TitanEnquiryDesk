@@ -1,6 +1,7 @@
 import json
 
 import frappe
+from frappe.utils import cint
 
 from titan_desk.events import log_event, set_lead
 
@@ -46,9 +47,15 @@ def apply_rules_for_temperature(lead, temperature):
 
 
 def escalate(lead, rule, message=None):
-	apply_escalation(lead, rule.reason_label, pause=rule.action_pause_ai, assign=rule.action_assign, assign_to=rule.assign_to,
-		how=f"Rule {rule.name}", data={"rule": rule.name, "reason": rule.reason_label, "message": message}, label=f"Rule {rule.name}")
+	"""Apply a rule's escalation. Returns the rule's name, or None when the lead is archived (nothing done)."""
+	if apply_escalation(lead, rule.reason_label, pause=rule.action_pause_ai, assign=rule.action_assign, assign_to=rule.assign_to,
+			how=f"Rule {rule.name}", data={"rule": rule.name, "reason": rule.reason_label, "message": message},
+			label=f"Rule {rule.name}") is SKIPPED_ARCHIVED:
+		return None
 	return rule.name
+
+
+SKIPPED_ARCHIVED = object()  # apply_escalation's result when the lead is archived and nothing was done
 
 
 def apply_escalation(lead, reason, pause=True, assign=True, assign_to=None, how=None, data=None, label=None, description=None):
@@ -56,9 +63,13 @@ def apply_escalation(lead, reason, pause=True, assign=True, assign_to=None, how=
 	1.1.1): the reason is set; the AI goes to "Paused (escalated)" unless the lead is archived or its AI is Stopped (BR10:
 	"Paused (escalated)" would let Mark handled switch it back on); the rule's assignee, else the lead's salesperson, else
 	the default escalation user from Settings gets a ToDo (Frappe's in-app "assigned to you" notification); an
-	"Escalated" event is logged with `data`."""
-	values = {"titan_escalation_reason": reason}
+	"Escalated" event is logged with `data`.
+	An archived lead is never escalated, whatever the path (temperature, keyword or attachment rule, escalate_lead): owner,
+	8 Dec 2026 (BR10). Nothing changes and SKIPPED_ARCHIVED is returned; escalate_lead refuses with a clear message first."""
 	cur = frappe.db.get_value("CRM Lead", lead, ["titan_ai_status", "titan_archived", "lead_owner"], as_dict=True) or frappe._dict()
+	if cint(cur.titan_archived):
+		return SKIPPED_ARCHIVED
+	values = {"titan_escalation_reason": reason}
 	if pause and cur.titan_ai_status != "Stopped" and not cur.titan_archived:
 		values["titan_ai_status"] = "Paused (escalated)"
 	set_lead(lead, values, how=how)

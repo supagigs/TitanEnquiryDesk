@@ -13,4 +13,12 @@
 
 ## Open questions for the owner
 
-None yet.
+Built as described below; the owner can change any of these.
+
+- D1. Reminders go at the same time of day as the acknowledgement, with no quiet hours. Keep them to business hours?
+- D2. A reminder that can't go (no "Document sent" template outside the window) waits and retries hourly; it is not listed on Today until the third reminder has gone. List it there as "Reminder waiting"?
+- D3. The "Ask for email" message counts as a person's reply (they pressed the button). Confirm.
+- D4. Two documents emailed together get separate acknowledgements and reminders. Combine them?
+- D5. Sending a document again restarts its tracking; an archived lead gets the email but no WhatsApp acknowledgement or reminders.
+- D6. Held document messages from before this change are refused at release (Failed, nothing sent): reject them from Approvals.
+- D7. Keep the staging-only "Titan E2E Outbox" email account, or have the e2e scripts create and remove it?

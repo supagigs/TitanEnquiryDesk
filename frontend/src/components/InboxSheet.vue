@@ -65,6 +65,18 @@
           <span v-else-if="d.overdue" class="td-pill bad">Overdue</span>
           <span v-else class="td-pill off">Not sent</span>
           <button v-if="c.can_act && !d.sent_on" type="button" class="ilink idocs-s" :aria-label="`Send ${d.label || d.doc}`" @click="emit('senddoc', d.doc)">Send</button><span v-else aria-hidden="true"></span>
+          <!-- emailed documents: the customer confirms receipt on WhatsApp; reminders after 1, 2 and 4 business days -->
+          <div v-if="d.sent_on" class="idocs-r">
+            <span v-if="d.received_on" class="td-pill ok" :title="`Received ${whenFull(d.received_on)}`">Received {{ dayLabel(d.received_on) }}</span>
+            <template v-else>
+              <span v-if="d.receipt_not_confirmed" class="td-pill bad">Receipt not confirmed</span>
+              <span v-else-if="d.reminders" class="mut">Reminder {{ d.reminders }} of {{ d.max_reminders || 3 }}<template v-if="d.next_reminder_on">, next {{ whenFull(d.next_reminder_on) }}</template></span>
+              <span v-else-if="d.ack_sent" class="mut">Asked to confirm receipt<template v-if="d.next_reminder_on">; first reminder {{ whenFull(d.next_reminder_on) }}</template></span>
+              <span v-else class="mut">WhatsApp request to confirm receipt not sent yet</span>
+              <button v-if="c.can_act" type="button" class="ilink idocs-c" :disabled="receiving === d.doc" @click="markReceived(d)">{{ receiving === d.doc ? 'Saving…' : 'Customer confirmed receipt' }}</button>
+            </template>
+            <div v-if="!d.received_on && d.waiting_reason" class="idocs-w" role="note"><span aria-hidden="true">⚠</span> {{ d.waiting_reason }}</div>
+          </div>
         </li>
       </ul>
     </section>
@@ -142,7 +154,15 @@ const dispatchDate = computed(() => String(props.c.documents?.dispatch_date || '
 const docItems = computed(() => (Array.isArray(props.c.documents?.items) && props.c.documents.items.length ? props.c.documents.items : DOCS))
 const overdueCount = computed(() => docItems.value.filter((d) => d.overdue).length)
 const whenFull = (dt) => toDate(dt)?.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) || ''
-const savingDate = ref(false)
+const savingDate = ref(false), receiving = ref(null)
+async function markReceived(d) {
+  if (receiving.value) return
+  receiving.value = d.doc
+  try {
+    const r = await act(api.markReceived(L.value.name, d.doc), `${d.label || d.doc} marked received; reminders stopped`)
+    if (r && r.lead) emit('conv', r); else emit('reload')
+  } catch {} finally { receiving.value = null }
+}
 async function setDispatch(v) {
   if (v === dispatchDate.value) return
   savingDate.value = true
@@ -214,4 +234,8 @@ async function save(lineChanged) {
 .idocs li.od{background:light-dark(#fff0f0,#3a1a1a)}
 .idocs-n{font-weight:500}.idocs-due{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .idocs .idocs-s{margin:0;min-height:24px}
+.idocs-r{grid-column:1 / -1;display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;font-size:12.5px;padding-left:68px}
+.idocs .idocs-c{margin:0;min-height:24px;font-size:12.5px}
+.idocs-w{flex-basis:100%;color:light-dark(#8a5a00,#f3c66b);background:var(--warnbg);border-radius:8px;padding:4px 8px}
+@media (max-width:760px){.idocs-r{padding-left:0}}
 </style>

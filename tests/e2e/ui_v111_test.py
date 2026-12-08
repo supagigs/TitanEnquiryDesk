@@ -62,6 +62,30 @@ with sync_playwright() as p:
 	check('3 Dispatch & documents in the requirement sheet', pg.get_by_text('Dispatch & documents').count() >= 1)
 	pg.screenshot(path=f'{OUT}/10-inbox.png', full_page=True)
 
+	# 3. Documents by email only (owner, 8 Dec 2026): no channel choice; emailed, then confirmed on WhatsApp
+	pg.locator('.idocb button', has_text='Send LR').first.click(); pg.wait_for_timeout(400)
+	panel = pg.locator('form.idoc')
+	check('3 document panel: email only, no channel choice', panel.count() == 1 and panel.locator('select').count() == 0
+		and 'Email LR' in panel.inner_text())
+	panel.locator('input[type=file]').set_input_files({'name': 'lr.txt', 'mimeType': 'text/plain', 'buffer': f'LR {int(time.time())}'.encode()})
+	panel.get_by_role('button', name='Email LR').click(); pg.wait_for_timeout(2500)
+	sheet = pg.locator('.idisp')
+	check('3 sent LR shows the WhatsApp confirmation state and "Customer confirmed receipt"',
+		'Customer confirmed receipt' in sheet.inner_text() and ('Asked to confirm receipt' in sheet.inner_text() or 'Reminder' in sheet.inner_text()))
+	pg.screenshot(path=f'{OUT}/11-documents.png', full_page=True)
+	sheet.get_by_role('button', name='Customer confirmed receipt').first.click(); pg.wait_for_timeout(1500)
+	check('3 Customer confirmed receipt marks it received', 'Received' in pg.locator('.idisp').inner_text())
+	nomail = next((l['name'] for l in api(ctx, 'titan_desk.desk.get_inbox', {'view': 'All'}, get=True)
+		if (l.get('organization') or '').startswith('E2E NoMail') and not l.get('email')), None)
+	if nomail:
+		pg.goto(f'{B}/titan-desk/inbox/{nomail}'); pg.wait_for_timeout(2000)
+		pg.locator('.idocb button', has_text='Send MTC').first.click(); pg.wait_for_timeout(400)
+		check('3 a lead with no email: "Ask for email on WhatsApp" with the note',
+			pg.get_by_role('button', name='Ask for email on WhatsApp').count() == 1 and 'no email address' in pg.locator('form.idoc').inner_text())
+		pg.keyboard.press('Escape')
+	else:
+		check('3 a lead with no email from http_v111_test.py', False)
+
 	# Approval card: send later + 24-hour window warning
 	a = api(ctx, 'titan_desk.desk.create_approval', {'lead': lead, 'draft': f'Sharing the MTC shortly ({int(time.time())})'})
 	pg.goto(B + '/titan-desk/approvals'); pg.wait_for_timeout(1800)

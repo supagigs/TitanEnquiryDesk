@@ -77,18 +77,53 @@ today = datetime.now().strftime('%Y-%m-%d')
 c = post(m, 'titan_desk.dispatch.set_dispatch_date', lead=lead, date=today).json()['message']
 docs = {d['doc']: d for d in c['documents']['items']}
 check('3 dispatch date sets MTC, LR and invoice due dates', set(docs) == {'MTC', 'LR', 'Invoice'} and docs['MTC']['due_on'] == today and docs['LR']['due_on'] > today)
-check('3 a document must be a file of this lead', not post(m, 'titan_desk.dispatch.send_document', lead=lead, doc_type='MTC', file_url='/files/nope.pdf', channel='WhatsApp').ok)
-# as the desk does: uploaded unattached (owned by the person), attached to the lead by send_document
+SD = 'titan_desk.dispatch.send_document'
+check('3 a document must be a file of this lead', not post(m, SD, lead=lead, doc_type='MTC', file_url='/files/nope.pdf').ok)
+check('3 documents go by email only: the old channel argument is refused', not post(m, SD, lead=lead, doc_type='MTC', file_url='/files/nope.pdf', channel='WhatsApp').ok)
+# as the desk does: uploaded unattached and private (owned by the person), attached to the lead by send_document
 up = m.post(B + '/api/method/upload_file', files={'file': ('mtc.txt', b'MTC 3.1 for PO 12', 'text/plain')},
 	data={'is_private': 1, 'folder': 'Home/Attachments'})
 furl = up.json()['message']['file_url']
-r = post(m, 'titan_desk.dispatch.send_document', lead=lead, doc_type='MTC', file_url=furl, channel='WhatsApp', caption='MTC for PO 12')
+check('3 the upload is private', furl.startswith('/private/'))
+post(m, D + 'simulate_incoming', lead=lead, text='Please send the MTC')  # inside the 24-hour window
+r = post(m, SD, lead=lead, doc_type='MTC', file_url=furl, caption=f'MTC for PO 12 ({RUN})')
 c = r.json().get('message') or {}
 mtc = next((d for d in (c.get('documents') or {}).get('items', []) if d['doc'] == 'MTC'), {})
-check('3 Send MTC from the chat marks it sent', r.ok and mtc.get('sent_on'))
+check('3 Send MTC from the chat emails it and marks it sent', r.ok and mtc.get('sent_on'))
+email = (c.get('lead') or {}).get('email')
+msgs = c.get('messages') or []
+check('3 the email is in the chat', any(x['channel'] == 'Email' and x['out'] and f'MTC for PO 12 ({RUN})' in (x['text'] or '') for x in msgs))
+ack = [x for x in msgs if x['channel'] == 'WhatsApp' and x['out'] and x['text'] == f"We've emailed you the Test certificate (MTC) at {email}. Please confirm you received it."]
+check('3 the WhatsApp acknowledgement went right away, not as a person\'s reply', ack and ack[-1]['by_person'] is False and mtc.get('ack_sent'))
+check('3 no document goes on WhatsApp', not any(x['channel'] == 'WhatsApp' and x['out'] and x.get('content_type') == 'document' and furl in (x.get('attach') or '') for x in msgs))
+check('3 reminders: 0 of 3, next one scheduled', mtc.get('reminders') == 0 and mtc.get('max_reminders') == 3 and mtc.get('next_reminder_on') and not mtc.get('receipt_not_confirmed'))
+time.sleep(2.5)  # its own row in the activity list (events within 2 s of one user are one action)
+r = post(m, 'titan_desk.dispatch.mark_received', lead=lead, doc_type='MTC')
+c = r.json().get('message') or {}
+mtc = next((d for d in (c.get('documents') or {}).get('items', []) if d['doc'] == 'MTC'), {})
+check('3 Customer confirmed receipt stops the reminders', r.ok and mtc.get('received_on') and not mtc.get('next_reminder_on'))
+check('3 receipt logged', any(e['event'] == 'Document received' for e in c.get('events') or []))
 up2 = s.post(B + '/api/method/upload_file', files={'file': ('lr.txt', b'LR 4471', 'text/plain')}, data={'is_private': 1, 'folder': 'Home/Attachments'})
-check('3 someone else\'s file is refused', not post(m, 'titan_desk.dispatch.send_document', lead=lead, doc_type='LR', file_url=up2.json()['message']['file_url'], channel='WhatsApp').ok)
-check('3 sales user cannot send a document on another salesperson\'s lead', post(s, 'titan_desk.dispatch.send_document', lead=other, doc_type='LR', file_url=up2.json()['message']['file_url'], channel='WhatsApp').status_code in (403, 417))
+check('3 someone else\'s file is refused', not post(m, SD, lead=lead, doc_type='LR', file_url=up2.json()['message']['file_url']).ok)
+check('3 sales user cannot send a document on another salesperson\'s lead', post(s, SD, lead=other, doc_type='LR', file_url=up2.json()['message']['file_url']).status_code in (403, 417))
+check('3 sales user cannot mark receipt on another salesperson\'s lead', post(s, 'titan_desk.dispatch.mark_received', lead=other, doc_type='MTC').status_code in (403, 417))
+# a lead with no email: the customer is asked for it on WhatsApp; nothing is sent
+nl = m.post(B + '/api/resource/CRM Lead', json={'first_name': f'E2E NoMail {RUN}', 'organization': f'E2E NoMail {RUN} Co',
+	'mobile_no': f'+9198{RUN % 100000000:08d}'})
+if nl.ok:
+	nolead = nl.json()['data']['name']
+	post(m, D + 'simulate_incoming', lead=nolead, text='Send the invoice')
+	r = post(m, SD, lead=nolead, doc_type='Invoice')
+	c = r.json().get('message') or {}
+	inv = next((d for d in (c.get('documents') or {}).get('items', []) if d['doc'] == 'Invoice'), {})
+	check('3 no email: the customer is asked for it on WhatsApp', r.ok and any(x['out'] and x['text'] == 'Please share your email address so we can send you the Invoice.' for x in c.get('messages') or []))
+	check('3 no email: nothing sent, and the chat says why', not inv.get('sent_on') and 'no email address' in (c.get('note') or ''))
+	check('3 an unsent document can\'t be marked received', not post(m, 'titan_desk.dispatch.mark_received', lead=nolead, doc_type='Invoice').ok)
+else:
+	check(f'3 create a lead with no email for the check (HTTP {nl.status_code})', False)
+tp = get(m, 'titan_desk.wa_templates.get_template_purposes').json()['message']
+check('3 "Document sent" and "Ask for email" template purposes', {'Document sent', 'Ask for email'} <= {p['purpose'] for p in tp['purposes']}
+	and any(f['value'] == 'document_title' for f in tp['fields']))
 t = get(m, D + 'get_today').json()['message']
 check('3 Today has the documents owed card', 'documents_owed' in t and 'quotes_no_reply' in t)
 

@@ -89,7 +89,9 @@ export const api = {
   escalationReasons: () => call(D + 'get_escalation_reasons'),
   markQuoteSent: (lead, sent_on, reference) => call(D + 'mark_quote_sent', { lead, sent_on: sent_on || null, reference: reference || null }, { post: true }),
   setDispatchDate: (lead, date) => call('titan_desk.dispatch.set_dispatch_date', { lead, date: date || null }, { post: true }),
-  sendDocument: (lead, doc_type, file_url, channel, caption) => call('titan_desk.dispatch.send_document', { lead, doc_type, file_url, channel, caption: caption || null }, { post: true }),
+  // documents go by email only (owner, 8 Dec 2026); a lead with no email: the customer is asked for it on WhatsApp (no file needed)
+  sendDocument: (lead, doc_type, file_url, caption) => call('titan_desk.dispatch.send_document', { lead, doc_type, file_url: file_url || null, caption: caption || null }, { post: true }),
+  markReceived: (lead, doc_type) => call('titan_desk.dispatch.mark_received', { lead, doc_type }, { post: true }),
   setRepeatBuyer: (lead, value) => call('titan_desk.leads.set_repeat_buyer', { lead, value: value ? 1 : 0 }, { post: true }),
   sendScheduledNow: (name) => call(D + 'send_scheduled_now', { name }, { post: true }),
   cancelScheduled: (name) => call(D + 'cancel_scheduled', { name }, { post: true }),

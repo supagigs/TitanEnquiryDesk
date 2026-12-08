@@ -39,8 +39,9 @@ LEAD_FIELDS = [
 	dict(fieldname="titan_archived", fieldtype="Check", label="Archived", read_only=1, insert_after="titan_is_test"),
 	dict(fieldname="titan_archived_on", fieldtype="Datetime", label="Archived on", read_only=1, insert_after="titan_archived"),
 	# 1.1.1 (4): repeat buyer; titan_repeat_buyer_manual = set or cleared by hand (never overwritten automatically)
-	dict(fieldname="titan_repeat_buyer", fieldtype="Check", label="Repeat buyer", insert_after="titan_archived_on"),
-	dict(fieldname="titan_repeat_buyer_manual", fieldtype="Check", label="Repeat buyer set by hand", read_only=1, insert_after="titan_repeat_buyer"),
+	# no_copy (review, 8 Dec 2026): a duplicated lead works the rule out for itself
+	dict(fieldname="titan_repeat_buyer", fieldtype="Check", label="Repeat buyer", no_copy=1, insert_after="titan_archived_on"),
+	dict(fieldname="titan_repeat_buyer_manual", fieldtype="Check", label="Repeat buyer set by hand", read_only=1, no_copy=1, insert_after="titan_repeat_buyer"),
 	# 1.1.1 (2): quote sent tracking
 	dict(fieldname="titan_quote_section", fieldtype="Section Break", label="Quote and dispatch", insert_after="titan_repeat_buyer_manual", collapsible=1),
 	dict(fieldname="titan_quote_sent_on", fieldtype="Datetime", label="Quote sent on", insert_after="titan_quote_section"),
@@ -49,9 +50,24 @@ LEAD_FIELDS = [
 	# 1.1.1 (3): one dispatch per lead; MTC, LR and invoice sent / not sent with dates
 	dict(fieldname="titan_dispatch_cb", fieldtype="Column Break", insert_after="titan_quote_count"),
 	dict(fieldname="titan_dispatch_date", fieldtype="Date", label="Dispatch date", insert_after="titan_dispatch_cb"),
-	dict(fieldname="titan_mtc_sent_on", fieldtype="Datetime", label="Test certificate (MTC) sent on", insert_after="titan_dispatch_date"),
-	dict(fieldname="titan_lr_sent_on", fieldtype="Datetime", label="Lorry receipt (LR) sent on", insert_after="titan_mtc_sent_on"),
-	dict(fieldname="titan_invoice_sent_on", fieldtype="Datetime", label="Invoice sent on", insert_after="titan_lr_sent_on"),
+	# no_copy: a duplicated lead never inherits a document's sent / receipt state (the reminders follow it)
+	dict(fieldname="titan_mtc_sent_on", fieldtype="Datetime", label="Test certificate (MTC) sent on", no_copy=1, insert_after="titan_dispatch_date"),
+	dict(fieldname="titan_lr_sent_on", fieldtype="Datetime", label="Lorry receipt (LR) sent on", no_copy=1, insert_after="titan_mtc_sent_on"),
+	dict(fieldname="titan_invoice_sent_on", fieldtype="Datetime", label="Invoice sent on", no_copy=1, insert_after="titan_lr_sent_on"),
+	# 1.1.1 (3, owner answer 8 Dec 2026): documents go by email; the customer is asked on WhatsApp to confirm receipt, with
+	# reminders after 1, 2 and 4 business days until a person marks it received (dispatch.py)
+	dict(fieldname="titan_doc_receipt_section", fieldtype="Section Break", label="Document receipts", insert_after="titan_invoice_sent_on", collapsible=1),
+	dict(fieldname="titan_mtc_received_on", fieldtype="Datetime", label="MTC received (confirmed) on", read_only=1, no_copy=1, insert_after="titan_doc_receipt_section"),
+	dict(fieldname="titan_mtc_reminders", fieldtype="Int", label="MTC reminders sent", read_only=1, no_copy=1, insert_after="titan_mtc_received_on"),
+	dict(fieldname="titan_mtc_last_reminder", fieldtype="Datetime", label="MTC last reminder", read_only=1, no_copy=1, insert_after="titan_mtc_reminders"),
+	dict(fieldname="titan_doc_receipt_cb1", fieldtype="Column Break", insert_after="titan_mtc_last_reminder"),
+	dict(fieldname="titan_lr_received_on", fieldtype="Datetime", label="LR received (confirmed) on", read_only=1, no_copy=1, insert_after="titan_doc_receipt_cb1"),
+	dict(fieldname="titan_lr_reminders", fieldtype="Int", label="LR reminders sent", read_only=1, no_copy=1, insert_after="titan_lr_received_on"),
+	dict(fieldname="titan_lr_last_reminder", fieldtype="Datetime", label="LR last reminder", read_only=1, no_copy=1, insert_after="titan_lr_reminders"),
+	dict(fieldname="titan_doc_receipt_cb2", fieldtype="Column Break", insert_after="titan_lr_last_reminder"),
+	dict(fieldname="titan_invoice_received_on", fieldtype="Datetime", label="Invoice received (confirmed) on", read_only=1, no_copy=1, insert_after="titan_doc_receipt_cb2"),
+	dict(fieldname="titan_invoice_reminders", fieldtype="Int", label="Invoice reminders sent", read_only=1, no_copy=1, insert_after="titan_invoice_received_on"),
+	dict(fieldname="titan_invoice_last_reminder", fieldtype="Datetime", label="Invoice last reminder", read_only=1, no_copy=1, insert_after="titan_invoice_reminders"),
 ]
 
 # 1.1.0 (G4): messages FlowForge marked as needing no reply

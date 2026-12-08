@@ -483,119 +483,427 @@ class TestV111Dispatch(V111Base):
 		self.track_files()
 		return f
 
-	def test_send_document_with_a_fresh_unattached_upload(self):
-		"""The desk uploads unattached (a manager may lack Frappe CRM's edit right on the lead); send_document attaches the
-		person's own file to the lead. Someone else's unattached file is refused."""
-		l = self.lead("DocFresh", owner=self.sales)
-		self.incoming(l, "Send the invoice please")
-		frappe.set_user(self.manager)
-		mine = frappe.get_doc({"doctype": "File", "file_name": "v111-inv.pdf", "content": pdf_bytes(), "is_private": 1}).insert()
-		frappe.set_user(self.sales)
-		theirs = frappe.get_doc({"doctype": "File", "file_name": "v111-other.pdf", "content": pdf_bytes(), "is_private": 1}).insert()
-		frappe.set_user("Administrator")
-		self.track_files()
-		calls, patched = self.meta_calls()
-		with patched:
-			frappe.set_user(self.manager)
-			self.assertRaises(frappe.PermissionError, dispatch.send_document, l, "Invoice", theirs.file_url, "WhatsApp")
-			dispatch.send_document(l, "Invoice", mine.file_url, "WhatsApp")
-		frappe.set_user("Administrator")
-		self.track_files()
-		self.assertEqual(frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]), ("CRM Lead", l))
-		self.assertIsNone(frappe.db.get_value("File", theirs.name, "attached_to_name"))
-		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_invoice_sent_on"))
 
-	def test_send_document_on_whatsapp_inside_window(self):
-		l = self.lead("DocWA", owner=self.sales)
-		self.incoming(l, "Send the MTC please")
-		f = self.upload(l, self.sales)
+
+# ==================================================================== 3b. documents by email only (owner answer, 8 Dec 2026)
+def ensure_email_account(test):
+	acc = "V111 Email Out"
+	if not frappe.db.exists("Email Account", acc):
+		a = frappe.new_doc("Email Account")
+		a.update({"email_account_name": acc, "email_id": "v111-out@titan.example", "enable_outgoing": 1, "default_outgoing": 1,
+			"smtp_server": "smtp.invalid", "smtp_port": 587, "awaiting_password": 0})
+		a.name = acc
+		a.db_insert()
+	frappe.local.outgoing_email_account = {}
+	test.addCleanup(lambda: setattr(frappe.local, "outgoing_email_account", {}))
+
+
+class TestV111DocumentsByEmail(V111Base):
+	def setUp(self):
+		super().setUp()
+		ensure_email_account(self)
+		self.start = now_datetime()
+
+	def mail_lead(self, label="Doc", owner=None, window=True, **kw):
+		kw.setdefault("email", f"v111.buyer.{rnd()}@example.com")
+		l = self.lead(label, owner=owner or self.sales, **kw)
+		if window:
+			self.incoming(l, "Please send the documents")
+		return l
+
+	def fresh_upload(self, user, name="v111-doc.pdf"):
+		"""As the desk does: uploaded unattached by the person; send_document attaches it to the lead."""
+		frappe.set_user(user)
+		f = frappe.get_doc({"doctype": "File", "file_name": name, "content": pdf_bytes(), "is_private": 1}).insert()
+		frappe.set_user("Administrator")
+		self.track_files()
+		return f
+
+	def public_files_since(self):
+		return frappe.get_all("File", filters={"is_private": 0, "is_folder": 0, "creation": [">=", self.start]}, pluck="name")
+
+	def receipt(self, lead, doc="MTC"):
+		spec = dispatch.DOCS[doc]
+		return frappe.db.get_value("CRM Lead", lead, [spec["field"], spec["received"], spec["reminders"], spec["last_reminder"]],
+			as_dict=True)
+
+	def doc_template(self, purpose="Document sent", name="v111_doc_sent", body="Hello {{1}}, we emailed you the {{2}}. Please confirm."):
+		tpl = make_template(name, body)
+		rows = [r.as_dict() for r in frappe.get_single("Titan Desk Settings").get("template_purposes") or [] if r.purpose != purpose]
+		rows = [{"purpose": r["purpose"], "template": r["template"], "placeholder_map": r["placeholder_map"]} for r in rows]
+		self.settings(template_purposes=rows + [{"purpose": purpose, "template": tpl,
+			"placeholder_map": json.dumps({"1": "first_name", "2": "document_title"})}])
+		return tpl
+
+	def test_email_only_private_attachment_and_acknowledgement_inside_window(self):
+		l = self.mail_lead("DocMail")
+		email = frappe.db.get_value("CRM Lead", l, "email")
+		f = self.fresh_upload(self.sales, "v111-invoice.pdf")
+		other = self.fresh_upload(self.sales2, "v111-other.pdf")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.PermissionError, dispatch.send_document, l, "Invoice", other.file_url)
+		c = dispatch.send_document(l, "Invoice", f.file_url, "Invoice 778 attached")
+		frappe.set_user("Administrator")
+		self.track_files()
+		# the email, with the private file attached as is
+		ev = self.events(l, "Document sent")[-1].data
+		self.assertEqual((ev["doc"], ev["channel"]), ("Invoice", "Email"))
+		comm = frappe.get_doc("Communication", ev["communication"])
+		self.assertEqual((comm.sent_or_received, comm.has_attachment, comm.reference_name), ("Sent", 1, l))
+		self.assertIn("Invoice 778 attached", comm.content)
+		att = frappe.get_all("File", filters={"attached_to_doctype": "Communication", "attached_to_name": comm.name},
+			fields=["file_url", "is_private"])
+		self.assertEqual([(a.file_url, a.is_private) for a in att], [(f.file_url, 1)])
+		self.assertEqual(frappe.db.get_value("File", f.name, ["is_private", "attached_to_name"]), (1, l))
+		self.assertEqual(self.public_files_since(), [], "no File is made public")
+		# marked sent; the acknowledgement went at once on WhatsApp, as free text inside the window
+		r = self.receipt(l, "Invoice")
+		self.assertTrue(r.titan_invoice_sent_on and r.titan_invoice_last_reminder)
+		self.assertEqual((r.titan_invoice_reminders, r.titan_invoice_received_on), (0, None))
+		out = self.outgoing(l)
+		self.assertEqual(len(out), 1, "no document goes on WhatsApp, only the acknowledgement")
+		self.assertEqual(out[0].message, f"We've emailed you the Invoice at {email}. Please confirm you received it.")
+		self.assertEqual((out[0].content_type, out[0].attach, out[0].titan_by_person), ("text", None, 0))
+		item = c["documents"]["items"][2]
+		self.assertTrue(item["sent_on"])
+		self.assertEqual((item["reminders"], item["received_on"], item["receipt_not_confirmed"], item["waiting_reason"]),
+			(0, None, False, None))
+		self.assertTrue(item["next_reminder_on"])
+		self.assertNotIn("note", c)
+
+	def test_bad_input_and_access(self):
+		l = self.mail_lead("DocBad")
+		f = self.fresh_upload(self.sales)
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.ValidationError, dispatch.send_document, l, "Packing list", f.file_url)
+		self.assertRaisesRegex(frappe.ValidationError, "Choose the file", dispatch.send_document, l, "LR", None)
+		self.assertRaises(TypeError, dispatch.send_document, l, "LR", f.file_url, channel="WhatsApp")
+		frappe.set_user(self.sales2)
+		self.assertRaises(frappe.PermissionError, dispatch.send_document, l, "LR", f.file_url)
+		self.assertRaises(frappe.PermissionError, dispatch.mark_received, l, "LR")
+		frappe.set_user(self.sales)
+		self.assertRaisesRegex(frappe.ValidationError, "hasn't been sent", dispatch.mark_received, l, "LR")
+		frappe.set_user("Administrator")
+		frappe.db.set_value("CRM Lead", l, "titan_lr_sent_on", now_datetime())
+		frappe.set_user(self.ff)
+		self.assertRaisesRegex(frappe.PermissionError, "Only a person", dispatch.mark_received, l, "LR")
+		frappe.set_user("Administrator")
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_received_on"))
+		frappe.db.set_value("CRM Lead", l, "titan_lr_sent_on", None)
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
+
+	def test_acknowledgement_outside_window_uses_the_document_sent_template(self):
+		tpl = self.doc_template()
+		l = self.mail_lead("DocTpl", window=False, first_name="Ravi")
+		f = self.fresh_upload(self.sales, "v111-mtc.pdf")
+		frappe.set_user(self.sales)
+		dispatch.send_document(l, "MTC", f.file_url)
+		frappe.set_user("Administrator")
+		self.track_files()
+		m = frappe.get_all(WA, filters={"reference_name": l, "type": "Outgoing"}, fields=["template", "body_param", "message",
+			"titan_by_person", "status"])
+		self.assertEqual(len(m), 1)
+		self.assertEqual((m[0].template, m[0].titan_by_person), (tpl, 0))
+		self.assertEqual(json.loads(m[0].body_param), {"1": "Ravi", "2": "Test certificate (MTC)"})
+		self.assertEqual(m[0].message, "Hello Ravi, we emailed you the Test certificate (MTC). Please confirm.")
+		self.assertTrue(self.receipt(l).titan_mtc_last_reminder)
+
+	def test_no_template_email_goes_and_the_reminder_waits(self):
+		l = self.mail_lead("DocWait", window=False)
+		f = self.fresh_upload(self.sales)
+		frappe.set_user(self.sales)
+		c = dispatch.send_document(l, "MTC", f.file_url)
+		frappe.set_user("Administrator")
+		self.track_files()
+		self.assertTrue(self.events(l, "Document sent"))
+		r = self.receipt(l)
+		self.assertTrue(r.titan_mtc_sent_on)
+		self.assertIsNone(r.titan_mtc_last_reminder, "the acknowledgement waits")
+		self.assertEqual(self.outgoing(l), [])
+		self.assertIn("Document sent", c["note"])
+		item = c["documents"]["items"][0]
+		self.assertIn("Document sent", item["waiting_reason"])
+		self.assertTrue(item["next_reminder_on"])
+		# retried by the job: still waiting, then sent once a template is set
+		dispatch.send_document_reminders(leads=[l])
+		self.assertEqual(self.outgoing(l), [])
+		self.doc_template()
+		dispatch.send_document_reminders(leads=[l])
+		self.assertEqual(len(self.outgoing(l)), 1)
+		r = self.receipt(l)
+		self.assertTrue(r.titan_mtc_last_reminder)
+		self.assertEqual(r.titan_mtc_reminders, 0)
+		frappe.set_user(self.sales)
+		self.assertIsNone(desk.get_conversation(l)["documents"]["items"][0]["waiting_reason"])
+
+	def test_only_a_person_sends_documents(self):
+		"""Owner answer (8 Dec 2026): the FlowForge API user can't send a document."""
+		l = self.mail_lead("DocFF")
+		f = self.fresh_upload(self.ff)
+		frappe.set_user(self.ff)
+		self.assertRaisesRegex(frappe.PermissionError, "sent by a person", dispatch.send_document, l, "MTC", f.file_url)
+		frappe.set_user("Administrator")
+		self.assertIsNone(self.receipt(l).titan_mtc_sent_on)
+		self.assertFalse(self.events(l, "Document sent"))
+		self.assertEqual(self.outgoing(l), [])
+
+	def test_supervised_mode_sends_the_acknowledgement_directly_and_holds_other_automation(self):
+		from titan_desk import reports
+		l = self.mail_lead("DocSup")
+		f = self.fresh_upload(self.sales)
 		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
 		calls, patched = self.meta_calls()
 		with patched:
 			frappe.set_user(self.sales)
-			c = desk.get_conversation(l)
-			c = dispatch.send_document(l, "MTC", f.file_url, "WhatsApp", "MTC for PO 12")
+			dispatch.send_document(l, "LR", f.file_url)
+			frappe.set_user("Administrator")
+			self.assertEqual(len(calls), 1, "the acknowledgement reached Meta in supervised mode")
+			ack = self.outgoing(l)[-1]
+			self.assertEqual((ack.status, ack.titan_by_person), ("Success", 0))
+			# any other automated message is still held (BR13)
+			desk._insert_whatsapp(l, text="An automated follow-up")
+			self.assertEqual(self.outgoing(l)[-1].status, "Held")
+			self.assertEqual(len(calls), 1)
+			# the reminders too go out directly
+			frappe.db.set_value("CRM Lead", l, "titan_last_inbound", add_to_date(now_datetime(), days=6, hours=-1))
+			with patch("titan_desk.dispatch.default_holiday_list", return_value=None):
+				dispatch.send_document_reminders(add_to_date(now_datetime(), days=6), leads=[l])
+			self.assertEqual(len(calls), 2)
+			self.assertEqual(self.outgoing(l)[-1].status, "Success")
+		self.assertEqual(self.receipt(l, "LR").titan_lr_reminders, 1, "late: one reminder, never a jump to the last")
+		replies = reports._person_replies([l], add_to_date(self.start, hours=-1), reports._desk_users() | {self.ff})
+		self.assertEqual(len(replies.get(l, [])), 1, "only the person's email counts; the acknowledgements are not a person's reply")
+		self.assertFalse(frappe.db.exists(APPROVAL, {"lead": l, "held_message": ack.name}))
+
+	def holiday_list(self, dates):
+		return TestV111Dispatch.holiday_list(self, dates)
+
+	def at(self, lead, when):
+		"""Run the job at `when`, with the customer's last message an hour before (inside the window)."""
+		frappe.db.set_value("CRM Lead", lead, "titan_last_inbound", add_to_date(get_datetime(when), hours=-1))
+		before = len(self.outgoing(lead))
+		dispatch.send_document_reminders(when, leads=[lead])
+		return len(self.outgoing(lead)) - before
+
+	def test_reminder_schedule_1_2_4_business_days_with_holiday_list(self):
+		# Friday 4 Dec 2026 10:00; the list marks Sat 5, Sun 6 and Mon 7 off → Tue 8 (1), Wed 9 (2), Fri 11 (4)
+		hl = self.holiday_list(["2026-12-05", "2026-12-06", "2026-12-07"])
+		l = self.mail_lead("DocSched", window=False)
+		frappe.db.set_value("CRM Lead", l, {"titan_mtc_sent_on": "2026-12-04 10:00:00", "titan_mtc_last_reminder": "2026-12-04 10:00:00",
+			"titan_mtc_reminders": 0})
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=hl):
+			self.assertEqual(dispatch.reminder_times("2026-12-04 10:00:00"), [get_datetime("2026-12-08 10:00:00"),
+				get_datetime("2026-12-09 10:00:00"), get_datetime("2026-12-11 10:00:00")])
+			self.assertEqual(self.at(l, "2026-12-07 23:00:00"), 0)
+			self.assertEqual(self.at(l, "2026-12-08 09:59:00"), 0)
+			self.assertEqual(self.at(l, "2026-12-08 10:00:00"), 1)
+			self.assertEqual(self.at(l, "2026-12-08 11:00:00"), 0, "once per reminder")
+			self.assertEqual(self.receipt(l).titan_mtc_reminders, 1)
+			st = dispatch.documents_status(frappe.db.get_value("CRM Lead", l, ["name"] + dispatch.LEAD_FIELDS, as_dict=True),
+				now="2026-12-08 11:00:00")["items"][0]
+			self.assertEqual((st["reminders"], st["next_reminder_on"]), (1, get_datetime("2026-12-09 10:00:00")))
+			self.assertEqual(self.at(l, "2026-12-09 10:30:00"), 1)
+			self.assertEqual(self.at(l, "2026-12-10 12:00:00"), 0)
+			# reminder 3: 2 business days after reminder 2 actually went (Wed 9 10:30 → Fri 11 10:30)
+			self.assertEqual(self.at(l, "2026-12-11 10:00:00"), 0)
+			self.assertEqual(self.at(l, "2026-12-11 10:30:00"), 1)
+			self.assertEqual(self.receipt(l).titan_mtc_reminders, 3)
+			self.assertEqual(self.at(l, "2026-12-20 10:00:00"), 0, "at most 3 reminders")
+			msg = self.outgoing(l)[-1]
+			self.assertEqual((msg.titan_by_person, msg.content_type), (0, "text"))
+			row = frappe.db.get_value("CRM Lead", l, ["name"] + dispatch.LEAD_FIELDS, as_dict=True)
+			st = dispatch.documents_status(row)["items"][0]
+			self.assertEqual((st["receipt_not_confirmed"], st["next_reminder_on"]), (True, None))
+		# listed on Today (Documents owed) and in the Pipeline's Documents overdue filter
+		frappe.set_user(self.sales)
+		card = {r["name"]: r for r in desk.get_today()["documents_owed"]["leads"]}
+		self.assertEqual(card[l]["receipt_not_confirmed"], ["MTC"])
+		rows = {r["name"]: r for r in desk.get_pipeline(documents_overdue=1)["leads"]}
+		self.assertEqual((rows[l]["receipt_not_confirmed"], rows[l]["documents_overdue"]), (["MTC"], []))
+		frappe.set_user(self.manager)
+		self.assertIn(l, {r["name"] for r in desk.get_today()["documents_owed"]["leads"]})
+		# a person marks it received: off the lists
+		frappe.set_user(self.sales)
+		dispatch.mark_received(l, "MTC")
+		self.assertNotIn(l, {r["name"] for r in desk.get_today()["documents_owed"]["leads"]})
+		self.assertNotIn(l, {r["name"] for r in desk.get_pipeline(documents_overdue=1)["leads"]})
+
+	def test_mark_received_stops_the_reminders_and_a_new_send_starts_again(self):
+		l = self.mail_lead("DocRecv")
+		f = self.fresh_upload(self.sales)
+		frappe.set_user(self.sales)
+		dispatch.send_document(l, "MTC", f.file_url)
+		c = dispatch.mark_received(l, "MTC")
 		frappe.set_user("Administrator")
 		self.track_files()
-		self.assertEqual(len(calls), 1)
-		self.assertEqual(calls[0]["type"], "document")
-		self.assertEqual(calls[0]["document"]["caption"], "MTC for PO 12")
-		# Meta fetches the document from a public link: a private upload is sent from a public copy on the lead
-		link = calls[0]["document"]["link"]
-		self.assertIn("/files/", link)
-		self.assertNotIn("/private/", link)
-		self.assertTrue(frappe.db.get_value("File", f.name, "is_private"), "the original stays private")
-		m = self.outgoing(l)[-1]
-		self.assertEqual((m.status, m.titan_by_person, m.content_type), ("Success", 1, "document"))
-		self.assertTrue(c["documents"]["items"][0]["sent_on"])
-		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_mtc_sent_on"))
-		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
-		ev = self.events(l, "Document sent")[-1].data
-		self.assertEqual((ev["doc"], ev["channel"], ev["message"]), ("MTC", "WhatsApp", m.name))
+		item = c["documents"]["items"][0]
+		self.assertTrue(item["received_on"])
+		self.assertEqual((item["next_reminder_on"], item["receipt_not_confirmed"]), (None, False))
+		ev = self.events(l, "Document received")
+		self.assertEqual((len(ev), ev[0].data["doc"], ev[0].actor), (1, "MTC", "Person"))
+		frappe.set_user(self.sales)
+		dispatch.mark_received(l, "MTC")  # again: nothing changes
+		frappe.set_user("Administrator")
+		self.assertEqual(len(self.events(l, "Document received")), 1)
+		self.assertEqual(self.at(l, add_to_date(now_datetime(), days=10)), 0, "no reminder once received")
+		# sending it again starts the tracking again
+		frappe.set_user(self.sales)
+		dispatch.send_document(l, "MTC", f.file_url)
+		frappe.set_user("Administrator")
+		r = self.receipt(l)
+		self.assertEqual((r.titan_mtc_received_on, r.titan_mtc_reminders), (None, 0))
 
-	def test_document_held_for_flowforge_counts_as_sent_on_release(self):
-		"""Owner, 8 Dec 2026: a document FlowForge sends in supervised mode is held, and counts as sent when approved."""
-		l = self.lead("DocHeld", owner=self.sales)
-		self.incoming(l, "Send the LR please")
-		f = self.upload(l, self.ff)
+	def test_archived_leads_get_no_reminders_test_leads_do(self):
+		"""Lead (review, 8 Dec 2026): test leads are included so admins can test the flow end to end."""
+		t = self.mail_lead("DocTest", titan_is_test=1, window=False)
+		a = self.mail_lead("DocArch")
+		for l in (t, a):
+			frappe.db.set_value("CRM Lead", l, {"titan_lr_sent_on": add_to_date(now_datetime(), days=-10),
+				"titan_lr_last_reminder": add_to_date(now_datetime(), days=-10)})
+		frappe.db.set_value("CRM Lead", a, "titan_archived", 1)
+		self.assertEqual((self.at(t, now_datetime()), self.at(a, now_datetime())), (1, 0))
+		self.assertEqual([self.receipt(l, "LR").titan_lr_reminders for l in (t, a)], [1, 0])
+
+	def test_a_late_acknowledgement_is_reminder_0_and_the_timing_starts_from_it(self):
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=None):
+			l = self.mail_lead("DocLateAck", window=False)
+			# emailed Mon 30 Nov 10:00; the acknowledgement could only go on Fri 4 Dec 15:00 (e.g. no template until then)
+			frappe.db.set_value("CRM Lead", l, {"titan_invoice_sent_on": "2026-11-30 10:00:00"})
+			self.assertEqual(self.at(l, "2026-12-04 15:00:00"), 1)
+			r = self.receipt(l, "Invoice")
+			self.assertEqual((r.titan_invoice_reminders, get_datetime(r.titan_invoice_last_reminder)), (0, get_datetime("2026-12-04 15:00:00")))
+			# reminder 1: one business day after it (Sat 5 Dec 15:00; Mon to Sat with no Holiday List)
+			self.assertEqual(self.at(l, "2026-12-05 14:59:00"), 0)
+			self.assertEqual(self.at(l, "2026-12-05 15:00:00"), 1)
+			self.assertEqual(self.receipt(l, "Invoice").titan_invoice_reminders, 1)
+			# reminder 2: Mon 7 (Sunday off), reminder 3: two business days later, Wed 9
+			self.assertEqual(self.at(l, "2026-12-07 15:00:00"), 1)
+			self.assertEqual(self.at(l, "2026-12-09 14:00:00"), 0)
+			self.assertEqual(self.at(l, "2026-12-09 15:00:00"), 1)
+			self.assertEqual(self.receipt(l, "Invoice").titan_invoice_reminders, 3)
+
+	def test_no_email_asks_for_it_on_whatsapp(self):
+		l = self.mail_lead("DocNoMail", email=None)
+		frappe.set_user(self.sales)
+		c = dispatch.send_document(l, "MTC", None)
+		frappe.set_user("Administrator")
+		out = self.outgoing(l)
+		self.assertEqual(len(out), 1)
+		self.assertEqual(out[0].message, "Please share your email address so we can send you the Test certificate (MTC).")
+		self.assertEqual(out[0].titan_by_person, 1, "a person's send from the desk")
+		self.assertIn("no email address", c["note"])
+		self.assertIsNone(self.receipt(l).titan_mtc_sent_on)
+		self.assertFalse(self.events(l, "Document sent"))
+		# outside the window: the "Ask for email" template; none set → a clear message
+		o = self.mail_lead("DocNoMailOut", email=None, window=False)
+		frappe.set_user(self.sales)
+		self.assertRaisesRegex(frappe.ValidationError, "Ask for email", dispatch.send_document, o, "LR", None)
+		frappe.set_user("Administrator")
+		self.assertEqual(self.outgoing(o), [])
+		tpl = self.doc_template("Ask for email", "v111_ask_email", "Hello {{1}}, please share your email for the {{2}}.")
+		frappe.set_user(self.sales)
+		dispatch.send_document(o, "LR", None)
+		frappe.set_user("Administrator")
+		m = self.outgoing(o)
+		self.assertEqual((len(m), m[0].template), (1, tpl))
+		self.assertIn("Lorry receipt (LR)", m[0].message)
+
+	def test_template_purposes_and_the_document_field(self):
+		from titan_desk import wa_templates
+		frappe.set_user(self.manager)
+		got = wa_templates.get_template_purposes()
+		self.assertTrue({"Document sent", "Ask for email"} <= {p["purpose"] for p in got["purposes"]})
+		field = next(x for x in got["fields"] if x["value"] == "document_title")
+		self.assertEqual(field["purposes"], ["Document sent", "Ask for email"])
+		tpl = make_template("v111_doc_field", "Hi {{1}}, the {{2}}")
+		self.assertRaisesRegex(frappe.ValidationError, "can only be used", wa_templates.save_template_purpose, "Welcome", tpl,
+			json.dumps({"1": "first_name", "2": "document_title"}))
+		wa_templates.save_template_purpose("Document sent", tpl, json.dumps({"1": "first_name", "2": "document_title"}))
+		frappe.set_user("Administrator")
+		self.assertEqual(wa_templates.purpose_rows()["Document sent"]["template"], tpl)
+		# FlowForge approvals keep their own purposes
+		l = self.mail_lead("DocPurpose")
+		frappe.set_user(self.ff)
+		self.assertRaises(frappe.ValidationError, desk.create_approval, l, "x", purpose="Document sent")
+		frappe.set_user("Administrator")
+
+	def test_a_held_document_from_before_is_not_sent_on_whatsapp(self):
+		"""Every held document message on a lead (private or public file) is refused at release; nothing goes out."""
+		l = self.mail_lead("DocOldHeld")
+		f = TestV111Dispatch.upload(self, l, self.sales, name="v111-oldheld.pdf")
 		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
 		calls, patched = self.meta_calls()
 		with patched:
-			frappe.set_user(self.ff)
-			dispatch.send_document(l, "LR", f.file_url, "WhatsApp", "LR 4471")
-			frappe.set_user("Administrator")
-			self.assertEqual(calls, [])
-			self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
-			m = self.outgoing(l)[-1]
-			self.assertEqual(m.status, "Held")
-			a = frappe.db.get_value(APPROVAL, {"held_message": m.name}, "name")
-			frappe.set_user(self.manager)
-			desk.decide_approval(a, "Approved")
-		frappe.set_user("Administrator")
-		self.track_files()
-		self.assertEqual(len(calls), 1)
-		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
-		self.assertTrue(any(e.data.get("released") for e in self.events(l, "Document sent")))
+			for attach in (f.file_url, "/files/v111-already-public.pdf"):
+				name = desk._insert_whatsapp(l, text="MTC", attach=attach, content_type="document")
+				self.assertEqual(frappe.db.get_value(WA, name, "status"), "Held")
+				a = frappe.db.get_value(APPROVAL, {"held_message": name}, "name")
+				frappe.set_user(self.manager)
+				row = desk.decide_approval(a, "Approved")
+				frappe.set_user("Administrator")
+				self.assertEqual(row["status"], "Failed")
+				self.assertIn("email only", row["reject_reason"])
+				self.assertEqual(frappe.db.get_value(WA, name, "status"), "Held")
+		self.assertEqual(calls, [])
+		self.assertEqual(frappe.db.get_value("File", f.name, "is_private"), 1)
+		self.assertEqual(self.public_files_since(), [])
 
-	def test_send_document_refused_outside_window_and_bad_input(self):
-		l = self.lead("DocOut", owner=self.sales)
-		f = self.upload(l, self.sales)
-		frappe.set_user(self.sales)
-		self.assertRaisesRegex(frappe.ValidationError, "24 hours", dispatch.send_document, l, "LR", f.file_url, "WhatsApp")
-		self.assertRaises(frappe.ValidationError, dispatch.send_document, l, "Packing list", f.file_url, "WhatsApp")
-		self.assertRaises(frappe.ValidationError, dispatch.send_document, l, "LR", f.file_url, "SMS")
-		other = self.lead("DocOther", owner=self.sales)
-		self.assertRaises(frappe.PermissionError, dispatch.send_document, other, "LR", f.file_url, "Email")
-		frappe.set_user(self.sales2)
-		self.assertRaises(frappe.PermissionError, dispatch.send_document, l, "LR", f.file_url, "Email")
-		frappe.set_user("Administrator")
-		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
-		self.assertEqual(self.outgoing(l), [])
 
-	def test_send_document_by_email_attachment(self):
-		acc = "V111 Email Out"
-		if not frappe.db.exists("Email Account", acc):
-			a = frappe.new_doc("Email Account")
-			a.update({"email_account_name": acc, "email_id": "v111-out@titan.example", "enable_outgoing": 1, "default_outgoing": 1,
-				"smtp_server": "smtp.invalid", "smtp_port": 587, "awaiting_password": 0})
-			a.name = acc
-			a.db_insert()
-		frappe.local.outgoing_email_account = {}
-		l = self.lead("DocMail", owner=self.sales, email=f"v111.buyer.{rnd()}@example.com")
-		f = self.upload(l, self.sales, name="v111-invoice.pdf")
+# ==================================================================== verification findings (8 Dec 2026)
+class TestV111VerificationFixes(V111Base):
+	def test_hot_rule_and_every_path_skip_an_archived_lead(self):
+		rule = "V111 hot rule"
+		if not frappe.db.exists("Titan Escalation Rule", rule):
+			frappe.get_doc({"doctype": "Titan Escalation Rule", "rule_name": rule, "enabled": 1, "priority": 1,
+				"trigger": "Lead temperature", "temperature": "Hot", "reason_label": "V111 hot lead", "action_assign": 1,
+				"action_pause_ai": 1}).insert(ignore_permissions=True)
+		frappe.db.set_value("Titan Escalation Rule", rule, "enabled", 1)
+		self.addCleanup(lambda: frappe.db.set_value("Titan Escalation Rule", rule, "enabled", 0))
+		l = self.lead("ArchHot", owner=self.sales)
+		todo = {"reference_type": "CRM Lead", "reference_name": l, "status": "Open"}
+		todos = frappe.db.count("ToDo", todo)
+		frappe.db.set_value("CRM Lead", l, {"titan_archived": 1, "titan_ai_status": "Paused", "lead_temperature": "Warm"})
+		doc = frappe.get_doc("CRM Lead", l)
+		doc.lead_temperature = "Hot"
+		doc.save(ignore_permissions=True)
+		self.assertIsNone(escalation.apply_rules_for_temperature(l, "Hot"))
+		self.assertIs(escalation.apply_escalation(l, "Anything"), escalation.SKIPPED_ARCHIVED)
+		self.assertEqual(frappe.db.get_value("CRM Lead", l, ["titan_escalation_reason", "titan_ai_status"]), (None, "Paused"))
+		self.assertFalse(self.events(l, "Escalated"))
+		self.assertEqual(frappe.db.count("ToDo", todo), todos)
 		frappe.set_user(self.sales)
-		c = dispatch.send_document(l, "Invoice", f.file_url, "Email", "Invoice 778 attached")
+		self.assertRaisesRegex(frappe.ValidationError, "restore it before escalating", desk.escalate_lead, l, "V111 hot lead")
 		frappe.set_user("Administrator")
-		self.track_files()
-		frappe.local.outgoing_email_account = {}
-		ev = self.events(l, "Document sent")[-1].data
-		comm = frappe.get_doc("Communication", ev["communication"])
-		self.assertEqual((comm.sent_or_received, comm.has_attachment, comm.reference_name), ("Sent", 1, l))
-		self.assertIn("Invoice 778 attached", comm.content)
-		self.assertTrue(frappe.db.exists("File", {"attached_to_doctype": "Communication", "attached_to_name": comm.name,
-			"file_url": f.file_url}))
-		self.assertTrue(c["documents"]["items"][2]["sent_on"])
-		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_invoice_sent_on"))
+		# a lead that isn't archived is still escalated by the same rule
+		n = self.lead("LiveHot", owner=self.sales)
+		self.assertEqual(escalation.apply_rules_for_temperature(n, "Hot"), rule)
+		self.assertEqual(frappe.db.get_value("CRM Lead", n, "titan_escalation_reason"), "V111 hot lead")
+
+	def test_parse_minutes_refuses_nan_inf_and_huge(self):
+		for bad in ("nan", "NaN", "inf", "-inf", "Infinity", "1e400", "43201", 43201, 1e9, float("nan"), "1.5", "ten", "-1"):
+			self.assertRaises(frappe.ValidationError, desk.parse_minutes, bad)
+		self.assertEqual(desk.parse_minutes("43200"), 60 * 24 * 30)
+		self.assertEqual(desk.parse_minutes(" 15 "), 15)
+		self.assertIsNone(desk.parse_minutes(""))
+
+	def test_send_now_email_is_recorded_as_the_person_pressing_it(self):
+		ensure_email_account(self)
+		l = self.lead("SendNowMail", email=f"v111.now.{rnd()}@example.com")
+		frappe.set_user(self.ff)
+		a = desk.create_approval(l, "Automation email", channel="Email")["name"]
+		desk.decide_approval(a, "Approved", send_delay_minutes=30)
+		b = desk.create_approval(l, "Person email", channel="Email")["name"]
+		frappe.set_user(self.manager)
+		desk.decide_approval(b, "Approved", send_delay_minutes=30)
+		frappe.set_user(self.manager2)
+		desk.send_scheduled_now(a)
+		desk.send_scheduled_now(b)
+		frappe.set_user("Administrator")
+		owners = {frappe.utils.strip_html(c.content).strip(): c.owner for c in frappe.get_all("Communication",
+			filters={"reference_doctype": "CRM Lead", "reference_name": l, "sent_or_received": "Sent"}, fields=["content", "owner"])}
+		self.assertEqual(owners, {"Automation email": self.manager2, "Person email": self.manager2})
+		self.assertEqual(frappe.db.get_value(APPROVAL, a, "status"), "Sent")
+
 
 
 # ==================================================================== 4. repeat buyer
@@ -1064,7 +1372,7 @@ class TestV111ReviewFixes(V111Base):
 			self.assertIn(d, [r["name"] for r in today["documents_owed"]["leads"]])
 			self.assertNotIn(done, [r["name"] for r in today["documents_owed"]["leads"]])
 			card_calls = [c for c in calls if c[1].get("limit") == 0]
-			self.assertEqual(len(card_calls), 2, "both cards read their leads with no limit")
+			self.assertEqual(len(card_calls), 3, "both cards read their leads with no limit (documents: owed, and receipt not confirmed)")
 			flat = json.dumps([c[0] for c in card_calls] + [c[1].get("or_filters") for c in card_calls], default=str)
 			self.assertIn("titan_quote_sent_on", flat)
 			self.assertIn("titan_mtc_sent_on", flat)
@@ -1096,28 +1404,6 @@ class TestV111ReviewFixes(V111Base):
 		row = desk.decide_approval(a, "Approved")
 		self.assertEqual(row["status"], "Scheduled")
 		self.assertEqual(self.outgoing(l), [])
-
-	# ---------------------------------------------------------------- 5. a held document released as a template
-	def test_held_document_released_as_template_is_not_marked_sent(self):
-		tpl = make_template("v111_doc_tpl", "Hello {{1}}, your documents are on the way")
-		self.settings(template_purposes=[{"purpose": "Follow-up", "template": tpl, "placeholder_map": json.dumps({"1": "first_name"})}])
-		l = self.windowed_lead(owner=self.sales)
-		f = Dispatchy.upload(self, l, self.ff)
-		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
-		calls, patched = self.meta_calls()
-		with patched:
-			frappe.set_user(self.ff)
-			dispatch.send_document(l, "MTC", f.file_url, "WhatsApp", "MTC 1")
-			frappe.set_user("Administrator")
-			m = self.outgoing(l)[-1]
-			a = frappe.db.get_value(APPROVAL, {"held_message": m.name}, "name")
-			frappe.set_user(self.manager)
-			row = desk.decide_approval(a, "Approved", template=tpl)
-		frappe.set_user("Administrator")
-		self.track_files()
-		self.assertEqual(row["status"], "Sent")
-		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_mtc_sent_on"), "a template went out, not the MTC")
-		self.assertIsNone(dispatch.mark_held_document_sent(m.name))
 
 	# ---------------------------------------------------------------- 6. retention and the template before scheduling
 	def test_retention_keeps_scheduled_and_template_before_is_stored(self):
@@ -1201,70 +1487,5 @@ class TestV111ReviewFixes(V111Base):
 		self.assertEqual(frappe.db.get_value("CRM Lead", n, ["titan_repeat_buyer", "titan_repeat_buyer_manual"]), (1, 1))
 		u = self.lead("Unticked")
 		self.assertEqual(frappe.db.get_value("CRM Lead", u, ["titan_repeat_buyer", "titan_repeat_buyer_manual"]), (0, 0))
-
-	# ---------------------------------------------------------------- 11. the public copy
-	def public_copies(self, lead):
-		return frappe.get_all("File", filters={"attached_to_doctype": "CRM Lead", "attached_to_name": lead, "is_private": 0},
-			fields=["name", "file_name", "file_url"])
-
-	def test_public_copy_random_name_and_only_when_sent(self):
-		l = self.lead("PubOut", owner=self.sales)
-		f = Dispatchy.upload(self, l, self.sales, name="v111-pub.pdf")
-		frappe.set_user(self.sales)
-		self.assertRaises(frappe.ValidationError, dispatch.send_document, l, "MTC", f.file_url, "WhatsApp")
-		frappe.set_user("Administrator")
-		self.assertEqual(self.public_copies(l), [], "a refused send leaves no public copy")
-		self.incoming(l, "Send the MTC")
-		calls, patched = self.meta_calls()
-		with patched:
-			frappe.set_user(self.sales)
-			dispatch.send_document(l, "MTC", f.file_url, "WhatsApp")
-		frappe.set_user("Administrator")
-		self.track_files()
-		copies = self.public_copies(l)
-		self.assertEqual(len(copies), 1)
-		self.assertRegex(copies[0].file_name, r"^v111-pub-[0-9a-f]{16}")
-		self.assertTrue(calls[0]["document"]["link"].endswith(copies[0].file_url))
-
-	def test_held_document_gets_its_public_copy_at_release(self):
-		l = self.windowed_lead(owner=self.sales)
-		f = Dispatchy.upload(self, l, self.ff, name="v111-held.pdf")
-		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
-		calls, patched = self.meta_calls()
-		with patched:
-			frappe.set_user(self.ff)
-			dispatch.send_document(l, "Invoice", f.file_url, "WhatsApp", "Invoice 9")
-			frappe.set_user("Administrator")
-			self.assertEqual(self.public_copies(l), [], "held: no public copy yet")
-			m = self.outgoing(l)[-1]
-			self.assertEqual((m.status, m.attach), ("Held", f.file_url))
-			a = frappe.db.get_value(APPROVAL, {"held_message": m.name}, "name")
-			frappe.set_user(self.manager)
-			self.assertEqual(desk.decide_approval(a, "Approved")["status"], "Sent")
-		frappe.set_user("Administrator")
-		self.track_files()
-		copies = self.public_copies(l)
-		self.assertEqual(len(copies), 1)
-		self.assertTrue(calls[0]["document"]["link"].endswith(copies[0].file_url))
-		self.assertEqual(frappe.db.get_value(WA, m.name, "attach"), copies[0].file_url)
-		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_invoice_sent_on"))
-
-	def test_public_uploads_restricted_gives_a_clear_message(self):
-		from frappe.core.doctype.system_settings.system_settings import get_system_settings as real
-		l = self.windowed_lead(owner=self.sales)
-		f = Dispatchy.upload(self, l, self.sales, name="v111-restricted.pdf")
-
-		def restricted(key):
-			return 1 if key == "only_allow_system_managers_to_upload_public_files" else real(key)
-		calls, patched = self.meta_calls()
-		with patched, patch("frappe.get_system_settings", restricted):
-			frappe.set_user(self.sales)
-			self.assertRaisesRegex(frappe.PermissionError, "System Managers", dispatch.send_document, l, "LR", f.file_url, "WhatsApp")
-		frappe.set_user("Administrator")
-		self.assertEqual(calls, [])
-		self.assertEqual(self.public_copies(l), [])
-		self.assertEqual(self.outgoing(l), [])
-		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
-
 
 Dispatchy = TestV111Dispatch  # its upload helper, reused above

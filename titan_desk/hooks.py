@@ -28,6 +28,8 @@ scheduler_events = {
 		"*/15 * * * *": ["titan_desk.zoho.scheduled_pull", "titan_desk.followups.run"],
 		# 1.1.1: managers notified when an escalation passes the response target; replies scheduled to send later
 		"* * * * *": ["titan_desk.escalation.notify_managers", "titan_desk.desk.run_scheduled_sends"],
+		# 1.1.1 (3): WhatsApp reminders to confirm receipt of emailed documents (business-day based)
+		"0 * * * *": ["titan_desk.dispatch.send_document_reminders"],
 	},
 }
 
