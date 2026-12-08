@@ -61,7 +61,10 @@ def end_escalation(lead, how, ai_status="Active"):
 	"""1.1.0 (B3, BR3): the one way an escalation ends: Mark handled, Resume AI, a manual reply with
 	"AI keeps handling this lead", Archive (ai_status="Stopped") or an ignored message.
 	Clears the reason, sets the AI status and logs "Escalation ended (how)" with who did it."""
-	cur = frappe.db.get_value("CRM Lead", lead, ["titan_escalation_reason", "titan_ai_status"], as_dict=True) or {}
+	cur = frappe.db.get_value("CRM Lead", lead, ["titan_escalation_reason", "titan_ai_status", "titan_archived"], as_dict=True) or {}
+	if ai_status == "Active" and cur.get("titan_archived"):
+		# BR10 / owner (7 Dec 2026): an archived lead's AI is never made Active; it stays on hold until restored.
+		ai_status = "Paused"
 	values = {"titan_escalation_reason": None}
 	if ai_status:
 		values["titan_ai_status"] = ai_status

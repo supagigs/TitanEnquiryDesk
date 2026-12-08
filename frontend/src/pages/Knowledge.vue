@@ -80,7 +80,7 @@
             </button>
           </div>
         </div>
-        <div ref="detEl" class="card pad kb-det" tabindex="-1" aria-label="Item details">
+        <div ref="detEl" class="card pad kb-det" role="region" tabindex="-1" aria-label="Item details">
           <div v-if="!sel && !selLoading" class="empty">Choose an item to see its catalogue fields, specs, prices, stock and notes.</div>
           <div v-else-if="selLoading" class="skel"></div>
           <template v-else>
@@ -139,7 +139,7 @@
           </button>
         </div>
       </div>
-      <div ref="eDetEl" class="card pad kb-det kb-edet" tabindex="-1" :aria-label="`${typeName} details`">
+      <div ref="eDetEl" class="card pad kb-det kb-edet" role="region" tabindex="-1" :aria-label="`${typeName} details`">
         <div v-if="eLoading && !entries.length" class="skel"></div>
         <div v-else-if="!eCur" class="empty">{{ shownEntries.length ? 'Choose an entry to see it in full.' : 'Nothing to show here yet.' }}</div>
         <template v-else>

@@ -13,12 +13,22 @@ import hmac
 import frappe
 
 
+SECRET_UNREADABLE = object()
+
+
 def app_secret():
-	try:
-		return frappe.utils.password.get_decrypted_password("Titan Desk Settings", "Titan Desk Settings", "meta_app_secret",
-			raise_exception=False) or ""
-	except Exception:
+	"""The Meta app secret, "" when none is stored, or SECRET_UNREADABLE when one is stored but can't be decrypted
+	(e.g. a site restored with another encryption key): then the webhook refuses posts rather than switching the check off."""
+	stored = frappe.db.exists("__Auth", {"doctype": "Titan Desk Settings", "name": "Titan Desk Settings",
+		"fieldname": "meta_app_secret"})
+	if not stored:
 		return ""
+	try:
+		secret = frappe.utils.password.get_decrypted_password("Titan Desk Settings", "Titan Desk Settings", "meta_app_secret",
+			raise_exception=False)
+	except Exception:
+		secret = None
+	return secret or SECRET_UNREADABLE  # undecryptable: refuse, don't fall back to "not set up"
 
 
 def signature_ok(body, header, secret):
@@ -34,9 +44,11 @@ def webhook():
 
 	if frappe.request.method != "GET":
 		secret = app_secret()
-		if secret and not signature_ok(frappe.request.get_data(), frappe.get_request_header("X-Hub-Signature-256"), secret):
+		if secret is SECRET_UNREADABLE or (secret and not signature_ok(frappe.request.get_data(),
+				frappe.get_request_header("X-Hub-Signature-256"), secret)):
 			frappe.local.response.http_status_code = 401
-			frappe.log_error(title="Titan Desk: WhatsApp webhook with a missing or wrong signature refused",
-				message=f"From {frappe.local.request_ip}. Nothing was recorded.")
+			# Logged to the app log, not the Error Log, so refused posts can't flood it.
+			frappe.logger("titan_desk").warning("WhatsApp webhook post refused (%s) from %s; nothing was recorded.",
+				"secret undecryptable" if secret is SECRET_UNREADABLE else "missing or wrong signature", frappe.local.request_ip)
 			return {"ok": False}
 	return upstream.webhook()

@@ -697,7 +697,8 @@ class TestV110A(IntegrationTestCase):
 		frappe.db.set_value("Titan Reply Approval", a, {"status": "Failed", "reject_reason": "Meta error"})
 		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Rejected", "")
 		r = desk.decide_approval(a, "Rejected", "Customer called instead")
-		self.assertEqual((r["status"], r["reject_reason"]), ("Rejected", "Customer called instead"))
+		# the failure reason is kept alongside the dismissal reason
+		self.assertEqual((r["status"], r["reject_reason"]), ("Rejected", "Customer called instead (dismissed after a failed send: Meta error)"))
 		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
 		self.assertRaises(frappe.ValidationError, desk.decide_approval, a, "Approved")
 
@@ -1764,6 +1765,81 @@ class TestV110A(IntegrationTestCase):
 		self.assertTrue(msg.message_id.startswith("sim-"))
 		self.assertEqual(applied, [(n.name, "CRM Lead", l)])
 		self.assertEqual(frappe.db.get_value("CRM Lead", l, "job_title"), "Notified v110a")
+
+
+class TestV110EmailReplyCommunication(IntegrationTestCase):
+	"""Review, 8 Dec 2026: Titan's own email replies (Inbox reply and approved email reply) are recorded as a sent
+	Communication on the lead, so get_conversation and FlowForge's get_history show them; the email is still queued."""
+
+	ACCOUNT = "V110A Email Out"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.manager = make_user("v110a.mailmgr@example.com", ["Titan Sales Manager"])
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_single_value("Titan Desk Settings", "supervised_mode", 0)
+		if not frappe.db.exists("Email Account", self.ACCOUNT):
+			# Written directly: inserting an outgoing account would try to log in to the SMTP server.
+			acc = frappe.new_doc("Email Account")
+			acc.update({"email_account_name": self.ACCOUNT, "email_id": "desk-out@titan.example", "enable_outgoing": 1,
+				"default_outgoing": 1, "smtp_server": "smtp.invalid", "smtp_port": 587, "awaiting_password": 0})
+			acc.name = self.ACCOUNT
+			acc.db_insert()
+		self.addCleanup(self.cleanup)
+		frappe.local.outgoing_email_account = {}
+
+	def cleanup(self):
+		frappe.set_user("Administrator")
+		frappe.db.delete("Email Queue", {"reference_doctype": "CRM Lead", "sender": ["like", "%desk-out@titan.example%"]})
+		frappe.db.delete("Email Account", self.ACCOUNT)
+		frappe.local.outgoing_email_account = {}
+
+	def lead(self, label):
+		return frappe.get_doc({"doctype": "CRM Lead", "first_name": f"V110A Mail {label}", "organization": f"V110A Mail {label} Co",
+			"email": f"v110a.mail.{label.lower()}.{random.randint(10000, 99999)}@example.com"}).insert(ignore_permissions=True).name
+
+	def assert_one_sent_email(self, lead, text):
+		comms = frappe.get_all("Communication", filters={"reference_doctype": "CRM Lead", "reference_name": lead},
+			fields=["name", "communication_medium", "sent_or_received", "recipients", "content", "sender"])
+		self.assertEqual(len(comms), 1)
+		c = comms[0]
+		self.assertEqual((c.communication_medium, c.sent_or_received, c.content), ("Email", "Sent", text))
+		self.assertEqual(c.recipients, frappe.db.get_value("CRM Lead", lead, "email"))
+		self.assertEqual(c.sender, "desk-out@titan.example")  # From: the outgoing account, as frappe.sendmail used
+		# Still queued for sending, linked to the Communication.
+		self.assertTrue(frappe.db.exists("Email Queue", {"communication": c.name, "reference_doctype": "CRM Lead", "reference_name": lead}))
+		hist = [r for r in desk.get_history(lead) if r["channel"] == "Email"]
+		self.assertEqual([(r["name"], r["direction"], r["text"]) for r in hist], [(c.name, "out", text)])
+		conv = [m for m in desk.get_conversation(lead)["messages"] if m["channel"] == "Email"]
+		self.assertEqual([(m["name"], m["out"]) for m in conv], [(c.name, True)])
+
+	def test_desk_email_reply_creates_communication(self):
+		l = self.lead("Reply")
+		frappe.set_user(self.manager)
+		desk.send_reply(l, text="Thanks, the quote follows today.", channel="Email", subject="Your enquiry")
+		self.assert_one_sent_email(l, "Thanks, the quote follows today.")
+
+	def test_approved_email_reply_creates_communication(self):
+		l = self.lead("Approval")
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "Please find the details attached.", "Email")
+		r = desk.decide_approval(a["name"], "Approved")
+		self.assertEqual(r["status"], "Sent")
+		self.assert_one_sent_email(l, "Please find the details attached.")
+
+	def test_approved_email_reply_send_failure_marks_failed_and_records_nothing(self):
+		from unittest.mock import patch as mpatch
+		l = self.lead("Fail")
+		frappe.set_user(self.manager)
+		a = desk.create_approval(l, "This one fails.", "Email")
+		with mpatch("frappe.sendmail", side_effect=frappe.OutgoingEmailError("SMTP down")):
+			r = desk.decide_approval(a["name"], "Approved")
+		self.assertEqual(r["status"], "Failed")
+		self.assertIn("SMTP down", r["reject_reason"])
+		self.assertFalse(frappe.get_all("Communication", filters={"reference_doctype": "CRM Lead", "reference_name": l}))
 
 
 class TestV110FollowupPurposePatch(IntegrationTestCase):

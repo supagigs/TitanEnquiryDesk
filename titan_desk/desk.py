@@ -542,6 +542,21 @@ def _insert_whatsapp(lead, text=None, template=None, incoming=False, body_param=
 	return doc.name
 
 
+def _email_lead(lead, email, subject, text):
+	"""Email the lead as a sent Communication linked to it (review, 8 Dec 2026), so the Inbox (get_conversation) and
+	FlowForge (get_history) show Titan's own email replies; the email is queued as before (Email Queue, not sent now).
+	From is what frappe.sendmail used: the outgoing account for CRM Lead (else the default one), "Account name <address>";
+	no account raises the same OutgoingEmailError. The internal _make is used, not make(): make() adds a System User and
+	CRM Lead "email" permission check that would newly refuse callers already checked here (require_lead_access /
+	approval access), e.g. Titan Desk Admin (email off in its Custom DocPerm), the role the FlowForge API user holds."""
+	from frappe.core.doctype.communication.email import _make
+	from frappe.email.doctype.email_account.email_account import EmailAccount
+	account = EmailAccount.find_outgoing(match_by_doctype="CRM Lead", _raise_error=True)
+	return _make(doctype="CRM Lead", name=lead, recipients=[email], subject=subject, content=text,
+		sender=account.default_sender, communication_medium="Email", sent_or_received="Sent", send_email=1, now=False,
+		add_signature=False)
+
+
 @frappe.whitelist(methods=["POST"])
 def send_reply(lead, text=None, channel="WhatsApp", template=None, subject=None, keep_ai=None):
 	"""A person's reply from the Inbox. keep_ai (B4, BR4): truthy keeps (or makes) the AI Active and ends an
@@ -560,8 +575,7 @@ def send_reply(lead, text=None, channel="WhatsApp", template=None, subject=None,
 		email = frappe.db.get_value("CRM Lead", lead, "email")
 		if not email:
 			frappe.throw("This lead has no email address.")
-		frappe.sendmail(recipients=[email], subject=subject or "Your enquiry with Titan Steel & Engineers", content=text,
-			reference_doctype="CRM Lead", reference_name=lead, now=False)
+		_email_lead(lead, email, subject or "Your enquiry with Titan Steel & Engineers", text)
 	else:
 		if not template and not in_session_window(lead):
 			frappe.throw("More than 24 hours since the customer's last message: WhatsApp only allows an approved template now.")
@@ -1166,6 +1180,9 @@ def _save_approval(doc):
 
 def _reject(doc, reason):
 	"""B1, BR2: the reason stays on the approval and in a "Reply rejected" event. The lead is never touched."""
+	if doc.status == "Failed" and doc.reject_reason:
+		# Dismissing a failed send keeps why it failed (the Error Log is kept too).
+		reason = f"{reason} (dismissed after a failed send: {doc.reject_reason})"[:1000]
 	doc.update({"status": "Rejected", "decided_by": frappe.session.user, "decided_on": now_datetime(), "reject_reason": reason})
 	_save_approval(doc)
 	if doc.held_message and frappe.db.get_value(WA, doc.held_message, "status") == HELD:
@@ -1276,8 +1293,7 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 			email = frappe.db.get_value("CRM Lead", doc.lead, "email")
 			if not email:
 				frappe.throw("This lead has no email address.")
-			frappe.sendmail(recipients=[email], subject="Your enquiry with Titan Steel & Engineers", content=send_text,
-				reference_doctype="CRM Lead", reference_name=doc.lead)
+			_email_lead(doc.lead, email, "Your enquiry with Titan Steel & Engineers", send_text)
 			doc.sent_text = send_text
 		sent = True
 	except Exception as e:
@@ -1523,9 +1539,10 @@ def _status_templates():
 
 # ---------------------------------------------------------------- Getting started
 def _meta_secret_set():
-	from titan_desk.webhook import app_secret
+	from titan_desk.webhook import SECRET_UNREADABLE, app_secret
 
-	return bool(app_secret())
+	secret = app_secret()
+	return bool(secret) and secret is not SECRET_UNREADABLE
 
 
 @frappe.whitelist()

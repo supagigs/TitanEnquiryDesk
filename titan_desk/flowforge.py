@@ -18,10 +18,10 @@ MAPPING = {
 	"workflow": {"doctype": "FF Workflow", "id": "name", "name": "workflow_name", "trigger": "_trigger", "enabled": "_enabled",
 		"fields": ["name", "workflow_name", "status", "graph"], "filters": {}},
 	"run": {"doctype": "FF Execution", "workflow": "workflow", "at": "_at", "status": "status",
-		"fields": ["name", "workflow", "status", "started_at", "creation"],
+		"fields": ["name", "workflow", "status", "started_at", "creation"], "filters": {"is_test": 0},  # test runs left out
 		"success": ["Succeeded", "Succeeded with warnings"],
-		# Queued, running and waiting runs are neither a success nor a failure yet
-		"pending": ["Queued", "Running", "Waiting", "Waiting for approval"],
+		# Queued, running and waiting runs are neither a success nor a failure yet; a cancelled run is neither either
+		"pending": ["Queued", "Running", "Waiting", "Waiting for approval", "Cancelled"],
 		"link": "/flowforge/executions?run={name}"},
 }
 
@@ -93,13 +93,13 @@ def _read(mapping):
 		w["_enabled"] = w.get("status") == "Active"
 	ids = [w.get(wf["id"]) for w in workflows]
 	since = add_days(now_datetime(), -7)
-	runs = frappe.get_all(rn["doctype"], filters={rn["workflow"]: ["in", ids], "creation": [">=", since]}, fields=rn["fields"],
+	runs = frappe.get_all(rn["doctype"], filters={**(rn.get("filters") or {}), rn["workflow"]: ["in", ids], "creation": [">=", since]}, fields=rn["fields"],
 		order_by="creation desc", limit=5000) if ids else []
 	# the last run of each workflow, even if it is older than 7 days
 	have = {r.workflow for r in runs}
 	for wid in ids:
 		if wid not in have:
-			runs += frappe.get_all(rn["doctype"], filters={rn["workflow"]: wid}, fields=rn["fields"], order_by="creation desc", limit=1)
+			runs += frappe.get_all(rn["doctype"], filters={**(rn.get("filters") or {}), rn["workflow"]: wid}, fields=rn["fields"], order_by="creation desc", limit=1)
 	for r in runs:
 		r["_at"] = r.get("started_at") or r.get("creation")
 	return workflows, runs

@@ -866,4 +866,144 @@ class TestV110WebhookSignature(IntegrationTestCase):
 			["titan_desk.webhook.webhook"])
 		frappe.set_user("Administrator")
 		steps = {s["key"]: s for s in desk.get_setup_progress()["steps"]}
-		self.assertEqual(steps["webhook"]["done"], bool(__import__("titan_desk.webhook", fromlist=["x"]).app_secret()))
+		self.assertEqual(steps["webhook"]["done"], desk._meta_secret_set())
+
+	# Review, 8 Dec 2026: webhook() itself, with a fake request and frappe_whatsapp's webhook patched.
+	BODY = b'{"object": "whatsapp_business_account", "entry": []}'
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self._had_request = hasattr(frappe.local, "request")
+		self._old_request = getattr(frappe.local, "request", None)
+		self._old_ip = getattr(frappe.local, "request_ip", None)
+		self._old_status = frappe.local.response.get("http_status_code")
+		# Keep a secret the site already has (its encrypted row, never decrypted) and put it back afterwards.
+		self._saved_auth = frappe.db.sql("""select `password`, `encrypted` from `__Auth` where doctype='Titan Desk Settings'
+			and name='Titan Desk Settings' and fieldname='meta_app_secret'""", as_dict=True)
+		self.clear_secret()
+
+	def tearDown(self):
+		self.clear_secret()
+		for row in self._saved_auth:
+			frappe.db.sql("""insert into `__Auth` (doctype, name, fieldname, `password`, `encrypted`)
+				values ('Titan Desk Settings', 'Titan Desk Settings', 'meta_app_secret', %s, %s)""", (row.password, row.encrypted))
+		if self._had_request:
+			frappe.local.request = self._old_request
+		elif hasattr(frappe.local, "request"):
+			del frappe.local.request
+		frappe.local.request_ip = self._old_ip
+		frappe.local.response.pop("http_status_code", None)
+		if self._old_status is not None:
+			frappe.local.response.http_status_code = self._old_status
+
+	def clear_secret(self):
+		from frappe.utils.password import remove_encrypted_password
+		remove_encrypted_password("Titan Desk Settings", "Titan Desk Settings", "meta_app_secret")
+
+	def set_secret(self):
+		from frappe.utils.password import set_encrypted_password
+		set_encrypted_password("Titan Desk Settings", "Titan Desk Settings", "s3cret", "meta_app_secret")
+
+	def post(self, signature=None, method="POST", body=None):
+		"""Call titan_desk.webhook.webhook() as a request; returns (result, upstream mock, status code)."""
+		from unittest.mock import MagicMock, patch as mpatch
+
+		from titan_desk import webhook
+		body = self.BODY if body is None else body
+		headers = {"X-Hub-Signature-256": signature} if signature else {}
+		frappe.local.request = MagicMock(method=method, headers=headers)
+		frappe.local.request.get_data.return_value = body
+		frappe.local.request_ip = "203.0.113.9"
+		frappe.local.response.pop("http_status_code", None)
+		with mpatch("frappe_whatsapp.utils.webhook.webhook", return_value="upstream") as upstream:
+			result = webhook.webhook()
+		return result, upstream, frappe.local.response.get("http_status_code")
+
+	def good_signature(self, body=None):
+		import hashlib
+		import hmac
+		return "sha256=" + hmac.new(b"s3cret", self.BODY if body is None else body, hashlib.sha256).hexdigest()
+
+	def assert_refused(self, result, upstream, status):
+		self.assertEqual(result, {"ok": False})
+		self.assertEqual(status, 401)
+		upstream.assert_not_called()
+
+	def assert_passed(self, result, upstream, status):
+		self.assertEqual(result, "upstream")
+		upstream.assert_called_once_with()
+		self.assertNotEqual(status, 401)
+
+	def test_webhook_no_secret_lets_posts_through(self):
+		self.assert_passed(*self.post())  # unsigned
+		self.assert_passed(*self.post(signature="sha256=whatever"))
+
+	def test_webhook_secret_refuses_missing_or_wrong_signature(self):
+		self.set_secret()
+		errors = frappe.db.count("Error Log")
+		self.assert_refused(*self.post())  # no signature
+		self.assert_refused(*self.post(signature="sha256=" + "0" * 64))  # wrong
+		self.assert_refused(*self.post(signature=self.good_signature(b"other body")))  # signature of another body
+		self.assert_refused(*self.post(signature=self.good_signature().replace("sha256=", "sha1=")))  # wrong scheme
+		# Refused posts go to the app log, not the Error Log.
+		self.assertEqual(frappe.db.count("Error Log"), errors)
+
+	def test_webhook_valid_signature_passes(self):
+		self.set_secret()
+		self.assert_passed(*self.post(signature=self.good_signature()))
+
+	def test_webhook_get_passes_without_signature(self):
+		self.set_secret()
+		self.assert_passed(*self.post(method="GET"))
+
+	def test_webhook_undecryptable_secret_refuses(self):
+		from unittest.mock import patch as mpatch
+		self.set_secret()
+		self.assertTrue(frappe.db.exists("__Auth", {"doctype": "Titan Desk Settings", "name": "Titan Desk Settings",
+			"fieldname": "meta_app_secret"}))
+		target = "frappe.utils.password.get_decrypted_password"
+		for how in ({"side_effect": frappe.AuthenticationError("Encryption key is invalid")}, {"return_value": None}):
+			with mpatch(target, **how):
+				# Even a signature made with the real secret is refused: the stored secret can't be read.
+				self.assert_refused(*self.post(signature=self.good_signature()))
+				self.assert_refused(*self.post())
+			with mpatch(target, **how):
+				self.assert_passed(*self.post(method="GET"))
+
+
+class TestV110ReviewFixes(IntegrationTestCase):
+	"""Fixes from the review of 8 Dec 2026."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.l = frappe.get_doc({"doctype": "CRM Lead", "first_name": "V110 review fix", "titan_ai_status": "Active"}).insert(ignore_permissions=True).name
+
+	def test_archived_lead_ai_never_made_active(self):
+		from titan_desk.escalation import end_escalation
+		leads.archive_lead(self.l)
+		set_lead(self.l, {"titan_ai_status": "Paused (escalated)", "titan_escalation_reason": "Asked for price"})
+		end_escalation(self.l, "Message ignored", ai_status="Active")
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, ["titan_archived", "titan_ai_status", "titan_escalation_reason"]), (1, "Paused", None))
+
+	def test_restore_keeps_a_hold_set_while_archived(self):
+		leads.archive_lead(self.l)  # Active -> Stopped
+		set_lead(self.l, {"titan_ai_status": "Paused (human)"})  # someone took it over while archived
+		leads.restore_lead(self.l)
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, ["titan_archived", "titan_ai_status"]), (0, "Paused (human)"))
+		leads.archive_lead(self.l)
+		leads.restore_lead(self.l)  # nothing changed while archived: back to what it was before
+		self.assertEqual(frappe.db.get_value("CRM Lead", self.l, "titan_ai_status"), "Paused (human)")
+
+	def test_followup_patch_does_not_revalidate_settings(self):
+		from unittest.mock import patch as mpatch
+		from titan_desk.patches import seed_followup_template_purpose as seed
+		from titan_desk.tests.test_v110_a import make_template
+		tpl = make_template("v110b_patch_noval", "Hi {{1}}")
+		frappe.db.delete("Titan Template Purpose", {"parent": "Titan Desk Settings"})
+		frappe.db.set_single_value("Titan Desk Settings", "followup_template", tpl)
+		frappe.clear_document_cache("Titan Desk Settings", "Titan Desk Settings")
+		boom = mpatch("titan_desk.titan_desk.doctype.titan_desk_settings.titan_desk_settings.TitanDeskSettings.validate",
+			side_effect=frappe.ValidationError("leftover data"))
+		with boom:
+			seed.execute()
+		self.assertEqual(frappe.get_all("Titan Template Purpose", filters={"parent": "Titan Desk Settings", "purpose": "Follow-up"}, pluck="template"), [tpl])

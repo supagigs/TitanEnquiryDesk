@@ -38,7 +38,7 @@ From 1.1.0:
 - **FlowForge API user:** changes made by this user are logged as *Automation* in the lead's activity; everyone else as *Person*. Give the user the Titan Desk Admin role.
 - **Company website / Company email:** available to template placeholders and FlowForge.
 - **Escalations → Managers to notify:** only users with the Titan Sales Manager role (checked on save). Empty means every Titan Sales Manager. FlowForge notifies them when the salesperson hasn't replied within the response target.
-- **Meta app secret** (encrypted): from the Meta app (App settings → Basic). Once set, the WhatsApp webhook refuses any post without Meta's valid signature (fake customer messages or delivery statuses). Until it is set, posts come in as before and the WhatsApp page and Get started show a warning. Enter it right after deploying.
+- **Meta app secret** (encrypted): from the Meta app (App settings → Basic). Once set, the WhatsApp webhook refuses any post without Meta's valid signature (fake customer messages or delivery statuses). Until it is set, posts come in as before and the WhatsApp page and Get started show a warning. Enter it right after deploying. If a stored secret can't be read (for example after restoring the site with another encryption key), posts are refused until it is entered again; refused posts are written to the app log, not the Error Log.
 - **WhatsApp Account for simulated messages:** used for simulated incoming messages.
 - **Templates by purpose:** set from the desk's WhatsApp page (one template per purpose, placeholder mapping).
 - **Test phone numbers** (one per line, with country code): leads from these numbers become test leads, visible only to Titan Desk Admins (also in Frappe CRM's own lists).
