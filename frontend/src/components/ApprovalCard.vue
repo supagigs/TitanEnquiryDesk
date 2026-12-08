@@ -53,6 +53,12 @@
 
     <template v-else>
       <div v-if="failed" class="ap-note bad" role="note"><span aria-hidden="true">⛔</span><span><b>Not sent.</b> {{ a.reject_reason || 'The send failed.' }}<span v-if="a.decided_by" class="mut"> · {{ a.decided_by }}{{ a.decided_on ? ' · ' + ago(a.decided_on) : '' }}</span></span></div>
+      <!-- 1.1.1: FlowForge put a send time on the draft: approving without choosing a time schedules it -->
+      <div v-if="askedAt" class="ap-sched ap-asked">
+        <span class="ap-clock" aria-hidden="true">🕑</span>
+        <span><b>FlowForge asks to send at {{ whenLabel(askedAt) }}</b><span class="mut"> · approving schedules it for then</span></span>
+      </div>
+      <div v-if="askedWarning" class="ap-note warn" role="note"><span aria-hidden="true">⚠</span><span>{{ askedWarning }}</span></div>
       <div v-if="a.contains_price" class="ap-note warn" role="note"><span aria-hidden="true">⚠</span><span><b>Contains a price.</b> Check the figures before you send.</span></div>
 
       <div v-if="options.length" class="opts">
@@ -140,7 +146,7 @@
         </div>
       </form>
       <div v-else-if="!later" class="apb">
-        <button type="button" class="blk" :disabled="!canApprove" @click="approve">{{ busy ? 'Sending…' : failed ? 'Try again' : useTemplate ? 'Send template' : 'Approve & send' }}</button>
+        <button type="button" class="blk" :disabled="!canApprove" @click="approve">{{ busy ? (askedAt ? 'Scheduling…' : 'Sending…') : failed ? 'Try again' : askedAt ? 'Approve & schedule' : useTemplate ? 'Send template' : 'Approve & send' }}</button>
         <button v-if="canLater" type="button" :disabled="!canApprove" @click="openLater">Approve &amp; send later</button>
         <button type="button" :disabled="!!busy" @click="startReject">{{ failed ? 'Dismiss' : options.length > 1 ? 'Reject all options' : 'Reject' }}</button>
       </div>
@@ -278,6 +284,24 @@ const windowWarning = computed(() => {
     : `The WhatsApp window closes at ${hhmm(close)}: it will be sent at ${hhmm(fwd)} instead`
 })
 const canSchedule = computed(() => canApprove.value && !!laterTarget.value && !laterError.value)
+// The draft's own send time (FlowForge's send_after), while it is still ahead: approving without a time schedules it.
+const cardNow = ref(Date.now())
+let cardT = null
+onMounted(() => { cardT = setInterval(() => (cardNow.value = Date.now()), 30000) })
+onUnmounted(() => clearInterval(cardT))
+const askedAt = computed(() => {
+  if (!pending.value || notification.value || !a.value.send_after) return null
+  const t = toDate(a.value.send_after)
+  return t && t.getTime() > cardNow.value ? t : null
+})
+const askedWarning = computed(() => {
+  const t = askedAt.value, close = windowCloses.value
+  if (!t || !close || useTemplate.value || t <= close) return ''
+  const fwd = new Date(close.getTime() - 10 * 60000)
+  return fwd.getTime() <= cardNow.value
+    ? `The WhatsApp window closes at ${hhmm(close)}: it will be sent right away instead`
+    : `The WhatsApp window closes at ${hhmm(close)}: it will be sent at ${hhmm(fwd)} instead`
+})
 function openLater() {
   if (!laterAt.value) laterAt.value = toLocalInput(new Date(Date.now() + 60 * 60000))
   later.value = true; err.value = ''
@@ -342,7 +366,14 @@ async function approve() {
       if (!failed.value) toast('Not sent. It is under Approvals › Failed, where you can try again.')
       emit('done', row); return
     }
-    toast((notification.value || useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`) + (canQuote.value && isQuote.value ? ' · marked as a quote' : ''))
+    // The toast follows what the server did: a draft with FlowForge's send time is Scheduled, not sent.
+    if (row?.status === 'Scheduled') {
+      toast(`Scheduled for ${whenLabel(row.send_after) || 'later'}${row.send_note ? '. ' + row.send_note : ''}`)
+    } else if (row?.status === 'Sent') {
+      toast((notification.value || useTemplate.value ? 'Template sent' : `${o?.label || 'Reply'} sent; the other options are closed`) + (row.send_note ? '. ' + row.send_note : '') + (canQuote.value && isQuote.value ? ' · marked as a quote' : ''))
+    } else {
+      toast(row?.status ? `Reply ${String(row.status).toLowerCase()}` : 'Done')
+    }
     emit('done', row)
   } catch (e) {
     err.value = e.message

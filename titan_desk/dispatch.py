@@ -40,20 +40,24 @@ def default_holiday_list():
 
 
 def holidays():
-	"""Non-business days: {"list": name or None, "dates": set of dates}. With no Holiday List, only Sundays are off
-	(Monday to Saturday, owner answer 8 Dec 2026)."""
+	"""Non-business days: {"list": name or None, "dates": set of dates, "from": date, "to": date}. With no Holiday List,
+	only Sundays are off (Monday to Saturday, owner answer 8 Dec 2026)."""
 	hl = default_holiday_list()
 	if not hl:
-		return {"list": None, "dates": None}
+		return {"list": None, "dates": None, "from": None, "to": None}
+	span = frappe.db.get_value("Holiday List", hl, ["from_date", "to_date"], as_dict=True) or {}
 	dates = {getdate(d) for d in frappe.get_all("Holiday", filters={"parent": hl, "parenttype": "Holiday List"},
 		pluck="holiday_date", limit=0)}
-	return {"list": hl, "dates": dates}
+	return {"list": hl, "dates": dates, "from": getdate(span.get("from_date")) if span.get("from_date") else None,
+		"to": getdate(span.get("to_date")) if span.get("to_date") else None}
 
 
 def is_business_day(day, hol=None):
+	"""A business day by the Holiday List; outside the list's From and To dates (it says nothing there) or with no list,
+	Monday to Saturday (review, 8 Dec 2026)."""
 	hol = hol if hol is not None else holidays()
 	day = getdate(day)
-	if hol.get("list"):
+	if hol.get("list") and (not hol.get("from") or day >= hol["from"]) and (not hol.get("to") or day <= hol["to"]):
 		return day not in hol["dates"]
 	return day.weekday() != SUNDAY
 
@@ -103,13 +107,32 @@ def due_labels(status, today=None):
 
 
 # ---------------------------------------------------------------- actions
+def _client_date(value):
+	"""A dispatch date from the desk ("YYYY-MM-DD"): None when empty; a clean ValidationError for anything else."""
+	import datetime as dt
+
+	if value in (None, "") or (isinstance(value, str) and not value.strip()):
+		return None
+	if isinstance(value, dt.date):
+		return value.date() if isinstance(value, dt.datetime) else value
+	text = str(value).strip()
+	try:
+		return dt.date.fromisoformat(text)
+	except ValueError:
+		pass
+	try:
+		return dt.datetime.fromisoformat(text).date()
+	except ValueError:
+		frappe.throw("The dispatch date isn't valid: use a date like 2026-12-09.", frappe.ValidationError, title="Invalid date")
+
+
 @frappe.whitelist(methods=["POST"])
 def set_dispatch_date(lead, date=None):
 	"""Set (or clear with an empty value) the lead's dispatch date; logged as "Dispatch set"."""
 	from titan_desk.desk import get_conversation
 
 	require_lead_access(lead)
-	new = getdate(date) if date else None
+	new = _client_date(date)
 	old = frappe.db.get_value("CRM Lead", lead, "titan_dispatch_date")
 	old = getdate(old) if old else None
 	if new != old:
@@ -140,17 +163,72 @@ def _file_for(lead, file_url):
 	return f
 
 
+PUBLIC_UPLOADS_RESTRICTED = ("This site lets only System Managers make files public (System Settings), and WhatsApp needs a "
+	"public link to send a document, so this private file can't be sent on WhatsApp. Send it by email instead, or ask a "
+	"System Manager to send it.")
+
+
+def check_public_copy_allowed(f):
+	"""Before a send that needs a public copy of a private file: refuse with a clear message when System Settings lets only
+	System Managers make files public (Frappe's File.enforce_public_file_restrictions has no flag to bypass it, and the
+	setting is respected rather than worked around)."""
+	if (cint(f.is_private) and frappe.get_system_settings("only_allow_system_managers_to_upload_public_files")
+			and "System Manager" not in frappe.get_roles()):
+		frappe.throw(PUBLIC_UPLOADS_RESTRICTED, frappe.PermissionError, title="Can't send on WhatsApp")
+
+
 def _public_copy(f, lead):
 	"""WhatsApp: Meta fetches the document from a link, so it must be public (owner, 8 Dec 2026, 1.1.0 question 28:
-	outgoing WhatsApp media stays public for now). A private upload is copied to a public File on the lead; the private
-	original is kept as it is."""
+	outgoing WhatsApp media stays public for now). A private upload is copied to a public File on the lead, under a name
+	with a random part so the link can't be guessed; the private original is kept as it is. Made only when the message
+	is really sent (after the window and supervised-mode checks; a held document gets it when it is released).
+	Returns (link, copy File or None)."""
+	import os
+
 	if not cint(f.is_private):
-		return f.file_url
-	copy = frappe.get_doc({"doctype": "File", "file_name": f.file_name, "content": f.get_content(), "is_private": 0,
-		"attached_to_doctype": "CRM Lead", "attached_to_name": lead})
+		return f.file_url, None
+	check_public_copy_allowed(f)
+	stem, ext = os.path.splitext(f.file_name or "document")
+	copy = frappe.get_doc({"doctype": "File", "file_name": f"{stem}-{frappe.generate_hash(length=16)}{ext}",
+		"content": f.get_content(), "is_private": 0, "attached_to_doctype": "CRM Lead", "attached_to_name": lead})
 	copy.flags.ignore_permissions = True
 	copy.insert(ignore_permissions=True)
-	return copy.file_url
+	return copy.file_url, copy
+
+
+def remove_public_copy(copy):
+	"""Undo a public copy whose send failed: the File record and, unless another File uses it, the file on disk (a
+	rolled-back savepoint keeps files written to disk)."""
+	if not copy:
+		return
+	try:
+		if frappe.db.exists("File", copy.name):
+			frappe.delete_doc("File", copy.name, ignore_permissions=True, force=True)
+		if not frappe.db.exists("File", {"file_url": copy.file_url}):
+			from frappe.utils.file_manager import get_file_path
+			import os
+
+			path = get_file_path(copy.file_url)
+			if path and os.path.exists(path):
+				os.remove(path)
+	except Exception:
+		frappe.log_error(title="Titan Desk: could not remove a public document copy", message=frappe.get_traceback())
+
+
+def public_copy_for_release(m):
+	"""A held MTC / LR / invoice (a document message holding the private file's link) is being released: give it its
+	public copy now. Returns the copy (or None when nothing was needed)."""
+	url = m.get("attach") or ""
+	if m.get("content_type") != "document" or not url.startswith("/private/") or m.get("reference_doctype") != "CRM Lead":
+		return None
+	name = frappe.db.get_value("File", {"file_url": url, "attached_to_doctype": "CRM Lead",
+		"attached_to_name": m.reference_name, "is_folder": 0}, "name") or frappe.db.get_value("File", {"file_url": url,
+		"is_folder": 0}, "name")
+	if not name:
+		frappe.throw("The document of this held message is no longer there, so it can't be sent.")
+	link, copy = _public_copy(frappe.get_doc("File", name), m.reference_name)
+	m.attach = link
+	return copy
 
 
 @frappe.whitelist(methods=["POST"])
@@ -170,11 +248,25 @@ def send_document(lead, doc_type, file_url, channel="WhatsApp", caption=None):
 	caption = (caption or "").strip()[:1000] or None
 	ref = {"doc": doc_type, "channel": channel, "file": f.name, "file_name": f.file_name}
 	if channel == "WhatsApp":
+		from titan_desk.api import supervised_mode_active
+		from titan_desk.desk import is_flowforge_user
+
 		if not in_session_window(lead):
 			frappe.throw("More than 24 hours since the customer's last message: WhatsApp only allows an approved template "
 				"now, so the document can't be sent on WhatsApp. Send it by email instead.", title="Can't send on WhatsApp")
-		link = _public_copy(f, lead)
-		name = _insert_whatsapp(lead, text=caption or spec["title"], by_person=True, attach=link, content_type="document")
+		# Supervised mode holds the FlowForge user's sends (BR13; a person's send goes out): a held document keeps the
+		# private file's link and gets its public copy only when it is approved and sent (review, 8 Dec 2026).
+		held = is_flowforge_user() and supervised_mode_active()
+		copy = None
+		if held:
+			link = f.file_url
+		else:
+			link, copy = _public_copy(f, lead)
+		try:
+			name = _insert_whatsapp(lead, text=caption or spec["title"], by_person=True, attach=link, content_type="document")
+		except Exception:
+			remove_public_copy(copy)
+			raise
 		ref["message"] = name
 		if frappe.db.get_value(WA, name, "status") in NOT_SENT:
 			# Supervised mode held it (an automation's call, BR13): not sent, so not marked sent.
@@ -194,8 +286,13 @@ def send_document(lead, doc_type, file_url, channel="WhatsApp", caption=None):
 
 def mark_held_document_sent(message):
 	"""Owner, 8 Dec 2026: a document held in supervised mode counts as sent when the held message is approved and sent.
-	Called after a held WhatsApp message is released; does nothing for messages that weren't held documents."""
+	Called after a held WhatsApp message is released; does nothing for messages that weren't held documents, nor when
+	what went out was not the document (the approver chose a template instead: review, 8 Dec 2026)."""
 	import json
+
+	m = frappe.db.get_value("WhatsApp Message", message, ["content_type", "attach", "use_template", "template"], as_dict=True)
+	if not m or m.content_type != "document" or not m.attach or cint(m.use_template) or m.template:
+		return None
 
 	for ev in frappe.get_all("Titan Desk Event", filters={"event": "Document sent", "data": ["like", f"%{message}%"]},
 			fields=["lead", "data"], order_by="creation desc", limit=5):

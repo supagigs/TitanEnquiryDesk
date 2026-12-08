@@ -64,3 +64,10 @@ A read-only list of the FlowForge workflows on the site: trigger, on/off, last r
 
 ## Test leads (Titan Desk Admins only)
 Leads from the test phone numbers in Settings, or ticked **Test** by an admin, are test leads. Only Titan Desk Admins see and work on them; they show a **Test** chip, are left out of every count and report, and are never sent to Zoho. In the chat's **⋯** menu an admin can **Reset** a test lead (clear messages, requirement and status) or **Delete** it with all its records. Real leads are archived, not deleted.
+
+## New in 1.1.1
+- **Escalate:** the chat's ⋯ menu › Escalate… with a reason and a short note. Works like an escalation from a keyword rule (the AI goes on hold, the salesperson is assigned and notified). FlowForge can escalate the same way. If nobody replies within the response target, the escalation managers get a notification.
+- **Quotes:** tick **This is a quote** (and type a reference if you like) when you send a reply or approve one; or ⋯ › **Mark quote sent…** with the date and time for a quote sent elsewhere. The chat shows "Quote sent", and "no reply" until the customer writes again. Today lists **Quotes waiting for a reply**; the Pipeline has a "Quote sent, no reply" filter.
+- **Dispatch and documents:** set the dispatch date in the requirement sheet. **Send MTC / Send LR / Send invoice** in the chat sends the file on WhatsApp (within 24 hours of the customer's last message) or by email, and marks it sent. MTC and invoice are due on the dispatch date, LR one business day later; overdue documents are highlighted and listed on Today (**Documents owed**) and in the Pipeline filter.
+- **Repeat buyer:** a tag in the chat header when the same number or company has bought before. Set or clear it from the ⋯ menu.
+- **Send later:** on an approval, **Approve & send later** with a time or a delay. The reply waits as **Scheduled** (Approvals › Scheduled, and in the chat) with **Send now** and **Cancel** (back to Pending). A free-text WhatsApp reply can't wait past the 24-hour window: it is brought forward to 10 minutes before the window closes, and a warning says so.

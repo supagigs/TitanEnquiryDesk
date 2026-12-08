@@ -17,6 +17,7 @@
   "quote_reference",
   "send_after",
   "send_note",
+  "template_before",
   "is_test",
   "held_message",
   "notification",
@@ -114,6 +115,14 @@
    "fieldtype": "Data",
    "label": "Schedule note",
    "read_only": 1
+  },
+  {
+   "fieldname": "template_before",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Template before scheduling",
+   "read_only": 1,
+   "description": "1.1.1: the template the approval had before it was scheduled; Cancel puts it back"
   },
   {
    "fieldname": "is_test",
@@ -221,7 +230,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-08 16:40:00.000000",
+ "modified": "2026-12-08 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",

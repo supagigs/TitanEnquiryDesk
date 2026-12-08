@@ -10,10 +10,7 @@ def execute():
 
 	ensure_lead_fields()  # custom fields are otherwise created after patches run
 	frappe.clear_cache(doctype="CRM Lead")
-	from titan_desk.leads import is_repeat_buyer, open_lead_names
+	from titan_desk.leads import mark_repeat_buyers
 
-	for name in open_lead_names():
-		if frappe.db.get_value("CRM Lead", name, "titan_repeat_buyer_manual"):
-			continue
-		if is_repeat_buyer(name):
-			frappe.db.set_value("CRM Lead", name, "titan_repeat_buyer", 1, update_modified=False)
+	# The won leads are read once and every open lead is checked in Python (review, 8 Dec 2026: one query per lead was slow).
+	mark_repeat_buyers()

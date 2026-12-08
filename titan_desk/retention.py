@@ -12,7 +12,8 @@ def purge_old_records():
 	for dt in PURGED:
 		filters = {"creation": ["<", cutoff]}
 		if dt == APPROVAL:
-			filters["status"] = ["!=", "Pending"]
+			# Pending and Scheduled approvals are still to be decided or sent: never purged, however old.
+			filters["status"] = ["not in", ["Pending", "Scheduled"]]
 			_purge_approvals(filters)
 			continue
 		frappe.db.delete(dt, filters)

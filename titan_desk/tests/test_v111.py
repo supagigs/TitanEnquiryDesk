@@ -59,6 +59,8 @@ class V111Base(IntegrationTestCase):
 			escalation_managers=[], response_target_minutes=5)
 		self.paths = []
 		self.addCleanup(self.remove_files)
+		# Owner answer (lead): managers are only notified of escalations after the go-live time; these tests backdate.
+		frappe.db.set_default("titan_desk_manager_notify_since", "2000-01-01 00:00:00")
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -203,22 +205,23 @@ class TestV111Escalation(V111Base):
 		frappe.set_user(self.admin)
 		desk.escalate_lead(t, REASON)
 
-	def test_archived_and_stopped_ai_not_changed(self):
+	def test_archived_refused_and_stopped_ai_not_changed(self):
+		"""Owner answer (lead): escalating an archived lead is refused ("Restore the lead first"); nothing changes."""
 		l = self.active_lead(owner=self.sales)
 		frappe.set_user(self.manager)
 		leads.archive_lead(l)
-		desk.escalate_lead(l, REASON)
+		self.assertRaises(frappe.ValidationError, desk.escalate_lead, l, REASON)
 		v = frappe.db.get_value("CRM Lead", l, ["titan_ai_status", "titan_escalation_reason", "titan_archived"], as_dict=True)
-		self.assertEqual((v.titan_ai_status, v.titan_escalation_reason, v.titan_archived), ("Stopped", REASON, 1))
+		self.assertEqual((v.titan_ai_status, v.titan_escalation_reason, v.titan_archived), ("Stopped", None, 1))
 		s = self.active_lead(owner=self.sales)
 		desk.move_stage(s, "Converted")
 		desk.escalate_lead(s, REASON)
 		self.assertEqual(frappe.db.get_value("CRM Lead", s, "titan_ai_status"), "Stopped")
-		# Archived with a person's hold (not Stopped): the hold stays, never "Paused (escalated)"
+		# Archived with a person's hold (not Stopped): refused too, the hold stays
 		h = self.active_lead(owner=self.sales)
 		leads.archive_lead(h)
 		frappe.db.set_value("CRM Lead", h, "titan_ai_status", "Paused (human)")
-		desk.escalate_lead(h, REASON)
+		self.assertRaises(frappe.ValidationError, desk.escalate_lead, h, REASON)
 		self.assertEqual(frappe.db.get_value("CRM Lead", h, "titan_ai_status"), "Paused (human)")
 
 
@@ -886,3 +889,382 @@ class TestV111Scheduling(V111Base):
 		desk.run_scheduled_sends(add_to_date(now_datetime(), minutes=31))
 		self.assertEqual(frappe.db.get_value(APPROVAL, a, "status"), "Pending")
 		self.assertEqual(self.outgoing(l), [])
+
+
+# ==================================================================== independent review fixes (8 Dec 2026)
+class TestV111ReviewFixes(V111Base):
+	def setUp(self):
+		super().setUp()
+		frappe.db.sql("update `tabTitan Reply Approval` set status = 'Rejected' where status = 'Scheduled'")
+
+	def windowed_lead(self, hours_ago=1, owner=None, **kw):
+		l = self.lead("Rev", owner=owner, **kw)
+		self.incoming(l, "Hi")
+		frappe.db.set_value("CRM Lead", l, "titan_last_inbound", add_to_date(now_datetime(), hours=-hours_ago))
+		return l
+
+	def approval(self, lead, draft="Review reply", **kw):
+		frappe.set_user(self.ff)
+		a = desk.create_approval(lead, draft, **kw)["name"]
+		frappe.set_user(self.manager)
+		return a
+
+	def email_account(self):
+		acc = "V111 Email Out"
+		if not frappe.db.exists("Email Account", acc):
+			a = frappe.new_doc("Email Account")
+			a.update({"email_account_name": acc, "email_id": "v111-out@titan.example", "enable_outgoing": 1, "default_outgoing": 1,
+				"smtp_server": "smtp.invalid", "smtp_port": 587, "awaiting_password": 0})
+			a.name = acc
+			a.db_insert()
+		frappe.local.outgoing_email_account = {}
+		self.addCleanup(lambda: setattr(frappe.local, "outgoing_email_account", {}))
+
+	# ---------------------------------------------------------------- 1. client datetimes
+	def test_parse_client_datetime(self):
+		from zoneinfo import ZoneInfo
+
+		from frappe.utils import get_system_timezone
+		tz = ZoneInfo(get_system_timezone())
+		import datetime as dt
+		utc = dt.datetime(2026, 12, 9, 6, 0, tzinfo=dt.UTC)
+		self.assertEqual(desk.parse_client_datetime("2026-12-09T06:00:00Z"), utc.astimezone(tz).replace(tzinfo=None))
+		ist = dt.datetime(2026, 12, 9, 11, 30, tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30)))
+		self.assertEqual(desk.parse_client_datetime("2026-12-09T11:30:00+05:30"), ist.astimezone(tz).replace(tzinfo=None))
+		self.assertEqual(desk.parse_client_datetime("2026-12-09 14:30"), dt.datetime(2026, 12, 9, 14, 30))
+		self.assertEqual(desk.parse_client_datetime("2026-12-09"), dt.datetime(2026, 12, 9))
+		self.assertIsNone(desk.parse_client_datetime("  "))
+		self.assertIsNone(desk.parse_client_datetime("2026-12-09T06:00:00Z").tzinfo)
+		for bad in ("garbage", "tomorrow", "2026-13-40 10:00", "9 Dec"):
+			self.assertRaises(frappe.ValidationError, desk.parse_client_datetime, bad)
+		for bad in ("abc", "1.5", "-5"):
+			self.assertRaises(frappe.ValidationError, desk.parse_minutes, bad)
+		self.assertEqual((desk.parse_minutes("30"), desk.parse_minutes(None), desk.parse_minutes("")), (30, None, None))
+
+	def test_aware_and_bad_datetimes_in_the_apis(self):
+		from zoneinfo import ZoneInfo
+
+		from frappe.utils import get_system_timezone
+		import datetime as dt
+		tz = ZoneInfo(get_system_timezone())
+		l = self.windowed_lead()
+		later_utc = (dt.datetime.now(dt.UTC) + dt.timedelta(hours=2)).replace(microsecond=0)
+		expected = later_utc.astimezone(tz).replace(tzinfo=None)
+		# create_approval: an aware send_after is stored in the system time zone
+		a = self.approval(l, "Aware", send_after=later_utc.isoformat().replace("+00:00", "Z"))
+		self.assertEqual(get_datetime(frappe.db.get_value(APPROVAL, a, "send_after")), expected)
+		frappe.set_user(self.ff)
+		self.assertRaises(frappe.ValidationError, desk.create_approval, l, "Bad", send_after="garbage")
+		self.assertRaises(frappe.ValidationError, desk.create_approval, l, "Bad", send_delay_minutes="soon")
+		# decide_approval: bad text is a clean error and nothing is decided
+		b = self.approval(l, "Decide")
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, b, "Approved", send_after="not a time")
+		self.assertRaises(frappe.ValidationError, desk.decide_approval, b, "Approved", send_delay_minutes="ten")
+		self.assertEqual(frappe.db.get_value(APPROVAL, b, "status"), "Pending")
+		offset = (dt.datetime.now(dt.UTC) + dt.timedelta(hours=3)).astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30)))
+		row = desk.decide_approval(b, "Approved", send_after=offset.replace(microsecond=0).isoformat())
+		self.assertEqual(row["status"], "Scheduled")
+		self.assertEqual(get_datetime(row["send_after"]), offset.replace(microsecond=0).astimezone(tz).replace(tzinfo=None))
+		# mark_quote_sent: aware converted, garbage refused
+		frappe.set_user(self.manager)
+		sent = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)).replace(microsecond=0)
+		desk.mark_quote_sent(l, sent.isoformat().replace("+00:00", "Z"), "Q-TZ")
+		self.assertEqual(get_datetime(frappe.db.get_value("CRM Lead", l, "titan_quote_sent_on")), sent.astimezone(tz).replace(tzinfo=None))
+		self.assertRaises(frappe.ValidationError, desk.mark_quote_sent, l, "yesterday-ish")
+		# dispatch date: a clean error too
+		self.assertRaises(frappe.ValidationError, dispatch.set_dispatch_date, l, "soon")
+
+	def test_mark_quote_allows_two_minutes_of_clock_skew(self):
+		l = self.lead("Skew", owner=self.sales)
+		frappe.set_user(self.sales)
+		ahead = add_to_date(now_datetime(), seconds=60)
+		desk.mark_quote_sent(l, ahead.strftime("%Y-%m-%d %H:%M:%S"))
+		self.assertLessEqual(get_datetime(frappe.db.get_value("CRM Lead", l, "titan_quote_sent_on")), now_datetime(),
+			"a time within the skew is stored as now, never in the future")
+		self.assertRaisesRegex(frappe.ValidationError, "future", desk.mark_quote_sent, l,
+			add_to_date(now_datetime(), minutes=5).strftime("%Y-%m-%d %H:%M:%S"))
+
+	# ---------------------------------------------------------------- 2. by_person follows who approved, not who sends
+	def test_scheduled_reply_approved_by_flowforge_is_not_a_persons_reply(self):
+		l = self.windowed_lead()
+		frappe.set_user(self.ff)
+		a = desk.create_approval(l, "Auto approved later")["name"]
+		desk.decide_approval(a, "Approved", send_delay_minutes=30)  # supervised mode off: FlowForge may approve
+		b = self.approval(l, "Person approved later")
+		desk.decide_approval(b, "Approved", send_delay_minutes=30)
+		frappe.set_user("Administrator")
+		self.assertEqual(desk.run_scheduled_sends(add_to_date(now_datetime(), minutes=31)), 2)
+		by = {m.message: m.titan_by_person for m in self.outgoing(l)}
+		self.assertEqual(by, {"Auto approved later": 0, "Person approved later": 1})
+		from titan_desk import reports
+		replies = reports._person_replies([l], add_to_date(now_datetime(), hours=-1), reports._desk_users())
+		self.assertEqual(len(replies.get(l, [])), 1, "only the person's approval counts as a reply")
+
+	def test_scheduled_email_is_recorded_as_the_approvers(self):
+		self.email_account()
+		l = self.lead("RevMail", email=f"v111.rev.{rnd()}@example.com")
+		frappe.set_user(self.ff)
+		a = desk.create_approval(l, "Email from automation", channel="Email")["name"]
+		desk.decide_approval(a, "Approved", send_delay_minutes=30)
+		b = self.approval(l, "Email from a person", channel="Email")
+		desk.decide_approval(b, "Approved", send_delay_minutes=30)
+		frappe.set_user("Administrator")
+		self.assertEqual(desk.run_scheduled_sends(add_to_date(now_datetime(), minutes=31)), 2)
+		owners = {frappe.utils.strip_html(c.content).strip(): c.owner for c in frappe.get_all("Communication",
+			filters={"reference_doctype": "CRM Lead", "reference_name": l, "sent_or_received": "Sent"}, fields=["content", "owner"])}
+		self.assertEqual(owners, {"Email from automation": self.ff, "Email from a person": self.manager})
+		from titan_desk import reports
+		replies = reports._person_replies([l], add_to_date(now_datetime(), hours=-1), reports._desk_users() | {self.ff})
+		self.assertEqual(len(replies.get(l, [])), 1)
+
+	# ---------------------------------------------------------------- run_scheduled_sends checks the window at its own time
+	def test_job_checks_the_window_at_the_simulated_time(self):
+		l = self.windowed_lead(hours_ago=1)  # the window closes 23 hours from now
+		a = self.approval(l, "Due later")
+		desk.decide_approval(a, "Approved", send_delay_minutes=60)
+		b = self.approval(l, "Due soon")
+		desk.decide_approval(b, "Approved", send_delay_minutes=60)
+		frappe.set_user("Administrator")
+		# at now + 24 hours the window has closed: back to Pending with the note, nothing sent
+		frappe.db.set_value(APPROVAL, b, "send_after", add_to_date(now_datetime(), hours=30))
+		self.assertEqual(desk.run_scheduled_sends(add_to_date(now_datetime(), hours=24)), 0)
+		v = frappe.db.get_value(APPROVAL, a, ["status", "send_note"], as_dict=True)
+		self.assertEqual(v.status, "Pending")
+		self.assertIn("Window closed before it was sent", v.send_note)
+		self.assertEqual(self.outgoing(l), [])
+		# at now + 61 minutes it is still open: sent
+		frappe.set_user(self.manager)
+		desk.decide_approval(a, "Approved", send_delay_minutes=60)
+		frappe.set_user("Administrator")
+		self.assertEqual(desk.run_scheduled_sends(add_to_date(now_datetime(), minutes=61)), 1)
+		self.assertEqual(frappe.db.get_value(APPROVAL, a, "status"), "Sent")
+
+	# ---------------------------------------------------------------- 3. Today and Pipeline filter in SQL before a limit
+	def test_today_and_pipeline_filter_in_sql_without_truncation(self):
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=None):
+			q = self.lead("OldQuote", owner=self.sales)
+			frappe.db.set_value("CRM Lead", q, "titan_quote_sent_on", add_to_date(now_datetime(), days=-3))
+			d = self.lead("OldDispatch", owner=self.sales)
+			frappe.db.set_value("CRM Lead", d, "titan_dispatch_date", add_days(getdate(), -5))
+			done = self.lead("AllSent", owner=self.sales)
+			frappe.db.set_value("CRM Lead", done, {"titan_dispatch_date": add_days(getdate(), -5), "titan_mtc_sent_on": now_datetime(),
+				"titan_lr_sent_on": now_datetime(), "titan_invoice_sent_on": now_datetime()})
+			# the oldest "modified" of all: the first rows any modified-ordered limit would drop
+			frappe.db.sql("update `tabCRM Lead` set modified = '2001-01-01' where name in %s", ((q, d, done),))
+			calls = []
+			real = desk._leads
+
+			def spy(*args, **kw):
+				calls.append((args, kw))
+				return real(*args, **kw)
+			frappe.set_user(self.sales)
+			with patch.object(desk, "_leads", spy):
+				today = desk.get_today()
+			self.assertIn(q, [r["name"] for r in today["quotes_no_reply"]["leads"]])
+			self.assertIn(d, [r["name"] for r in today["documents_owed"]["leads"]])
+			self.assertNotIn(done, [r["name"] for r in today["documents_owed"]["leads"]])
+			card_calls = [c for c in calls if c[1].get("limit") == 0]
+			self.assertEqual(len(card_calls), 2, "both cards read their leads with no limit")
+			flat = json.dumps([c[0] for c in card_calls] + [c[1].get("or_filters") for c in card_calls], default=str)
+			self.assertIn("titan_quote_sent_on", flat)
+			self.assertIn("titan_mtc_sent_on", flat)
+			frappe.set_user(self.manager)
+			rows = desk.get_pipeline(quote_no_reply=1)
+			self.assertIn(q, [r["name"] for r in rows["leads"]])
+			self.assertTrue(all(r["quote_no_reply"] for r in rows["leads"]))
+			self.assertEqual(rows["total"], len(rows["leads"]))
+			rows = desk.get_pipeline(documents_overdue=1)["leads"]
+			self.assertIn(d, [r["name"] for r in rows])
+			self.assertNotIn(done, [r["name"] for r in rows])
+			self.assertTrue(all(r["documents_overdue"] for r in rows))
+
+	def test_sales_scope_is_applied_before_the_limit(self):
+		mine = self.lead("Scope", owner=self.sales)
+		frappe.db.sql("update `tabCRM Lead` set modified = '2001-01-01' where name = %s", mine)
+		frappe.set_user(self.sales)
+		rows = desk._leads(limit=1, order_by="modified asc")
+		self.assertTrue(rows and all(not r.lead_owner or r.lead_owner == self.sales for r in rows))
+
+	# ---------------------------------------------------------------- 4. FlowForge's send time on the draft
+	def test_flowforge_send_after_schedules_on_plain_approve(self):
+		l = self.windowed_lead()
+		when = add_to_date(now_datetime(), hours=2)
+		a = self.approval(l, "At FlowForge's time", send_after=str(when))
+		row = next(r for r in desk.get_approvals() if r["name"] == a)
+		self.assertLess(abs((get_datetime(row["send_after"]) - when).total_seconds()), 1)
+		self.assertTrue(row["window_closes_at"])
+		row = desk.decide_approval(a, "Approved")
+		self.assertEqual(row["status"], "Scheduled")
+		self.assertEqual(self.outgoing(l), [])
+
+	# ---------------------------------------------------------------- 5. a held document released as a template
+	def test_held_document_released_as_template_is_not_marked_sent(self):
+		tpl = make_template("v111_doc_tpl", "Hello {{1}}, your documents are on the way")
+		self.settings(template_purposes=[{"purpose": "Follow-up", "template": tpl, "placeholder_map": json.dumps({"1": "first_name"})}])
+		l = self.windowed_lead(owner=self.sales)
+		f = Dispatchy.upload(self, l, self.ff)
+		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
+		calls, patched = self.meta_calls()
+		with patched:
+			frappe.set_user(self.ff)
+			dispatch.send_document(l, "MTC", f.file_url, "WhatsApp", "MTC 1")
+			frappe.set_user("Administrator")
+			m = self.outgoing(l)[-1]
+			a = frappe.db.get_value(APPROVAL, {"held_message": m.name}, "name")
+			frappe.set_user(self.manager)
+			row = desk.decide_approval(a, "Approved", template=tpl)
+		frappe.set_user("Administrator")
+		self.track_files()
+		self.assertEqual(row["status"], "Sent")
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_mtc_sent_on"), "a template went out, not the MTC")
+		self.assertIsNone(dispatch.mark_held_document_sent(m.name))
+
+	# ---------------------------------------------------------------- 6. retention and the template before scheduling
+	def test_retention_keeps_scheduled_and_template_before_is_stored(self):
+		from titan_desk.retention import purge_old_records
+		tpl_a = make_template("v111_before_a", "Hello {{1}}, checking in")
+		tpl_b = make_template("v111_before_b", "Hello {{1}}, any update?")
+		self.settings(template_purposes=[{"purpose": "Follow-up", "template": tpl_b, "placeholder_map": json.dumps({"1": "first_name"})}])
+		l = self.windowed_lead(hours_ago=30)  # closed: templates only
+		a = self.approval(l, None, purpose="Follow-up")
+		frappe.db.set_value(APPROVAL, a, "template", tpl_a)
+		row = desk.decide_approval(a, "Approved", template=tpl_b, send_delay_minutes=60)
+		self.assertEqual(row["status"], "Scheduled")
+		self.assertEqual(frappe.db.get_value(APPROVAL, a, ["template", "template_before"]), (tpl_b, tpl_a))
+		# protected like the other decision fields
+		frappe.set_user("Administrator")
+		self.assertRaises(frappe.PermissionError, frappe.get_doc({"doctype": APPROVAL, "lead": l, "draft": "x",
+			"template_before": tpl_a}).insert)
+		# old: the Scheduled approval survives retention; its "Reply scheduled" event is purged
+		long_ago = add_to_date(now_datetime(), days=-4000)
+		sent = self.approval(l, None, purpose="Follow-up")
+		frappe.set_user("Administrator")
+		frappe.db.set_value(APPROVAL, sent, "status", "Sent")
+		frappe.db.sql("update `tabTitan Reply Approval` set creation = %s where name in %s", (long_ago, (a, sent)))
+		frappe.db.sql("update `tabTitan Desk Event` set creation = %s where event = 'Reply scheduled' and lead = %s", (long_ago, l))
+		purge_old_records()
+		self.assertTrue(frappe.db.exists(APPROVAL, a))
+		self.assertFalse(frappe.db.exists(APPROVAL, sent))
+		self.assertEqual(self.events(l, "Reply scheduled"), [])
+		frappe.set_user(self.manager)
+		row = desk.cancel_scheduled(a)
+		self.assertEqual(row["status"], "Pending")
+		self.assertEqual(frappe.db.get_value(APPROVAL, a, ["template", "template_before"]), (tpl_a, None))
+
+	# ---------------------------------------------------------------- 9. outside the Holiday List's dates
+	def test_business_days_outside_the_holiday_list_dates(self):
+		hl = TestV111Dispatch.holiday_list(self, ["2026-12-05", "2026-12-06", "2026-12-07"])  # list covers 2026-2027
+		with patch("titan_desk.dispatch.default_holiday_list", return_value=hl):
+			hol = dispatch.holidays()
+			self.assertEqual((hol["from"], hol["to"]), (getdate("2026-01-01"), getdate("2027-12-31")))
+			self.assertFalse(dispatch.is_business_day("2026-12-07", hol), "inside: the list decides")
+			self.assertTrue(dispatch.is_business_day("2026-12-13", hol), "inside: a Sunday the list doesn't mark is a business day")
+			self.assertFalse(dispatch.is_business_day("2028-01-02", hol), "outside: Sunday off")
+			self.assertTrue(dispatch.is_business_day("2028-01-01", hol), "outside: Saturday works")
+			self.assertTrue(dispatch.is_business_day("2025-12-29", hol), "before the list: Monday works")
+			self.assertEqual(dispatch.add_business_days("2027-12-31", 1, hol), getdate("2028-01-01"))
+			self.assertEqual(dispatch.add_business_days("2028-01-01", 1, hol), getdate("2028-01-03"))
+
+	# ---------------------------------------------------------------- 10. repeat buyer: one matching rule, fast patch, manual tick
+	def test_repeat_buyer_number_matching_is_digits_only(self):
+		digits = f"9198{rnd()}"
+		w = self.lead("WonFmt")
+		frappe.db.set_value("CRM Lead", w, {"converted": 1, "mobile_no": f"+{digits[:2]} ({digits[2:5]}) {digits[5:8]}.{digits[8:]}"})
+		n = self.lead("NewFmt", mobile_no=f"+{digits}")
+		self.assertEqual(frappe.db.get_value("CRM Lead", n, "titan_repeat_buyer"), 1)
+		self.assertTrue(leads.is_repeat_buyer(n))
+		# the patch matches the same way
+		frappe.db.set_value("CRM Lead", n, "titan_repeat_buyer", 0)
+		self.assertIn(n, leads.mark_repeat_buyers([n]))
+		self.assertEqual(frappe.db.get_value("CRM Lead", n, "titan_repeat_buyer"), 1)
+
+	def test_repeat_buyer_patch_reads_won_leads_once(self):
+		org = f"Delta Pipes {rnd()}"
+		self.lead("WonOnce", organization=org, status="Converted")
+		names = [self.lead(f"Open{i}", organization=org) for i in range(3)]
+		frappe.db.sql("update `tabCRM Lead` set titan_repeat_buyer = 0 where name in %s", (tuple(names),))
+		real = leads._won_lead_rows
+		calls = []
+
+		def spy(*a, **kw):
+			calls.append(1)
+			return real(*a, **kw)
+		with patch.object(leads, "_won_lead_rows", spy):
+			from titan_desk.patches import mark_repeat_buyers
+			mark_repeat_buyers.execute()
+		self.assertEqual(len(calls), 1)
+		self.assertEqual([frappe.db.get_value("CRM Lead", n, "titan_repeat_buyer") for n in names], [1, 1, 1])
+
+	def test_repeat_buyer_ticked_on_create_is_manual(self):
+		n = frappe.get_doc({"doctype": "CRM Lead", "first_name": "V111 Ticked", "organization": f"Nobody Bought {rnd()}",
+			"titan_repeat_buyer": 1}).insert(ignore_permissions=True).name
+		self.assertEqual(frappe.db.get_value("CRM Lead", n, ["titan_repeat_buyer", "titan_repeat_buyer_manual"]), (1, 1))
+		u = self.lead("Unticked")
+		self.assertEqual(frappe.db.get_value("CRM Lead", u, ["titan_repeat_buyer", "titan_repeat_buyer_manual"]), (0, 0))
+
+	# ---------------------------------------------------------------- 11. the public copy
+	def public_copies(self, lead):
+		return frappe.get_all("File", filters={"attached_to_doctype": "CRM Lead", "attached_to_name": lead, "is_private": 0},
+			fields=["name", "file_name", "file_url"])
+
+	def test_public_copy_random_name_and_only_when_sent(self):
+		l = self.lead("PubOut", owner=self.sales)
+		f = Dispatchy.upload(self, l, self.sales, name="v111-pub.pdf")
+		frappe.set_user(self.sales)
+		self.assertRaises(frappe.ValidationError, dispatch.send_document, l, "MTC", f.file_url, "WhatsApp")
+		frappe.set_user("Administrator")
+		self.assertEqual(self.public_copies(l), [], "a refused send leaves no public copy")
+		self.incoming(l, "Send the MTC")
+		calls, patched = self.meta_calls()
+		with patched:
+			frappe.set_user(self.sales)
+			dispatch.send_document(l, "MTC", f.file_url, "WhatsApp")
+		frappe.set_user("Administrator")
+		self.track_files()
+		copies = self.public_copies(l)
+		self.assertEqual(len(copies), 1)
+		self.assertRegex(copies[0].file_name, r"^v111-pub-[0-9a-f]{16}")
+		self.assertTrue(calls[0]["document"]["link"].endswith(copies[0].file_url))
+
+	def test_held_document_gets_its_public_copy_at_release(self):
+		l = self.windowed_lead(owner=self.sales)
+		f = Dispatchy.upload(self, l, self.ff, name="v111-held.pdf")
+		self.settings(supervised_mode=1, supervised_start=None, supervised_weeks=None)
+		calls, patched = self.meta_calls()
+		with patched:
+			frappe.set_user(self.ff)
+			dispatch.send_document(l, "Invoice", f.file_url, "WhatsApp", "Invoice 9")
+			frappe.set_user("Administrator")
+			self.assertEqual(self.public_copies(l), [], "held: no public copy yet")
+			m = self.outgoing(l)[-1]
+			self.assertEqual((m.status, m.attach), ("Held", f.file_url))
+			a = frappe.db.get_value(APPROVAL, {"held_message": m.name}, "name")
+			frappe.set_user(self.manager)
+			self.assertEqual(desk.decide_approval(a, "Approved")["status"], "Sent")
+		frappe.set_user("Administrator")
+		self.track_files()
+		copies = self.public_copies(l)
+		self.assertEqual(len(copies), 1)
+		self.assertTrue(calls[0]["document"]["link"].endswith(copies[0].file_url))
+		self.assertEqual(frappe.db.get_value(WA, m.name, "attach"), copies[0].file_url)
+		self.assertTrue(frappe.db.get_value("CRM Lead", l, "titan_invoice_sent_on"))
+
+	def test_public_uploads_restricted_gives_a_clear_message(self):
+		from frappe.core.doctype.system_settings.system_settings import get_system_settings as real
+		l = self.windowed_lead(owner=self.sales)
+		f = Dispatchy.upload(self, l, self.sales, name="v111-restricted.pdf")
+
+		def restricted(key):
+			return 1 if key == "only_allow_system_managers_to_upload_public_files" else real(key)
+		calls, patched = self.meta_calls()
+		with patched, patch("frappe.get_system_settings", restricted):
+			frappe.set_user(self.sales)
+			self.assertRaisesRegex(frappe.PermissionError, "System Managers", dispatch.send_document, l, "LR", f.file_url, "WhatsApp")
+		frappe.set_user("Administrator")
+		self.assertEqual(calls, [])
+		self.assertEqual(self.public_copies(l), [])
+		self.assertEqual(self.outgoing(l), [])
+		self.assertIsNone(frappe.db.get_value("CRM Lead", l, "titan_lr_sent_on"))
+
+
+Dispatchy = TestV111Dispatch  # its upload helper, reused above

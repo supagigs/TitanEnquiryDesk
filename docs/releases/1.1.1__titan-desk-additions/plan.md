@@ -9,6 +9,7 @@ Source: "Titan Desk additions: requirements" (8 Dec 2026, Yash). Owner answers t
 - Does exactly what a keyword-rule escalation does: AI to "Paused (escalated)" (an archived or Stopped lead keeps its AI off), escalation reason set, the lead's salesperson assigned (owner answer: if the lead has no salesperson, the **default escalation user** from Settings), "Escalated" event logged with the reason and note, "Escalated: reason" shown on the lead and in the chat.
 - The salesperson gets Frappe's in-app "assigned to you" notification.
 - **Owner answer:** Titan Desk itself notifies the escalation managers (Settings › Managers to notify; all Titan Sales Managers if none chosen) when no person has replied within the response target: a job every minute, one in-app notification per escalation. (In 1.1.0 this was FlowForge's job; it moves to Titan Desk.)
+- **Owner answers (review):** an archived lead can't be escalated ("Restore the lead first"; keyword rules skip archived leads); managers are notified only about escalations raised after 1.1.1 goes live (older open ones are not), and FlowForge's own 1.1.0 notifier is switched off at deploy.
 - Mark handled ends it and hands the lead back to the AI, as today.
 - Done when: an escalation from automation looks and behaves the same as one from a keyword rule.
 

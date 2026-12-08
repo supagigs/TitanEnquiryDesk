@@ -10,3 +10,4 @@ titan_desk.patches.copy_lead_originals
 titan_desk.patches.make_whatsapp_media_private
 titan_desk.patches.seed_followup_template_purpose
 titan_desk.patches.mark_repeat_buyers
+titan_desk.patches.set_manager_notify_start

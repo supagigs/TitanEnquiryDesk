@@ -1,18 +1,21 @@
 <template>
   <div ref="root" class="imore" @focusout="onFocusOut">
     <button ref="btn" type="button" class="imore-btn" aria-label="More actions" aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown.down.prevent="show(true)">⋯</button>
-    <div v-if="open" ref="menu" class="imore-menu" :class="{ l: alignLeft }" role="menu" aria-label="More actions" @keydown="onKey">
+    <!-- A list of actions is a menu; once a confirm step or a form is shown it is a small non-modal dialog (review). -->
+    <div v-if="open" ref="menu" class="imore-menu" :class="{ l: alignLeft }" :role="step ? 'dialog' : 'menu'"
+      :aria-modal="step ? 'false' : null" :aria-label="step ? stepLabel : 'More actions'"
+      :aria-describedby="confirming ? `${uid}-q` : null" @keydown="onKey">
       <template v-if="confirming">
-        <div class="imore-conf" role="group" :aria-label="confirming.label">
-          <p>{{ confirming.question }}</p>
+        <div class="imore-conf">
+          <p :id="`${uid}-q`">{{ confirming.question }}</p>
           <div class="imore-row">
-            <button type="button" role="menuitem" class="imore-danger" @click="pick(confirming.key)">{{ confirming.confirm }}</button>
-            <button type="button" role="menuitem" @click="confirming = null; focusFirst()">Cancel</button>
+            <button type="button" class="imore-danger" @click="pick(confirming.key)">{{ confirming.confirm }}</button>
+            <button type="button" @click="confirming = null; focusFirst()">Cancel</button>
           </div>
         </div>
       </template>
       <!-- 1.1.1: a small inline form (Escalate…, Mark quote sent…) instead of a browser dialog -->
-      <form v-else-if="forming" class="imore-form" :aria-label="forming.label" @submit.prevent="submitForm">
+      <form v-else-if="forming" class="imore-form" @submit.prevent="submitForm">
         <b class="imore-ft">{{ forming.title || forming.label }}</b>
         <p v-if="forming.help" class="mut imore-help">{{ forming.help }}</p>
         <label v-for="f in forming.fields" :key="f.key" class="imore-f">
@@ -22,7 +25,7 @@
             <option v-for="o in f.options || []" :key="o" :value="o">{{ o }}</option>
           </select>
           <textarea v-else-if="f.type === 'textarea'" v-model="vals[f.key]" rows="2" :maxlength="f.maxlength || 280" :placeholder="f.placeholder || ''"></textarea>
-          <input v-else v-model="vals[f.key]" :type="f.type || 'text'" :required="f.required" :max="f.max" :maxlength="f.maxlength" :placeholder="f.placeholder || ''" />
+          <input v-else v-model="vals[f.key]" :type="f.type || 'text'" :required="f.required" :min="f.min" :max="f.max" :maxlength="f.maxlength" :placeholder="f.placeholder || ''" />
         </label>
         <div class="imore-row">
           <button class="blk" :disabled="!formValid">{{ forming.submit || 'Save' }}</button>
@@ -37,17 +40,26 @@
   </div>
 </template>
 
+<script>
+let uidN = 0
+</script>
+
 <script setup>
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 
 // items: [{ key, label, danger?, disabled?, confirm?: { question, confirm },
-//   form?: { title?, help?, submit, fields: [{ key, label, type: 'select'|'text'|'date'|'textarea', options?, required?, value?, placeholder?, max?, maxlength?, empty? }] } }]
+//   form?: { title?, help?, submit, fields: [{ key, label, type: 'select'|'text'|'date'|'textarea', options?, required?, value?, placeholder?, min?, max?, maxlength?, empty? }] } }]
+// value, min and max may be functions, called when the form opens.
 // A form item emits select(key, values) on submit.
 const props = defineProps({ items: { type: Array, default: () => [] } })
 const emit = defineEmits(['select'])
 const open = ref(false), confirming = ref(null), forming = ref(null), vals = reactive({}), alignLeft = ref(false)
 const formValid = computed(() => !!forming.value && forming.value.fields.every((f) => !f.required || String(vals[f.key] ?? '').trim()))
 const root = ref(null), btn = ref(null), menu = ref(null)
+const uid = `imore${++uidN}`
+// a confirm step or a form is open: the popup is a dialog, labelled by what it asks for
+const step = computed(() => !!(confirming.value || forming.value))
+const stepLabel = computed(() => confirming.value ? confirming.value.label : forming.value ? (forming.value.title || forming.value.label) : '')
 
 function onDoc(e) { if (open.value && root.value && !root.value.contains(e.target)) close(false) }
 function onFocusOut(e) { if (open.value && e.relatedTarget && !root.value?.contains(e.relatedTarget)) close(false) }
@@ -72,8 +84,11 @@ function choose(it) {
   if (it.confirm) { confirming.value = { key: it.key, label: it.label, ...it.confirm }; focusFirst(); return }
   if (it.form) {
     Object.keys(vals).forEach((k) => delete vals[k])
-    for (const f of it.form.fields || []) vals[f.key] = f.value ?? ''
-    forming.value = { key: it.key, label: it.label, ...it.form }; focusFirst(); return
+    // value / min / max may be functions: worked out now, when the form opens (e.g. "now" for a date and time)
+    const at = (v) => (typeof v === 'function' ? v() : v)
+    const fields = (it.form.fields || []).map((f) => ({ ...f, value: at(f.value), min: at(f.min), max: at(f.max) }))
+    for (const f of fields) vals[f.key] = f.value ?? ''
+    forming.value = { key: it.key, label: it.label, ...it.form, fields }; focusFirst(); return
   }
   pick(it.key)
 }

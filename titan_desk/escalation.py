@@ -28,6 +28,8 @@ def match_keywords(text, keywords):
 
 def evaluate_message(lead, text, has_attachment=False, message=None):
 	"""Returns the first matching rule name (or None) and applies its actions."""
+	if frappe.db.get_value("CRM Lead", lead, "titan_archived"):
+		return None  # owner, 8 Dec 2026: archived leads aren't escalated (keyword rules skip them too)
 	for r in _rules("Keyword"):
 		if match_keywords(text, r.keywords):
 			return escalate(lead, r, message=message)
@@ -83,6 +85,21 @@ def escalation_reasons():
 
 
 # ---------------------------------------------------------------- 1.1.1 (1): managers notified after the response target
+NOTIFY_START_KEY = "titan_desk_manager_notify_since"
+
+
+def notify_start():
+	"""When Titan Desk started notifying managers (1.1.1 go-live, set by the patch set_manager_notify_start, or the first
+	run on a new site). Escalations raised before it are never notified (owner, 8 Dec 2026)."""
+	from frappe.utils import get_datetime, now_datetime
+
+	value = frappe.db.get_default(NOTIFY_START_KEY)
+	if not value:
+		value = str(now_datetime())
+		frappe.db.set_default(NOTIFY_START_KEY, value)
+	return get_datetime(value)
+
+
 def notify_managers(now=None):
 	"""Scheduler, every minute (owner answer 8 Dec 2026; was FlowForge's job in 1.1.0, FR4 / BR21): for every escalated
 	lead (not archived, not a test lead) whose latest "Escalated" event is older than the response target and that no
@@ -96,6 +113,7 @@ def notify_managers(now=None):
 	from titan_desk.reports import _desk_users, _first_after, _person_replies
 
 	now = get_datetime(now or now_datetime())
+	since_go_live = notify_start()
 	s = frappe.get_single("Titan Desk Settings")
 	target = cint(s.response_target_minutes) or 5
 	leads = frappe.get_all("CRM Lead", filters={"titan_escalation_reason": ["is", "set"], "titan_archived": 0, "titan_is_test": 0},
@@ -110,6 +128,8 @@ def notify_managers(now=None):
 	due = {}
 	for l in leads:
 		e = latest.get(l.name)
+		if e and get_datetime(e.creation) < since_go_live:
+			continue  # owner, 8 Dec 2026: only escalations raised after go-live are notified
 		if e and (now - get_datetime(e.creation)).total_seconds() / 60 >= target:
 			due[l.name] = (l, e)
 	if not due:

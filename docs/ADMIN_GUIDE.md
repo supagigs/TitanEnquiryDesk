@@ -85,6 +85,15 @@ Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply)
 ## Upgrading to 1.0.0
 Run `bench --site <site> migrate`. Three one-time data fixes run: simulated WhatsApp messages are relabelled "Simulated", next follow-up is cleared on leads with no outbound message, and lead phone numbers are normalised. Test on a staging copy of production first. Afterwards check Automation engine, Automation sources, Default escalation user and the Zoho owner map.
 
+## Upgrading to 1.1.1
+Run `bench --site <site> migrate` on a staging copy first. Two one-time fixes run: existing open leads are marked as repeat buyers by the rule below, and the go-live time for manager notifications is recorded.
+- **Switch off FlowForge's escalation notifier at the same time:** from 1.1.1 Titan Desk itself notifies the escalation managers (Settings › Managers to notify) when nobody replies to an escalation within the response target, once per escalation. Only escalations raised after go-live are notified.
+- **Escalate from automation:** FlowForge calls `titan_desk.desk.escalate_lead(lead, reason, note)` with one of the escalation reasons (`get_escalation_reasons`). It works exactly like a keyword rule. Archived leads can't be escalated.
+- **Quotes:** `create_approval(..., is_quote, quote_reference)` and the "This is a quote" tick record a quote sent on the lead.
+- **Send at a set time:** `create_approval(..., send_after=<datetime with or without time zone> or send_delay_minutes=<n>)`; the time is kept after approval, brought forward to 10 minutes before the WhatsApp 24-hour window closes for free text. A job runs every minute.
+- **Dispatch and documents:** business days come from the default company's ERPNext Holiday List (Monday to Saturday outside it or when none is set).
+- **Repeat buyer:** a new lead is marked when the same mobile number or company name had an earlier lead converted to a deal or moved to "Converted" ("Qualified" doesn't count). A mark set or cleared by hand is never changed.
+
 ## Upgrading to 1.1.0
 Run `bench --site <site> migrate` on a staging copy of production first. One-time data fixes run: the requirement % is recalculated for every lead from its saved details and product-line template, and the current enquiry, requirement details and AI summary are copied into the new original-language fields (nothing is deleted). A third fix carries the 1.0 **Follow-up template** setting over to the Follow-up purpose. Afterwards, on the desk's **WhatsApp** page, map its placeholders ({{1}} …) and assign approved templates to the other purposes: a template with unmapped placeholders, or a purpose with none, blocks approvals outside the 24-hour window rather than sending something half-filled. Enter the **Meta app secret** and set the **FlowForge API user** first. Without the FlowForge user, the desk cannot tell FlowForge's sends from a person's, so they are not held in supervised mode and FlowForge's changes are logged as Person. Then set company details, escalation managers and test phone numbers.
 

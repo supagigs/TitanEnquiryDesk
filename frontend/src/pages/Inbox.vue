@@ -133,11 +133,12 @@ const menuItems = computed(() => {
     submit: 'Escalate',
     fields: [{ key: 'reason', label: 'Reason', type: 'select', options: reasons.value, required: true, empty: 'No escalation reasons set up' },
       { key: 'note', label: 'Note', type: 'textarea', maxlength: 280, placeholder: 'What the salesperson should know' }] } })
-  const nowLocal = toLocalInput(new Date())
   out.push({ key: 'quote', label: 'Mark quote sent…', disabled: !x.can_act, form: {
     title: 'Mark quote sent', help: 'For a quote sent by email or outside the desk.', submit: 'Mark sent',
-    // date and time (owner, 8 Dec 2026), so "quote sent, no reply" knows exactly which customer messages came after it
-    fields: [{ key: 'date', label: 'Sent on (date and time)', type: 'datetime-local', required: true, value: nowLocal, max: nowLocal },
+    // date and time (owner, 8 Dec 2026), so "quote sent, no reply" knows exactly which customer messages came after it.
+    // Default and latest are "now" when the form opens, not when the chat loaded (review, 8 Dec 2026).
+    fields: [{ key: 'date', label: 'Sent on (date and time)', type: 'datetime-local', required: true,
+      value: () => toLocalInput(new Date()), max: () => toLocalInput(new Date()) },
       { key: 'reference', label: 'Quote reference', maxlength: 140 }] } })
   out.push(L.titan_repeat_buyer ? { key: 'unrepeat', label: 'Not a repeat buyer', disabled: !x.can_act } : { key: 'repeat', label: 'Mark as repeat buyer', disabled: !x.can_act })
   if (x.can_archive) out.push(L.titan_archived ? { key: 'restore', label: 'Restore lead' } : { key: 'archive', label: 'Archive lead' })

@@ -111,32 +111,61 @@ def _org_key(value):
 
 
 def _digits(value):
+	"""A mobile number as digits only (ASCII 0-9), the one form numbers are compared in (Python only, so new leads and the
+	patch match numbers the same way)."""
 	import re
 
-	return re.sub(r"\D", "", str(value or ""))
+	return re.sub(r"[^0-9]", "", str(value or ""))
+
+
+MIN_MOBILE_DIGITS = 6  # shorter numbers are too ambiguous to match on
+
+
+def _mobile_key(value):
+	digits = _digits(value)
+	return digits if len(digits) >= MIN_MOBILE_DIGITS else ""
+
+
+def _won_lead_rows(before=None):
+	"""Earlier won leads (orders): converted to a deal in Frappe CRM, or stage "Converted"; test leads never count (BR9).
+	One query, only the columns compared, bounded to won leads (and to leads created before `before`)."""
+	conds = ["ifnull(titan_is_test, 0) = 0", "(ifnull(converted, 0) = 1 or status in %(won)s)"]
+	params = {"won": tuple(_won_stages())}
+	if before:
+		conds.append("creation < %(before)s")
+		params["before"] = before
+	return frappe.db.sql(f"""select name, mobile_no, organization, creation from `tabCRM Lead`
+		where {" and ".join(conds)}""", params, as_dict=True)
+
+
+def won_keys(before=None):
+	"""({mobile digits: earliest creation}, {company key: earliest creation}) of the won leads, built once."""
+	mobiles, orgs = {}, {}
+	for r in _won_lead_rows(before):
+		for keys, key in ((mobiles, _mobile_key(r.mobile_no)), (orgs, _org_key(r.organization))):
+			if key and (key not in keys or r.creation < keys[key]):
+				keys[key] = r.creation
+	return mobiles, orgs
+
+
+def _matches(row, keys):
+	"""Whether a lead row has an earlier won lead with the same mobile number or company (keys from won_keys)."""
+	mobiles, orgs = keys
+	for found, key in ((mobiles, _mobile_key(row.get("mobile_no"))), (orgs, _org_key(row.get("organization")))):
+		if key and key in found and found[key] < row.get("creation"):
+			return True
+	return False
 
 
 def is_repeat_buyer(lead):
 	"""1.1.1 (4), owner answer 8 Dec 2026: the same mobile number, or the same company name (ignoring case and spaces),
 	has an earlier lead that was won: converted to a deal in Frappe CRM, or stage "Converted" (owner, 8 Dec 2026: "Qualified" doesn't count).
-	Earlier = created before this lead. Test leads never count as an earlier purchase (BR9)."""
+	Earlier = created before this lead. Test leads never count as an earlier purchase (BR9). Numbers and names are
+	compared in Python (digits only; case and spaces ignored), exactly as the one-time patch compares them."""
 	l = frappe.db.get_value("CRM Lead", lead, ["name", "mobile_no", "organization", "creation"], as_dict=True)
-	if not l:
+	if not l or not (_mobile_key(l.mobile_no) or _org_key(l.organization)):
 		return False
-	mobile, org = _digits(l.mobile_no), _org_key(l.organization)
-	if len(mobile) < 6 and not org:
-		return False
-	match = []
-	params = {"lead": l.name, "creation": l.creation, "won": tuple(_won_stages()), "mobile": mobile, "org": org}
-	if len(mobile) >= 6:
-		match.append("""replace(replace(replace(replace(ifnull(mobile_no, ''), '+', ''), ' ', ''), '-', ''), '(', '') = %(mobile)s""")
-	if org:
-		match.append("""lower(replace(replace(replace(replace(ifnull(organization, ''), ' ', ''), char(9), ''), char(10), ''),
-			char(13), '')) = %(org)s""")
-	return bool(frappe.db.sql(f"""select name from `tabCRM Lead`
-		where name != %(lead)s and creation < %(creation)s and ifnull(titan_is_test, 0) = 0
-		and (ifnull(converted, 0) = 1 or status in %(won)s)
-		and ({" or ".join(match)}) limit 1""", params))
+	return _matches(l, won_keys(before=l.creation))
 
 
 def open_lead_names():
@@ -147,6 +176,32 @@ def open_lead_names():
 		closed |= set(frappe.get_all("CRM Lead Status", filters={"type": ["in", ["Won", "Lost"]]}, pluck="name"))
 	return frappe.get_all("CRM Lead", filters={"converted": ["!=", 1], "status": ["not in", sorted(closed)]},
 		pluck="name", order_by="creation asc", limit=0)
+
+
+def repeat_buyer_before_insert(doc):
+	"""CRM Lead before_insert: Repeat buyer ticked by hand when the lead is created (CRM form, REST) is a manual choice:
+	it sticks (review, 8 Dec 2026)."""
+	if cint(doc.get("titan_repeat_buyer")):
+		doc.titan_repeat_buyer_manual = 1
+
+
+def mark_repeat_buyers(names=None):
+	"""Mark open leads (default: leads.open_lead_names()) whose rule says Repeat buyer, skipping leads set or cleared by
+	hand. The won leads are read once (one query), then every lead is checked in Python. Returns the names marked."""
+	names = open_lead_names() if names is None else names
+	if not names:
+		return []
+	keys = won_keys()
+	marked = []
+	for i in range(0, len(names), 1000):
+		rows = frappe.get_all("CRM Lead", filters={"name": ["in", names[i:i + 1000]]}, fields=["name", "mobile_no",
+			"organization", "creation", "titan_repeat_buyer", "titan_repeat_buyer_manual"], limit=0)
+		for r in rows:
+			if cint(r.titan_repeat_buyer_manual) or cint(r.titan_repeat_buyer) or not _matches(r, keys):
+				continue
+			frappe.db.set_value("CRM Lead", r.name, "titan_repeat_buyer", 1, update_modified=False)
+			marked.append(r.name)
+	return marked
 
 
 def mark_repeat_buyer_on_insert(doc):

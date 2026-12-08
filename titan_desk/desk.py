@@ -43,17 +43,30 @@ def _has(doctype):
 
 
 
-def _leads(filters=None, fields=None, limit=200, order_by="modified desc", include_archived=False):
-	"""Leads the user may see on the desk. Archived leads and (for non-admins) test leads are left out (E2, E4)."""
+def _leads(filters=None, fields=None, limit=200, order_by="modified desc", include_archived=False, or_filters=None):
+	"""Leads the user may see on the desk. Archived leads and (for non-admins) test leads are left out (E2, E4).
+	filters: a dict, or a list of [field, op, value] (several conditions on one field); or_filters: any one of them.
+	A salesperson's scope (own and unassigned leads) is applied in SQL, before the limit (review, 8 Dec 2026), and
+	checked again on the rows."""
 	from titan_desk.permissions import lead_filters
 	f = fields or ["name", "lead_name", "first_name", "organization", "mobile_no", "email", "source", "status", "lead_owner",
 		"lead_temperature", "titan_ai_status", "titan_product_line", "titan_spec_json", "titan_spec_completeness",
 		"titan_escalation_reason", "titan_ai_summary", "titan_next_followup", "titan_last_inbound", "modified", "creation",
 		"titan_is_test", "titan_archived"] + LEAD_V111_FIELDS
-	rows = frappe.get_all("CRM Lead", filters={**lead_filters(include_archived), **(filters or {})}, fields=f, limit=limit, order_by=order_by)
-	if is_manager():
-		return rows
+	if "lead_owner" not in f:
+		f = list(f) + ["lead_owner"]
+	conds = [[k, *(v if isinstance(v, (list, tuple)) else ["=", v])] for k, v in lead_filters(include_archived).items()]
+	if isinstance(filters, dict):
+		conds += [[k, *(v if isinstance(v, (list, tuple)) else ["=", v])] for k, v in filters.items()]
+	else:
+		conds += [list(c) for c in filters or []]
+	team = is_manager()
 	u = frappe.session.user
+	if not team and not any(c[0] == "lead_owner" for c in conds):
+		conds.append(["lead_owner", "in", [u, ""]])  # own and unassigned ("" matches an empty owner too)
+	rows = frappe.get_all("CRM Lead", filters=conds, or_filters=or_filters, fields=f, limit=limit, order_by=order_by)
+	if team:
+		return rows
 	return [r for r in rows if not r.lead_owner or r.lead_owner == u]
 
 
@@ -108,9 +121,10 @@ def is_flowforge_user(user=None):
 	return bool(ff) and (user or frappe.session.user) == ff
 
 
-def in_session_window(lead):
+def in_session_window(lead, now=None):
+	"""WhatsApp's 24-hour window is open (at `now`, default the current time)."""
 	last = frappe.db.get_value("CRM Lead", lead, "titan_last_inbound")
-	return bool(last) and time_diff_in_hours(now_datetime(), last) < 24
+	return bool(last) and time_diff_in_hours(get_datetime(now or now_datetime()), last) < 24
 
 
 def _closes_at(last_inbound):
@@ -127,6 +141,52 @@ def window_closes_at(lead):
 
 
 # ---------------------------------------------------------------- 1.1.1 (2): quotes
+def parse_client_datetime(value, what="date and time"):
+	"""A date and time from a client (the desk, FlowForge, REST): naive, in the site's (system) time zone, as Frappe stores
+	datetimes. Accepts ISO 8601 ("2026-12-09 14:30", "2026-12-09T14:30:00", a date alone = midnight); a value with a time
+	zone ("…Z", "…+05:30") is converted to the system time zone. Empty → None. Anything else → a clean ValidationError
+	(review, 8 Dec 2026: never stored as given, never a server error)."""
+	import datetime as dt
+
+	if value is None:
+		return None
+	if isinstance(value, dt.datetime):
+		when = value
+	elif isinstance(value, dt.date):
+		when = dt.datetime.combine(value, dt.time.min)
+	else:
+		text = str(value).strip()
+		if not text:
+			return None
+		try:
+			when = dt.datetime.fromisoformat(text)
+		except ValueError:
+			frappe.throw(f"The {what} isn't valid: use a date and time like 2026-12-09 14:30.", frappe.ValidationError,
+				title="Invalid date and time")
+	if when.tzinfo is not None:
+		from zoneinfo import ZoneInfo
+
+		from frappe.utils import get_system_timezone
+		when = when.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+	return when
+
+
+def parse_minutes(value, what="delay"):
+	"""Whole minutes from a client (send_delay_minutes): None when empty; a clean ValidationError for text that isn't a
+	whole number or for a negative number."""
+	if value is None or (isinstance(value, str) and not value.strip()):
+		return None
+	try:
+		minutes = float(str(value).strip())
+	except ValueError:
+		minutes = None
+	if minutes is None or minutes != int(minutes):
+		frappe.throw(f"The {what} must be a whole number of minutes.", frappe.ValidationError)
+	if minutes < 0:
+		frappe.throw("The delay can't be negative.", frappe.ValidationError)
+	return int(minutes)
+
+
 def mark_quote(lead, reference=None, sent_on=None, how=None):
 	"""A quote was sent: quote sent on, reference, count + 1 and a "Quote sent" event."""
 	reference = (reference or "").strip()[:140] or None
@@ -172,15 +232,18 @@ def quote_no_reply(lead_row, replied=None):
 	return not replied.get(lead_row.get("name"))
 
 
+QUOTE_CLOCK_SKEW_SECONDS = 120  # a browser clock up to 2 minutes ahead of the server is not "the future" (review)
+
+
 def quote_time(sent_on=None):
-	"""When a quote marked by hand was sent (owner answer, 8 Dec 2026): a date and time ("YYYY-MM-DD HH:MM[:SS]"), stored
-	as given; empty = now; a future time is refused."""
-	if not sent_on or not str(sent_on).strip():
+	"""When a quote marked by hand was sent (owner answer, 8 Dec 2026): a date and time ("YYYY-MM-DD HH:MM[:SS]", or with a
+	time zone, converted to the site's); empty = now; a time more than 2 minutes in the future is refused."""
+	when = parse_client_datetime(sent_on, "quote sent time")
+	if when is None:
 		return now_datetime()
-	when = get_datetime(str(sent_on).strip())
-	if when > now_datetime():
+	if when > add_to_date(now_datetime(), seconds=QUOTE_CLOCK_SKEW_SECONDS):
 		frappe.throw("The quote can't be sent in the future.")
-	return when
+	return min(when, now_datetime())  # within the allowed clock skew: stored as now
 
 
 @frappe.whitelist(methods=["POST"])
@@ -212,6 +275,9 @@ def escalate_lead(lead, reason, note=None):
 	from titan_desk.escalation import apply_escalation, escalation_reasons
 	from titan_desk.events import actor_for
 	require_lead_access(lead)
+	if cint(frappe.db.get_value("CRM Lead", lead, "titan_archived")):
+		# Owner, 8 Dec 2026: an archived lead isn't escalated (it would come back from Restore already overdue).
+		frappe.throw("This lead is archived: restore it before escalating.", title="Restore the lead first")
 	reason = (reason or "").strip()
 	reasons = escalation_reasons()
 	if reason not in reasons:
@@ -362,18 +428,34 @@ def get_today():
 		"response": _response_stats(), "supervised": supervised_mode_active(s), "setup": get_setup_progress(),
 		"escalations": escalation_stats(week_from, week_to),
 		# 1.1.1 (2, 3)
-		"quotes_no_reply": _quotes_no_reply_card(leads), "documents_owed": _documents_owed_card(),
+		"quotes_no_reply": _quotes_no_reply_card(), "documents_owed": _documents_owed_card(),
 	}
 
 
-def _quotes_no_reply_card(leads):
-	"""Today: open leads (as the rest of Today: lead_filters, own and unassigned for sales) with a quote sent and no reply."""
-	quoted = [l for l in leads if l.titan_quote_sent_on]
+CARD_ROWS = 200  # rows listed on a Today card; "count" is always the full total
+
+
+def _quotes_no_reply_card():
+	"""Today: open leads (as the rest of Today: lead_filters, own and unassigned for sales) with a quote sent and no reply.
+	Leads with a quote are selected in SQL, with no limit, before "no reply" is worked out (review, 8 Dec 2026)."""
+	f = {"titan_quote_sent_on": ["is", "set"]}
+	if _has("CRM Lead Status"):
+		f["status"] = ["not in", ["Converted", "Lost", "Junk"]]
+	quoted = _leads(f, fields=["name", "lead_name", "organization", "lead_owner", "titan_quote_sent_on"], limit=0,
+		order_by="titan_quote_sent_on asc")
 	replied = _quote_replied({l.name: l.titan_quote_sent_on for l in quoted})
 	rows = [l for l in quoted if quote_no_reply(l, replied)]
 	rows.sort(key=lambda l: get_datetime(l.titan_quote_sent_on))
 	return {"count": len(rows), "leads": [{"name": l.name, "lead_name": l.lead_name, "organization": l.organization,
-		"quote_sent_on": l.titan_quote_sent_on} for l in rows[:50]]}
+		"quote_sent_on": l.titan_quote_sent_on} for l in rows[:CARD_ROWS]]}
+
+
+def _documents_filters(through):
+	"""SQL filters for leads that may owe a document: a dispatch date on or before `through` and at least one of MTC,
+	LR and invoice not sent (an or_filters list)."""
+	from titan_desk import dispatch
+	return ([["titan_dispatch_date", "is", "set"], ["titan_dispatch_date", "<=", str(getdate(through))]],
+		[[dispatch.DOCS[d]["field"], "is", "not set"] for d in dispatch.ORDER])
 
 
 def _documents_owed_card():
@@ -381,19 +463,20 @@ def _documents_owed_card():
 	Leads with a document overdue or due today, any stage (dispatch follows the sale); lead_filters applied."""
 	from titan_desk import dispatch
 	team = is_manager()
-	f = {"titan_dispatch_date": ["is", "set"]}
+	# Due today or overdue needs a dispatch date on or before today and a document not sent: filtered in SQL, no limit.
+	f, unsent = _documents_filters(nowdate())
 	if not team:
-		f["lead_owner"] = frappe.session.user
+		f.append(["lead_owner", "=", frappe.session.user])
 	hol = dispatch.holidays()
 	out = []
-	for l in _leads(f, limit=500, order_by="titan_dispatch_date asc"):
+	for l in _leads(f, limit=0, order_by="titan_dispatch_date asc", or_filters=unsent):
 		st = dispatch.documents_status(l, hol)
 		overdue, due = dispatch.overdue_labels(st), dispatch.due_labels(st)
 		if overdue or due:
 			out.append({"name": l.name, "lead_name": l.lead_name, "organization": l.organization, "dispatch_date": st["dispatch_date"],
 				"overdue": overdue, "due": due})
 	out.sort(key=lambda r: (not r["overdue"], r["dispatch_date"] or ""))
-	return {"scope": "team" if team else "mine", "count": len(out), "leads": out[:50]}
+	return {"scope": "team" if team else "mine", "count": len(out), "leads": out[:CARD_ROWS]}
 
 
 def _response_stats():
@@ -888,11 +971,17 @@ def get_pipeline(temperature=None, ai_status=None, escalated=None, owner=None, p
 		filters["titan_product_line"] = product_line
 	if cint(archived):
 		filters["titan_archived"] = 1
-	leads = _leads(filters, limit=500, include_archived=bool(cint(archived)))
+	# The 1.1.1 filters narrow the leads in SQL before any limit (review, 8 Dec 2026); a filtered board isn't cut off.
+	conds = [[k, *(v if isinstance(v, (list, tuple)) else ["=", v])] for k, v in filters.items()]
+	or_filters = None
 	if only_no_reply:
-		leads = [l for l in leads if l.titan_quote_sent_on]
+		conds.append(["titan_quote_sent_on", "is", "set"])
 	if only_overdue:
-		leads = [l for l in leads if l.titan_dispatch_date]
+		# Overdue needs the due day to have ended, so a dispatch date before today, and a document not sent.
+		dated, or_filters = _documents_filters(add_days(nowdate(), -1))
+		conds += dated
+	leads = _leads(conds, limit=0 if (only_no_reply or only_overdue) else 500, include_archived=bool(cint(archived)),
+		or_filters=or_filters)
 	replied = _quote_replied({l.name: l.titan_quote_sent_on for l in leads if l.titan_quote_sent_on})
 	hol = dispatch.holidays()
 	for l in leads:
@@ -912,7 +1001,7 @@ def get_pipeline(temperature=None, ai_status=None, escalated=None, owner=None, p
 		if l.lead_owner and l.lead_owner not in names:
 			names[l.lead_owner] = frappe.utils.get_fullname(l.lead_owner)
 		l.owner_name = names.get(l.lead_owner) if l.lead_owner else None
-	return {"stages": [s.name for s in statuses], "leads": leads, "owners": get_desk_users(),
+	return {"stages": [s.name for s in statuses], "leads": leads, "total": len(leads), "owners": get_desk_users(),
 		"product_lines": frappe.get_all("Titan Spec Template", filters={"enabled": 1}, pluck="name", order_by="name asc")}
 
 
@@ -955,7 +1044,9 @@ def get_calendar(start, end):
 def book_call(lead, start, minutes=30):
 	require_lead_access(lead)
 	# Allowed on an archived lead (owner, 7 Dec 2026): the lead stays archived; "Paused (call booked)" never switches the AI on.
-	start = get_datetime(start)
+	start = parse_client_datetime(start, "call time")
+	if not start:
+		frappe.throw("Choose when the call is.")
 	end = add_to_date(start, minutes=cint(minutes) or 30)
 	clash = frappe.db.sql("""select e.name from `tabEvent` e where e.owner=%s and e.status!='Cancelled' and e.starts_on < %s and e.ends_on > %s""",
 		(frappe.session.user, end, start))
@@ -1052,10 +1143,10 @@ def _number_variants(number):
 	return list(dict.fromkeys([str(number).strip(), digits, "+" + digits]))
 
 
-def _number_in_window(number):
+def _number_in_window(number, now=None):
 	"""WhatsApp's 24-hour window for a number with no lead: frappe_whatsapp's last incoming message from that number."""
 	last = _number_last_inbound(number)
-	return bool(last) and time_diff_in_hours(now_datetime(), last) < 24
+	return bool(last) and time_diff_in_hours(get_datetime(now or now_datetime()), last) < 24
 
 
 def _number_last_inbound(number):
@@ -1282,8 +1373,9 @@ def preview_approval(name, template=None):
 		"purpose": r["purpose"], "blocked": r["blocked"]}
 
 
-def _release_held(name, text, template=None, body_param=None):
-	"""G10: send the held supervised-mode message itself (not a copy), now flagged as approved by a person."""
+def _release_held(name, text, template=None, body_param=None, by_person=True):
+	"""G10: send the held supervised-mode message itself (not a copy), now flagged as approved by a person (by_person
+	False: approved by the FlowForge user while supervised mode was off; it is sent, but it isn't a person's reply)."""
 	# "message" is set-only-once on WhatsApp Message: write the approved (possibly edited) text before loading it.
 	frappe.db.set_value(WA, name, "message", text, update_modified=False)
 	m = frappe.get_doc(WA, name)
@@ -1291,22 +1383,29 @@ def _release_held(name, text, template=None, body_param=None):
 	m.use_template = 1 if template else 0
 	m.message_type = "Template" if template else "Manual"
 	m.body_param = body_param if template else None
-	return _send_held(m)
+	return _send_held(m, by_person=by_person)
 
 
-def _send_held(m):
-	"""Send a held message (now approved by a person) through frappe_whatsapp's normal send, and record it as sent."""
-	m.titan_by_person = 1
-	m.flags.titan_by_person = True
+def _send_held(m, by_person=True):
+	"""Send a held message (now approved) through frappe_whatsapp's normal send, and record it as sent. titan_release lets
+	it through supervised mode; titan_by_person records whether a person approved it (reports count a person's replies)."""
+	m.titan_by_person = 1 if by_person else 0
+	m.flags.titan_by_person = bool(by_person)
 	m.flags.titan_release = True
 	m.flags.titan_reference = (m.reference_doctype, m.reference_name)
-	if _wa_mode() == "Live":
-		try:
+	from titan_desk.dispatch import public_copy_for_release, remove_public_copy
+	copy = public_copy_for_release(m)  # a held MTC / LR / invoice gets its public link only now (review, 8 Dec 2026)
+	try:
+		if _wa_mode() == "Live":
+			try:
+				m.send_outgoing()
+			except Exception as e:
+				_raise_send_error(m, e)
+		else:
 			m.send_outgoing()
-		except Exception as e:
-			_raise_send_error(m, e)
-	else:
-		m.send_outgoing()
+	except Exception:
+		remove_public_copy(copy)
+		raise
 	if m.status == HELD:
 		m.status = "Success"  # template sends: frappe_whatsapp leaves the status for Meta's webhook
 	m.save(ignore_permissions=True)
@@ -1334,14 +1433,14 @@ def _notification_send(doc):
 	return raw if isinstance(raw, dict) else {}
 
 
-def _release_notification(doc, send):
+def _release_notification(doc, send, by_person=True):
 	"""Send the held message of a WhatsApp Notification exactly as the notification built it (its template, its filled
 	body values, header / attachment and buttons: overrides.TitanWhatsAppMessage._send_notification_request), whatever
 	the 24-hour window (a template). The held message's own text (the filled template, the approval's draft) is kept."""
 	m = frappe.get_doc(WA, doc.held_message)
 	if send.get("data"):
 		m.flags.titan_notification_send = send
-	return _send_held(m)
+	return _send_held(m, by_person=by_person)
 
 
 def _apply_notification_property(doc, send, message=None):
@@ -1361,12 +1460,20 @@ def _apply_notification_property(doc, send, message=None):
 		_log_after_send(doc, frappe._dict(name=message, message_id=frappe.db.get_value(WA, message, "message_id") if message else None), e)
 
 
-def _deliver(doc, text, template=None, body_param=None):
+def _deliver(doc, text, template=None, body_param=None, by_person=True):
+	"""by_person: a person approved it (False when the FlowForge user did: sent, but not a person's reply, BR21)."""
 	if doc.held_message and frappe.db.get_value(WA, doc.held_message, "status") == HELD:
 		if template and not body_param and not doc.lead:
 			body_param = "{}"  # no placeholders to fill (no lead): never let frappe_whatsapp fill them from another record
-		return _release_held(doc.held_message, text, template, body_param)
-	return _insert_whatsapp(doc.lead, text=text, template=template, body_param=body_param, by_person=True)
+		return _release_held(doc.held_message, text, template, body_param, by_person=by_person)
+	return _insert_whatsapp(doc.lead, text=text, template=template, body_param=body_param, by_person=by_person)
+
+
+def _approved_by_person(doc):
+	"""Whether a person approved this reply: anyone but the FlowForge API user (who may approve while supervised mode is
+	off). The scheduled-send job runs as Administrator, so it goes by decided_by, not by who runs the send."""
+	ff = frappe.db.get_single_value("Titan Desk Settings", "flowforge_user")
+	return not (ff and doc.get("decided_by") == ff)
 
 
 def _keep_sent_message(m):
@@ -1389,6 +1496,15 @@ def _keep_sent_message(m):
 		frappe.log_error(title="Titan Desk: could not record a sent WhatsApp message",
 			message=json.dumps({"message": m.name, "message_id": m.message_id, "to": m.to}, default=str) + "\n" + frappe.get_traceback())
 		return m.name if m.name and frappe.db.exists(WA, m.name) else None
+
+
+def _email_owner(comm, approver):
+	"""reports._person_replies counts an email as a person's reply by its owner (a desk user, never the FlowForge user).
+	The scheduled-send job runs as Administrator: the email is recorded as the approver's, so a person's approval counts
+	and the FlowForge user's doesn't."""
+	name = (comm or {}).get("name") if isinstance(comm, dict) else getattr(comm, "name", None)
+	if name and approver and approver != frappe.session.user:
+		frappe.db.set_value("Communication", name, "owner", approver, update_modified=False)
 
 
 def _log_after_send(doc, m, exc):
@@ -1530,13 +1646,12 @@ def _schedule_time(doc, send_after=None, send_delay_minutes=None, free_form=True
 	else the draft's own send_after (FlowForge). A free-form WhatsApp reply is brought forward to 10 minutes before the
 	window closes; with less than 10 minutes left it is sent now. Templates and emails keep their time."""
 	now = now_datetime()
-	if send_delay_minutes not in (None, ""):
-		minutes = cint(send_delay_minutes)
-		if minutes < 0:
-			frappe.throw("The delay can't be negative.")
+	minutes = parse_minutes(send_delay_minutes)
+	after = parse_client_datetime(send_after, "send time")
+	if minutes is not None:
 		when = add_to_date(now, minutes=minutes) if minutes else None
-	elif send_after not in (None, ""):
-		when = get_datetime(send_after)
+	elif after is not None:
+		when = after
 	else:
 		when = get_datetime(doc.send_after) if doc.get("send_after") else None
 	if not when or when <= now:
@@ -1565,37 +1680,42 @@ def _schedule(doc, when, send_text, t):
 	"""Hold an approved reply until `when` (status Scheduled). What was chosen is stored now: the text (sent_text) or the
 	template (template; its values are filled again at send time)."""
 	template_before = doc.template
+	# Kept on the approval itself (review, 8 Dec 2026): the "Reply scheduled" event may be purged by retention first.
 	doc.update({"status": "Scheduled", "send_after": when, "sent_text": t["preview"] if t else send_text,
-		"template": t["name"] if t else None})
+		"template": t["name"] if t else None, "template_before": template_before})
 	_save_approval(doc)
 	log_event("Reply scheduled", doc.lead, {"approval": doc.name, "send_after": str(when), "note": doc.send_note,
 		"template": doc.template, "template_before": template_before, "option": doc.chosen_option})
 	return _approval_row(doc)
 
 
-def _send_approved(doc, send_text, t, notif, chosen, edited, retry, decision="Approved", scheduled=False):
-	"""Send an approved reply now (decide_approval, Send now, and the scheduled-send job) and record the outcome."""
+def _send_approved(doc, send_text, t, notif, chosen, edited, retry, decision="Approved", scheduled=False, by_person=None):
+	"""Send an approved reply now (decide_approval, Send now, and the scheduled-send job) and record the outcome.
+	by_person: whether it is a person's reply (default: decided by a person, see _approved_by_person)."""
 	name = doc.name
+	if by_person is None:
+		by_person = _approved_by_person(doc)
 	frappe.flags.titan_send_error = None
 	frappe.flags.titan_wa_accepted = None  # set by overrides.TitanWhatsAppMessage.notify once the message is taken
 	frappe.db.savepoint("titan_approval_send")
 	sent = False
 	try:
 		if notif is not None:
-			doc.sent_message = _release_notification(doc, notif)
+			doc.sent_message = _release_notification(doc, notif, by_person=by_person)
 			doc.sent_text = send_text
 		elif doc.channel == "WhatsApp":
 			if t:
-				doc.sent_message = _deliver(doc, t["preview"], template=t["name"], body_param=t["body_param"])
+				doc.sent_message = _deliver(doc, t["preview"], template=t["name"], body_param=t["body_param"], by_person=by_person)
 				doc.template, doc.sent_text = t["name"], t["preview"]
 			else:
-				doc.sent_message = _deliver(doc, send_text)
+				doc.sent_message = _deliver(doc, send_text, by_person=by_person)
 				doc.sent_text = send_text
 		else:
 			email = frappe.db.get_value("CRM Lead", doc.lead, "email")
 			if not email:
 				frappe.throw("This lead has no email address.")
-			_email_lead(doc.lead, email, "Your enquiry with Titan Steel & Engineers", send_text)
+			comm = _email_lead(doc.lead, email, "Your enquiry with Titan Steel & Engineers", send_text)
+			_email_owner(comm, doc.decided_by)
 			doc.sent_text = send_text
 		sent = True
 	except Exception as e:
@@ -1654,9 +1774,10 @@ WINDOW_CLOSED_SCHEDULED = ("The 24-hour window closed before the scheduled time,
 	"Approve it again with a template, or dismiss it.")
 
 
-def _send_scheduled(doc):
-	"""Send a Scheduled approval now, through the normal send path (a person's approval released it, BR13), with what was
-	chosen at approval: the text (sent_text) or the template (filled again now), re-checking the 24-hour window."""
+def _send_scheduled(doc, now=None, by_person=None):
+	"""Send a Scheduled approval now, through the normal send path (an approval released it, BR13), with what was
+	chosen at approval: the text (sent_text) or the template (filled again now), re-checking the 24-hour window at `now`
+	(the job's time). by_person: see _send_approved (default: whether a person approved it)."""
 	from titan_desk.wa_templates import resolve
 	notif = _notification_send(doc)
 	t, send_text = None, doc.sent_text
@@ -1669,13 +1790,15 @@ def _send_scheduled(doc):
 			if t["blocked"]:
 				return _fail_scheduled(doc, t["blocked"])
 		else:
-			in_window = _number_in_window(frappe.db.get_value(WA, doc.held_message, "to")) if no_lead else in_session_window(doc.lead)
+			in_window = (_number_in_window(frappe.db.get_value(WA, doc.held_message, "to"), now) if no_lead
+				else in_session_window(doc.lead, now))
 			if not in_window:
 				# Owner, 8 Dec 2026: back to Pending with a note; approve again with a template, or reject.
 				return _unschedule(doc, "Window closed", note="Window closed before it was sent: approve again with a template, or reject.")
 	if notif is None and not t and not (send_text or "").strip():
 		return _fail_scheduled(doc, "There is no text to send.")
-	return _send_approved(doc, send_text, t, notif, doc.chosen_option, cint(doc.edited), False, "Approved", scheduled=True)
+	return _send_approved(doc, send_text, t, notif, doc.chosen_option, cint(doc.edited), False, "Approved", scheduled=True,
+		by_person=by_person)
 
 
 def _fail_scheduled(doc, reason):
@@ -1688,10 +1811,12 @@ def _fail_scheduled(doc, reason):
 
 def _unschedule(doc, how, note=None):
 	"""Back to Pending (Cancel, or the job when the lead was archived): the approver decides again from the start.
-	The template it had before it was scheduled is put back."""
-	before = None
-	for data in frappe.get_all("Titan Desk Event", filters={"event": "Reply scheduled", "data": ["like", f"%{doc.name}%"]},
-			pluck="data", order_by="creation desc", limit=5):
+	The template it had before it was scheduled is put back: stored on the approval (template_before); an approval
+	scheduled before that field existed falls back to its "Reply scheduled" event."""
+	before = doc.get("template_before") or None
+	events = [] if before else frappe.get_all("Titan Desk Event", filters={"event": "Reply scheduled",
+		"data": ["like", f"%{doc.name}%"]}, pluck="data", order_by="creation desc", limit=5)
+	for data in events:
 		try:
 			d = json.loads(data or "{}") or {}
 		except (TypeError, ValueError):
@@ -1700,7 +1825,7 @@ def _unschedule(doc, how, note=None):
 			before = d.get("template_before")
 			break
 	doc.update({"status": "Pending", "send_after": None, "send_note": note, "decided_by": None, "decided_on": None,
-		"chosen_option": None, "edited": 0, "sent_text": None, "template": before})
+		"chosen_option": None, "edited": 0, "sent_text": None, "template": before, "template_before": None})
 	_save_approval(doc)
 	log_event("Schedule cancelled", doc.lead, {"approval": doc.name, "how": how})
 	return _approval_row(doc)
@@ -1720,7 +1845,8 @@ def send_scheduled_now(name):
 	doc = _scheduled_for_action(name)
 	if is_flowforge_user() and supervised_mode_active():
 		frappe.throw("Supervised mode is on: a person must approve this reply.", frappe.PermissionError)
-	return _send_scheduled(doc)
+	# A person pressing Send now releases it themselves (a person's reply); the FlowForge user's isn't.
+	return _send_scheduled(doc, by_person=not is_flowforge_user())
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1751,7 +1877,7 @@ def run_scheduled_sends(now=None):
 			elif not doc.lead and not doc.held_message:
 				_fail_scheduled(doc, "The lead of this approval was deleted.")
 			else:
-				row = _send_scheduled(doc)
+				row = _send_scheduled(doc, now=now)  # by_person: whether a person approved it (the job runs as Administrator)
 				sent += 1 if row.get("status") == "Sent" else 0
 		except Exception:
 			frappe.db.rollback(save_point="titan_scheduled_send")
@@ -2013,12 +2139,12 @@ def create_approval(lead, draft=None, channel="WhatsApp", flowforge_run_id=None,
 		frappe.throw(f"Purpose must be Reply or one of: {', '.join(PURPOSES)}.")
 	opts = _parse_options(options)
 	when = None
-	if send_delay_minutes not in (None, ""):
-		if cint(send_delay_minutes) < 0:
-			frappe.throw("The delay can't be negative.")
-		when = add_to_date(now_datetime(), minutes=cint(send_delay_minutes)) if cint(send_delay_minutes) else None
-	elif send_after not in (None, ""):
-		when = get_datetime(send_after)
+	minutes = parse_minutes(send_delay_minutes)
+	after = parse_client_datetime(send_after, "send time")
+	if minutes is not None:
+		when = add_to_date(now_datetime(), minutes=minutes) if minutes else None
+	elif after is not None:
+		when = after
 	draft = (draft or "").strip() or None
 	if not draft and opts:
 		draft = next((o["text"] for o in opts if o["label"] == "Standard"), opts[0]["text"])
