@@ -20,7 +20,7 @@
    "fieldname": "event",
    "fieldtype": "Select",
    "label": "Event",
-   "options": "Lead created\nMessage in\nMessage out\nTaken over\nAI paused\nAI resumed\nAssigned\nStage changed\nEscalated\nApproval decided\nCall booked\nZoho sync\nFollow-up answered\nSpec complete\nPhone normalised\nPhone not normalised\nEscalation ended\nArchived\nRestored\nReply rejected\nMessage ignored\nMessage un-ignored\nField changed\nReview due\nTest lead reset\nReply held",
+   "options": "Lead created\nMessage in\nMessage out\nTaken over\nAI paused\nAI resumed\nAssigned\nStage changed\nEscalated\nApproval decided\nCall booked\nZoho sync\nFollow-up answered\nSpec complete\nPhone normalised\nPhone not normalised\nEscalation ended\nArchived\nRestored\nReply rejected\nMessage ignored\nMessage un-ignored\nField changed\nReview due\nTest lead reset\nReply held\nManagers notified\nQuote sent\nDocument sent\nDispatch set\nRepeat buyer\nReply scheduled\nSchedule cancelled",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -75,7 +75,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 20:40:00.000000",
+ "modified": "2026-12-08 16:40:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Event",

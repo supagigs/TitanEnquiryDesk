@@ -13,6 +13,10 @@
   "source",
   "purpose",
   "contains_price",
+  "is_quote",
+  "quote_reference",
+  "send_after",
+  "send_note",
   "is_test",
   "held_message",
   "notification",
@@ -59,7 +63,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Pending\nApproved\nRejected\nSent\nFailed",
+   "options": "Pending\nApproved\nScheduled\nRejected\nSent\nFailed",
    "default": "Pending",
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -87,6 +91,29 @@
    "fieldname": "contains_price",
    "fieldtype": "Check",
    "label": "Contains a price"
+  },
+  {
+   "fieldname": "is_quote",
+   "fieldtype": "Check",
+   "label": "This is a quote",
+   "description": "1.1.1: sending it records a quote sent on the lead"
+  },
+  {
+   "fieldname": "quote_reference",
+   "fieldtype": "Data",
+   "label": "Quote reference"
+  },
+  {
+   "fieldname": "send_after",
+   "fieldtype": "Datetime",
+   "label": "Send after",
+   "description": "1.1.1: once approved, Titan Desk sends it at this time (brought forward to 10 minutes before the WhatsApp 24-hour window closes)"
+  },
+  {
+   "fieldname": "send_note",
+   "fieldtype": "Data",
+   "label": "Schedule note",
+   "read_only": 1
   },
   {
    "fieldname": "is_test",
@@ -194,7 +221,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-08 08:45:00.000000",
+ "modified": "2026-12-08 16:40:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",
