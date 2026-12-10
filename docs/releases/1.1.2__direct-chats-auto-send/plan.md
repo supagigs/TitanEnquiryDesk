@@ -4,7 +4,7 @@ Started 10 Dec 2026. The prototype was approved by the owner on 10 Dec 2026 (`pr
 
 ## 1. Direct chats (WhatsApp from numbers with no lead in CRM)
 Owner answers (10 Dec 2026):
-- **Where they show:** only in the Inbox's **All** tab, with a **Direct** chip, for every sales user.
+- **Where they show:** in their own Inbox tab, **Direct**, with a count, newest first, for every sales user. They don't show in All (owner, 10 Dec 2026, replacing "only in All"). Each has a **Direct** chip.
 - **FlowForge decides first** whether the number becomes a lead or spam. The buttons below are a person's fallback.
 - **Create lead:** prefilled with the number and WhatsApp name; the chat moves onto the new lead.
 - **Link to existing lead:** the chat and the number are added to the lead, and later messages from that number go to it.

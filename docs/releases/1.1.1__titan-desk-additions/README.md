@@ -2,7 +2,7 @@
 
 Also known as: "Titan Desk additions: requirements" (8 Dec 2026, Yash).
 
-Status: not released (built and tested; PR into `main` awaiting owner review).
+Status: merged to main 8 Dec 2026 (PR #11).
 
 | File | What it is |
 |---|---|

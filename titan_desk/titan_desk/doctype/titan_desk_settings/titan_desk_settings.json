@@ -51,7 +51,10 @@
   "goal_followups_answered",
   "knowledge_section",
   "knowledge_item_groups",
-  "knowledge_review_days"
+  "knowledge_review_days",
+  "auto_send_section",
+  "auto_send_replies",
+  "auto_send_test_only"
  ],
  "fields": [
   {
@@ -344,13 +347,32 @@
    "fieldtype": "Int",
    "label": "Review knowledge entries every (days)",
    "default": "90"
+  },
+  {
+   "fieldname": "auto_send_section",
+   "fieldtype": "Section Break",
+   "label": "Auto-send AI replies"
+  },
+  {
+   "fieldname": "auto_send_replies",
+   "fieldtype": "Check",
+   "label": "Auto-send AI replies",
+   "default": "0",
+   "description": "Replies FlowForge flags for auto-send go out at once (never with a price, an escalated lead or outside the 24-hour window). Supervised mode takes priority while it is on."
+  },
+  {
+   "fieldname": "auto_send_test_only",
+   "fieldtype": "Check",
+   "label": "Test leads only",
+   "default": "1",
+   "description": "Only test leads' replies are auto-sent."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 23:45:00.000000",
+ "modified": "2026-12-10 15:58:51.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Settings",

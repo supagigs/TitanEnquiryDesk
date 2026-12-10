@@ -80,6 +80,10 @@ LEAD_FIELDS = [
 	dict(fieldname="titan_invoice_waiting", fieldtype="Small Text", label="Invoice reminder waiting", read_only=1, no_copy=1, insert_after="titan_invoice_last_reminder"),
 	dict(fieldname="titan_invoice_email", fieldtype="Data", label="Invoice email (Communication)", read_only=1, no_copy=1, hidden=1, insert_after="titan_invoice_waiting"),
 	dict(fieldname="titan_invoice_opened_on", fieldtype="Datetime", label="Invoice email opened on", read_only=1, no_copy=1, insert_after="titan_invoice_email"),
+	# 1.1.2 (Direct chats): other WhatsApp numbers whose chats were linked to this lead (one per line); later messages
+	# from them link to it too (titan_desk/direct.py)
+	dict(fieldname="titan_other_numbers", fieldtype="Small Text", label="Other WhatsApp numbers", read_only=1, insert_after="titan_country",
+		description="Numbers whose chats were linked to this lead in Titan Desk. Later messages from them go to this lead."),
 ]
 
 # 1.1.0 (G4): messages FlowForge marked as needing no reply
@@ -199,6 +203,9 @@ def ensure_defaults():
 			frappe.db.set_value("Titan Spec Field", row.name, "fieldname", clean(row.label))
 	if frappe.db.exists("DocType", "CRM Lead Source") and not frappe.db.exists("CRM Lead Source", "IndiaMART"):
 		frappe.get_doc({"doctype": "CRM Lead Source", "source_name": "IndiaMART"}).insert(ignore_permissions=True)
+	# 1.1.2 (Direct chats): a lead created from a WhatsApp chat in the desk has source "WhatsApp"
+	if frappe.db.exists("DocType", "CRM Lead Source") and not frappe.db.exists("CRM Lead Source", "WhatsApp"):
+		frappe.get_doc({"doctype": "CRM Lead Source", "source_name": "WhatsApp"}).insert(ignore_permissions=True)
 	s = frappe.get_single("Titan Desk Settings")
 	changed = False
 	# Seed IndiaMART once. If an admin later empties the list (to pause automation), migrate must not refill it.

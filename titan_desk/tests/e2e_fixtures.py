@@ -38,3 +38,34 @@ def remove_outbox():
 		frappe.delete_doc("Email Account", NAME, force=True, ignore_permissions=True)
 	frappe.db.commit()
 	return 1
+
+
+# ---------------------------------------------------------------- 1.1.2 Direct chats (tests/e2e/http_v112_test.py)
+def direct_incoming(number, text="Hi", profile=None):
+	"""Record an incoming WhatsApp message from `number` as frappe_whatsapp's webhook does (no reference: CRM links it
+	only when the number is on a lead). Staging only; Simulated WhatsApp mode only. Returns the message name."""
+	_staging_only()
+	if (frappe.db.get_single_value("Titan Desk Settings", "whatsapp_mode") or "Simulated") != "Simulated":
+		frappe.throw("Only in Simulated WhatsApp mode.")
+	doc = frappe.get_doc({"doctype": "WhatsApp Message", "type": "Incoming", "from": str(number), "message": text,
+		"content_type": "text", "profile_name": profile or None, "message_id": f"wamid.e2e{frappe.generate_hash(length=12)}",
+		"whatsapp_account": frappe.db.get_single_value("Titan Desk Settings", "simulated_whatsapp_account") or None})
+	doc.insert(ignore_permissions=True)
+	frappe.db.commit()
+	return doc.name
+
+
+def direct_cleanup(*numbers):
+	"""Remove the e2e Direct-chat messages, spam marks and leads of these numbers (staging only)."""
+	_staging_only()
+	from titan_desk.direct import number_key
+	keys = {number_key(n) for n in numbers}
+	for name, frm, to in frappe.get_all("WhatsApp Message", filters={"message_id": ["like", "wamid.e2e%"]},
+			fields=["name", "from", "to"], as_list=True):
+		if number_key(frm) in keys or number_key(to) in keys:
+			frappe.delete_doc("WhatsApp Message", name, force=True, ignore_permissions=True)
+	for name, num in frappe.get_all("Titan Spam Number", fields=["name", "number"], as_list=True):
+		if number_key(num) in keys:
+			frappe.delete_doc("Titan Spam Number", name, force=True, ignore_permissions=True)
+	frappe.db.commit()
+	return 1

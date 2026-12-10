@@ -9,9 +9,12 @@
           <span v-if="a.held" class="chip ap-held" title="Supervised mode: this automated message was held and waits for a person">Held in supervised mode</span>
           <span v-if="a.purpose && a.purpose !== 'Reply'" class="chip">{{ a.purpose }}</span>
           <span v-if="a.is_quote && !pending" class="chip ap-quote">Quote{{ a.quote_reference ? ' · ' + a.quote_reference : '' }}</span>
+          <span v-if="a.auto_send" class="chip ap-auto" title="FlowForge asked for this reply to be sent at once">Auto-send</span>
           <span v-if="!pending" class="chip" :class="`ap-st-${(a.status || '').toLowerCase()}`">{{ a.status }}</span>
         </div>
         <div class="mut ap-meta">{{ meta }}</div>
+        <!-- 1.1.2: why an auto-send reply waits here instead of going out -->
+        <div v-if="a.auto_send && pending && a.auto_send_hold" class="ahold">Not auto-sent: {{ a.auto_send_hold }}</div>
       </div>
       <button v-if="!inline && a.lead" type="button" class="ap-open" @click="router.push(`/inbox/${a.lead}`)">Open chat</button>
     </header>
@@ -38,6 +41,15 @@
         <button type="button" class="blk" :disabled="busy" @click="sendNow">{{ busy === 'now' ? 'Sending…' : 'Send now' }}</button>
         <button type="button" :disabled="busy" title="Cancel the schedule; the reply goes back to Approvals › Pending" @click="cancelSchedule">{{ busy === 'cancel' ? 'Cancelling…' : 'Cancel' }}</button>
         <span class="mut sm ap-bhint">Cancel puts it back in Pending.</span>
+      </div>
+    </template>
+
+    <!-- 1.1.2: superseded by a newer reply from FlowForge: never sent, nothing to do -->
+    <template v-else-if="a.status === 'Superseded'">
+      <div class="mut sm">Replaced by a newer reply{{ a.superseded_by ? ` (${a.superseded_by})` : '' }}{{ a.decided_on ? ' at ' + hhmm(a.decided_on) : '' }}</div>
+      <div v-if="a.draft" class="ap-sent">
+        <span class="mut sm">Draft{{ a.options?.length ? ` (${(a.options.find(o => o.label === 'Standard') || a.options[0]).label})` : '' }}, never sent</span>
+        <div>{{ (a.options?.length ? (a.options.find(o => o.label === 'Standard') || a.options[0]).text : a.draft) }}</div>
       </div>
     </template>
 
@@ -415,6 +427,9 @@ watch(useTemplate, (v) => { if (v) initTemplate() })
 .aphm{flex:1;min-width:0}
 .apt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.apt b{font-weight:600}
 .ap-meta{font-size:12.5px}
+.ap-auto{background:light-dark(#e8f3ff,#16263a);color:light-dark(#1f5fae,#8fc1ff);font-size:11.5px;padding:1px 6px}
+.ahold{font-size:12.5px;color:light-dark(#8a5a00,#f1c470);margin-top:2px}
+.ap-st-superseded{background:var(--soft);color:var(--mut, inherit)}
 .ap-tst{background:light-dark(#e8eefc,#1b2742);color:light-dark(#2b56c4,#9db8ff)}
 .ap-held{background:light-dark(#fff3d6,#3a2c0c);color:light-dark(#8a5a00,#f3c66b)}
 .ap-ed{background:light-dark(#efe9ff,#2a2244);color:light-dark(#6e4ff0,#b9a6ff)}

@@ -21,7 +21,7 @@
   </div>
   <div v-else class="wm2" :class="[m.out ? 'out' : 'in', m.channel === 'Email' && 'mail', m.status === 'Simulated' && 'sim', held && 'held']">
     <span v-if="held" class="iheld">Held for approval</span>
-    <span v-if="m.out && m.by" class="wby">{{ m.by }}</span>
+    <span v-if="m.out && m.auto_sent" class="wby ai">AI assistant · auto-sent</span><span v-else-if="m.out && m.by" class="wby">{{ m.by }}</span>
     <b v-if="m.subject" class="isubj">{{ m.subject }}</b>
     <a v-if="kind === 'image' && !broken" class="iimg" :href="m.attach" target="_blank" rel="noopener" :aria-label="`Open photo${m.caption ? ': ' + m.caption : ''} in a new tab`">
       <img :src="m.attach" :alt="m.caption || 'Photo from the chat'" loading="lazy" @error="broken = true" />
@@ -30,7 +30,7 @@
       <span class="ifile-ic" aria-hidden="true">{{ icon }}</span><span class="ifile-n">{{ fileName }}</span><span class="mut ifile-k">{{ kindLabel }}</span>
     </a>
     <span v-if="body" class="itext">{{ body }}</span>
-    <span class="wtm">{{ m.channel === 'Email' ? 'Email · ' : '' }}{{ time(m.at) }}<template v-if="m.out && notSent"> · {{ notSent }}</template><template v-else-if="m.out"> ✓✓</template></span>
+    <span class="wtm">{{ m.channel === 'Email' ? 'Email · ' : '' }}{{ time(m.at) }}<template v-if="m.out && notSent"> · {{ notSent }}</template><svg v-else-if="m.out" class="tk" viewBox="0 0 18 11" role="img" aria-label="Sent"><path d="M1 6l3 3 6-7M7 9l1 1 7-8" /></svg></span>
   </div>
 </template>
 

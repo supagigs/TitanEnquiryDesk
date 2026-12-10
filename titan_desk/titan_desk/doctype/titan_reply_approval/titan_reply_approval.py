@@ -10,7 +10,9 @@ from frappe.utils import cint, cstr, flt, get_datetime, getdate
 # included) can't change them on an existing approval, nor set them on a new one (1.1.0 security review, item 5: a
 # reopened Sent approval sent twice, a swapped held_message released a message the approver never saw).
 DECISION_FIELDS = ("status", "held_message", "sent_message", "decided_by", "decided_on", "chosen_option", "sent_text",
-	"edited", "send_note", "template_before")
+	"edited", "send_note", "template_before",
+	# 1.1.2: why an auto_send reply waits, and the newer approval that superseded this one (desk only, titan_desk.autosend)
+	"auto_send_hold", "superseded_by")
 # 1.1.1: is_quote, quote_reference and send_after are part of the proposal (FlowForge sets them on the draft) and can
 # change while it is Pending; once decided (Scheduled, Sent, Rejected, Failed) nothing changes outside the desk.
 # send_note is written by the desk only (why a scheduled time was brought forward); so is template_before (the template
@@ -19,7 +21,9 @@ DECISION_FIELDS = ("status", "held_message", "sent_message", "decided_by", "deci
 # sent. Approving sends exactly that (desk._release_notification), so only the hold itself sets them: a new approval
 # from outside the desk can't have them, and once set they never change outside the desk.
 NOTIFICATION_FIELDS = ("notification", "notification_send")
-PROTECTED = DECISION_FIELDS + ("template", "lead") + NOTIFICATION_FIELDS
+# 1.1.2: FlowForge sets auto_send / supersedes_pending on a new approval; they act once, on insert, and never change after.
+AUTO_FIELDS = ("auto_send", "supersedes_pending")
+PROTECTED = DECISION_FIELDS + ("template", "lead") + NOTIFICATION_FIELDS + AUTO_FIELDS
 # A Pending approval for a supervised-mode held message: the held text is what approving sends (desk._release_held),
 # so its draft (and options) only change through the desk too (1.1.0 security review, follow-up).
 HELD_PROTECTED = PROTECTED + ("draft", "channel")  # a held WhatsApp message is released on WhatsApp only
@@ -34,6 +38,9 @@ def desk_write(doc):
 
 class TitanReplyApproval(Document):
 	def validate(self):
+		# 1.1.2: mentions_price (FlowForge's flag) is the same as contains_price: never auto-sent, shown with the price chip.
+		if cint(self.get("mentions_price")):
+			self.contains_price = 1
 		# 1.1.0 (BR13): an approval is for a lead, or for a supervised-mode held message that has no lead
 		# (e.g. sent from a CRM Deal or Contact page). An approval whose lead was later deleted keeps working as before
 		# (CRM Lead on_trash clears the link directly in the database).

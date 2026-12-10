@@ -34,7 +34,8 @@ scheduler_events = {
 }
 
 doc_events = {
-	"WhatsApp Message": {"after_insert": "titan_desk.events.on_whatsapp_message"},
+	# 1.1.2 (Direct chats): validate links a new incoming message CRM left unlinked to the lead that has its number
+	"WhatsApp Message": {"validate": "titan_desk.direct.on_message_validate", "after_insert": "titan_desk.events.on_whatsapp_message"},
 	"Contact": {"before_validate": "titan_desk.events.on_contact_validate"},
 	# 1.1.0 (E2): a test lead is never shared with non-admins (a share would bypass the permission hooks)
 	"DocShare": {"after_insert": "titan_desk.events.on_docshare_insert"},
@@ -44,7 +45,12 @@ doc_events = {
 	"File": {"before_insert": "titan_desk.files.on_file_before_insert", "after_insert": "titan_desk.files.on_file_after_insert"},
 	# 1.1.1 (owner, D5b/E1): a document email marked read (opened) shows "Email opened" on that document (not received)
 	"Communication": {"on_update": "titan_desk.dispatch.on_communication_update"},
-	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": "titan_desk.events.on_lead_insert", "on_update": "titan_desk.events.on_lead_update", "on_trash": "titan_desk.events.on_lead_trash"},
+	# 1.1.2 (Direct chats): when a lead gets a number (insert or mobile / phone change, by anyone), the number's earlier
+	# unlinked WhatsApp chats move onto it (titan_desk/direct.py)
+	# 1.1.2 (2): FlowForge's auto_send / supersedes_pending flags act when the approval is created
+	"Titan Reply Approval": {"after_insert": "titan_desk.autosend.on_approval_insert"},
+	"CRM Lead": {"before_insert": "titan_desk.events.on_lead_before_insert", "validate": "titan_desk.events.on_lead_validate", "after_insert": ["titan_desk.events.on_lead_insert", "titan_desk.direct.on_lead_numbers"],
+		"on_update": ["titan_desk.events.on_lead_update", "titan_desk.direct.on_lead_numbers"], "on_trash": "titan_desk.events.on_lead_trash"},
 }
 
 # Every outgoing WhatsApp message (desk, CRM panel, API) gets its country code checked before it is sent.

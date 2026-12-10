@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.1.1 — not released (building)
+## 1.1.2 — not released (building)
+Direct chats, auto-send and superseded drafts, and the chat screen as the prototype; plan in [docs/releases/1.1.2__direct-chats-auto-send/](docs/releases/1.1.2__direct-chats-auto-send/).
+- Direct chats: WhatsApp from numbers with no lead in CRM show in the Inbox's own "Direct" tab (with a count, newest first). FlowForge decides first; a salesperson can Create lead, Link to existing lead or Mark as spam. Settings › Spam numbers lists spam numbers, with Restore.
+- Auto-send: FlowForge's `auto_send` replies go out at once as sent by AI, unless they mention a price, the lead is escalated, the 24-hour window is closed, auto-send is off or limited to test leads, or supervised mode is on; then they wait in Approvals with the reason. Settings: "Auto-send AI replies" and "Test leads only" (Titan Desk Admins).
+- Superseded drafts: with `supersedes_pending`, the lead's older pending AI drafts get the new status Superseded ("Replaced by a newer reply"); Approvals › Superseded lists them.
+- Inbox chat screen aligned with the approved prototype.
+
+## 1.1.1 — merged to main 8 Dec 2026 (PR #11)
 Titan Desk additions for the AI sales assistant workflow; plan in [docs/releases/1.1.1__titan-desk-additions/](docs/releases/1.1.1__titan-desk-additions/).
 - Escalate a lead from automation (or by hand) exactly like a keyword rule; Titan Desk notifies the escalation managers when nobody replies within the response target.
 - Quote sent tracking ("This is a quote" on send, or marked by hand), "quote sent, no reply" on Today and the Pipeline.

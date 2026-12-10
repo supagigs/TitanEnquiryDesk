@@ -67,6 +67,16 @@
       <div><button class="blk" :disabled="busy.test">Save</button></div>
     </form>
 
+    <!-- 1.1.2: auto-send AI replies (Titan Desk Admins only; supervised mode takes priority) -->
+    <div v-if="ds" id="autoc" class="card pad st-card">
+      <h3 class="td-sh">Auto-send AI replies <span class="chip">Admins only</span></h3>
+      <p class="td-help" style="margin-top:-4px">Simple replies FlowForge flags for auto-send (asking for details, acknowledgements, holding replies) go out at once, recorded as sent by AI. Never for a reply that mentions a price, an escalated lead, or outside the 24-hour window: those wait in <router-link to="/approvals">Approvals</router-link> with the reason.</p>
+      <label class="st-chk"><input type="checkbox" :checked="!!ds.auto_send_replies" :disabled="!ds.is_admin || busy.auto" @change="saveAuto('auto_send_replies', $event.target.checked)" /> Auto-send AI replies</label>
+      <label class="st-chk"><input type="checkbox" :checked="!!ds.auto_send_test_only" :disabled="!ds.is_admin || busy.auto" @change="saveAuto('auto_send_test_only', $event.target.checked)" /> Test leads only</label>
+      <div v-if="ds.supervised_active" class="note warn st-p" style="margin:0" role="note"><span aria-hidden="true">⚠</span><span>Supervised mode is on{{ ds.supervised_end ? ` until ${fmtDate(ds.supervised_end)}` : '' }} and takes priority: auto-send replies still wait in Approvals until it ends or is switched off.</span></div>
+      <p v-if="!ds.is_admin" class="td-help">Only Titan Desk Admins can change these.</p>
+    </div>
+
     <div class="card pad st-card">
       <h3 class="td-sh">WhatsApp templates by purpose</h3>
       <p class="st-p mut">Set on the <router-link to="/whatsapp">WhatsApp</router-link> page, next to each template and its Meta approval status.</p>
@@ -74,6 +84,7 @@
       <p class="st-p mut">FAQs, product notes, documents and policies, with the ERPNext catalogue, are on the <router-link to="/knowledge">Knowledge</router-link> page.</p>
     </div>
 
+    <SpamNumbersCard /><!-- 1.1.2 Direct chats: Settings › Spam numbers -->
     <div v-if="boot.is_manager" class="card pad st-card"><h3 class="td-sh">Demo data</h3><p class="st-p mut">Load sample Zoho leads and conversations into this site (simulated Zoho, simulated WhatsApp only).</p><div><button type="button" :disabled="busy.seed" @click="seed">Load demo data</button></div></div>
   </div>
 </template>
@@ -84,6 +95,7 @@ import { api } from '../api'
 import { store } from '../store'
 import { act } from '../use'
 import Icon from '../components/Icon.vue'
+import SpamNumbersCard from '../components/SpamNumbersCard.vue'  // 1.1.2 Direct chats
 
 const boot = computed(() => store.boot || {})
 const fmtDate = (x) => { const d = new Date(String(x).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? String(x) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) }
@@ -120,6 +132,7 @@ async function saveDs(key, values, msg) {
 const saveEsc = () => { mselOpen.value = false; saveDs('esc', { response_target_minutes: f.response_target_minutes, escalation_managers: f.escalation_managers }, 'Escalation settings saved') }
 const saveCompany = () => saveDs('co', { company_website: f.company_website, company_email: f.company_email, knowledge_review_days: f.knowledge_review_days }, 'Company details saved')
 const saveTest = () => saveDs('test', { test_phone_numbers: f.test_phone_numbers }, 'Test numbers saved')
+const saveAuto = (key, on) => saveDs('auto', { [key]: on ? 1 : 0 }, `${key === 'auto_send_replies' ? 'Auto-send' : 'Test leads only'} ${on ? 'on' : 'off'}`)
 
 // managers multi-select
 const mselOpen = ref(false), mselBtn = ref(null)
@@ -137,6 +150,7 @@ onBeforeUnmount(() => { document.removeEventListener('click', outside); document
 .st-card{display:grid;gap:12px;align-content:start}
 .st-card .td-sh{margin:0}
 .st-p{margin:0;font-size:14px}
+.st-chk{display:flex;gap:8px;align-items:center;font-size:14px}
 .st-two{display:flex;gap:10px}.st-two>*{flex:1}
 .st-msel{position:relative}
 .st-msum{display:flex;align-items:center;gap:6px;width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:left;font-weight:400}
