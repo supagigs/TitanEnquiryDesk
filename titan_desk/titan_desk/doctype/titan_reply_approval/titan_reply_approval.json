@@ -13,6 +13,11 @@
   "source",
   "purpose",
   "contains_price",
+  "auto_send",
+  "mentions_price",
+  "supersedes_pending",
+  "auto_send_hold",
+  "superseded_by",
   "is_quote",
   "quote_reference",
   "send_after",
@@ -64,7 +69,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Pending\nApproved\nScheduled\nRejected\nSent\nFailed",
+   "options": "Pending\nApproved\nScheduled\nRejected\nSent\nFailed\nSuperseded",
    "default": "Pending",
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -92,6 +97,42 @@
    "fieldname": "contains_price",
    "fieldtype": "Check",
    "label": "Contains a price"
+  },
+  {
+   "fieldname": "auto_send",
+   "fieldtype": "Check",
+   "label": "Auto-send (FlowForge)",
+   "default": "0",
+   "description": "Set by FlowForge on a new reply: Titan Desk sends it at once when nothing holds it (1.1.2)."
+  },
+  {
+   "fieldname": "mentions_price",
+   "fieldtype": "Check",
+   "label": "Mentions a price (FlowForge)",
+   "default": "0",
+   "description": "Same as Contains price: a reply that mentions a price is never auto-sent."
+  },
+  {
+   "fieldname": "supersedes_pending",
+   "fieldtype": "Check",
+   "label": "Supersedes older pending drafts",
+   "default": "0",
+   "description": "Set by FlowForge: the lead's older Pending AI drafts become Superseded."
+  },
+  {
+   "fieldname": "auto_send_hold",
+   "fieldtype": "Small Text",
+   "label": "Not auto-sent because",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "superseded_by",
+   "fieldtype": "Link",
+   "label": "Superseded by",
+   "options": "Titan Reply Approval",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "is_quote",
@@ -230,7 +271,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-08 21:00:00.000000",
+ "modified": "2026-12-10 15:58:51.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Reply Approval",

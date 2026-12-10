@@ -182,7 +182,8 @@ def escalation_manager_users(s=None):
 
 # ---------------------------------------------------------------- desk Settings page (G9, G12, G16, E2)
 MANAGER_SETTINGS = ("response_target_minutes", "escalation_managers", "company_website", "company_email", "knowledge_review_days")
-ADMIN_SETTINGS = ("test_phone_numbers", "flowforge_user", "automation_engine", "simulated_whatsapp_account")
+ADMIN_SETTINGS = ("test_phone_numbers", "flowforge_user", "automation_engine", "simulated_whatsapp_account",
+	"auto_send_replies", "auto_send_test_only")
 
 
 @frappe.whitelist()
@@ -200,6 +201,10 @@ def get_desk_settings():
 		"knowledge_review_days": s.knowledge_review_days or 90,
 		"automation_engine": s.automation_engine or "FlowForge",
 		"flowforge_user": s.flowforge_user, "simulated_whatsapp_account": s.simulated_whatsapp_account,
+		# 1.1.2: auto-send AI replies (admins change them; everyone sees them and whether supervised mode overrides them)
+		"auto_send_replies": frappe.utils.cint(s.get("auto_send_replies")),
+		"auto_send_test_only": frappe.utils.cint(s.get("auto_send_test_only")),
+		"supervised_active": supervised_mode_active(s), "supervised_end": str(s.supervised_end) if s.supervised_end else None,
 	}
 
 
@@ -213,13 +218,15 @@ def save_desk_settings(values):
 	if unknown:
 		frappe.throw(f"These settings can't be changed here: {', '.join(unknown)}.")
 	if any(k in ADMIN_SETTINGS for k in values) and not is_admin():
-		frappe.throw("Only a Titan Desk Admin can change test numbers, the FlowForge user, the automation engine or the "
-			"simulated WhatsApp account.", frappe.PermissionError)
+		frappe.throw("Only a Titan Desk Admin can change test numbers, the FlowForge user, the automation engine, the "
+			"simulated WhatsApp account or auto-send.", frappe.PermissionError)
 	s = frappe.get_single("Titan Desk Settings")
 	for k, v in values.items():
 		if k == "escalation_managers":
 			users = [u.get("user") if isinstance(u, dict) else u for u in (v or [])]
 			s.set("escalation_managers", [{"user": u} for u in users if u])
+		elif k in ("auto_send_replies", "auto_send_test_only"):
+			s.set(k, 1 if frappe.utils.cint(v) else 0)
 		elif k in ("response_target_minutes", "knowledge_review_days"):
 			s.set(k, frappe.utils.cint(v) if v not in (None, "") else None)
 		else:

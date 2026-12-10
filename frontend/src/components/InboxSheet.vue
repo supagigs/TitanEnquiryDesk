@@ -3,7 +3,7 @@
     <!-- G5: context at the top -->
     <section v-if="reason || summary" class="ictx" aria-label="Context">
       <div v-if="reason" class="ictx-r">
-        <div><span class="ictx-k">Escalated</span><b>{{ reason }}</b><span v-if="photoQuery" class="chip ibadge">Photo + query</span></div>
+        <div><b>Escalated: {{ reason }}</b><span v-if="photoQuery" class="chip ibadge">Photo + query</span></div>
         <button v-if="ctxAction" type="button" class="blk" :disabled="!c.can_act || busy" @click="emit('action', ctxAction)">{{ ctxAction }}</button>
       </div>
       <div v-if="summary">
@@ -18,12 +18,11 @@
       <div><h2 style="font-size:17px">Requirement sheet</h2><div class="mut sm">{{ c.lead.titan_product_line ? c.lead.titan_product_line + ' · ' : '' }}{{ pct }}% captured</div></div>
       <span><span v-if="c.lead.titan_is_test" class="chip itst">Test</span> <span v-if="c.lead.lead_temperature" class="tag" :class="c.lead.lead_temperature">{{ c.lead.lead_temperature }}</span></span>
     </div>
-    <div class="tr"><i :style="{ width: pct + '%', background: '#25a35a' }"></i></div>
-
     <div v-if="hasOriginal" class="seg ilang" role="group" aria-label="Language">
       <button type="button" :class="{ on: !orig }" :aria-pressed="!orig" @click="orig = false">English</button>
       <button type="button" :class="{ on: orig }" :aria-pressed="orig" @click="orig = true">View original</button>
     </div>
+    <div class="tr ibar"><i :style="{ width: pct + '%', background: '#25a35a' }"></i></div>
 
     <h3>Enquiry</h3>
     <p v-if="enquiry" class="enq">{{ enquiry }}</p>
@@ -40,7 +39,7 @@
         <template v-for="f in spec" :key="f.fieldname">
           <dt><label :for="`${uid}-${f.fieldname}`">{{ f.label }}</label></dt>
           <dd>
-            <input :id="`${uid}-${f.fieldname}`" v-model="vals[f.fieldname]" :placeholder="f.required ? 'Missing' : ''" :disabled="!c.can_act" @focus="editing = f.fieldname" @blur="editing = null" @change="save(false)" />
+            <input :id="`${uid}-${f.fieldname}`" v-model="vals[f.fieldname]" :title="vals[f.fieldname] || null" :placeholder="f.required ? 'Missing' : ''" :disabled="!c.can_act" @focus="editing = f.fieldname" @blur="editing = null" @change="save(false)" />
             <div v-if="!f.value && f.original" class="mut ictx-n">Original: {{ f.original }} (not in English yet)</div>
           </dd>
         </template>
@@ -85,11 +84,10 @@
     </section>
 
     <h3>Status</h3>
-    <dl><dt>Owner</dt><dd>{{ c.lead.lead_owner || 'Unassigned' }}</dd><dt>Stage</dt><dd>{{ c.lead.status }}</dd><dt>AI</dt><dd>{{ c.lead.titan_ai_status || '—' }}</dd><dt>Next follow-up</dt><dd>{{ c.lead.titan_next_followup || '—' }}</dd>
+    <dl><dt>Stage</dt><dd>{{ c.lead.status }}</dd><dt>AI</dt><dd>{{ c.lead.titan_ai_status || '—' }}</dd><dt>Owner</dt><dd>{{ c.lead.lead_owner || 'Unassigned' }}</dd><dt>Next follow-up</dt><dd>{{ c.lead.titan_next_followup || '—' }}</dd>
       <dt>Quote</dt><dd><template v-if="quote.sent_on">Sent {{ dayLabel(quote.sent_on) }}{{ quote.reference ? ' · ' + quote.reference : '' }}{{ quote.count > 1 ? ` · ${quote.count} quotes` : '' }}<span v-if="quote.no_reply" class="td-pill hold" style="margin-left:6px">No reply</span></template><template v-else>Not sent</template></dd>
       <dt>Repeat buyer</dt><dd>{{ c.lead.titan_repeat_buyer ? 'Yes' : 'No' }}</dd>
       <dt>Zoho ID</dt><dd>{{ c.lead.titan_zoho_id || '—' }}</dd></dl>
-    <div class="acts"><button type="button" @click="router.push('/calendar')">Book a call</button><a class="ilinkbtn" :href="`/crm/leads/${encodeURIComponent(c.lead.name)}`">Open in CRM</a></div>
 
     <!-- G1: activity -->
     <h3>Activity</h3>
@@ -104,6 +102,8 @@
     </ul>
     <p v-else class="mut sm" style="margin:0">No changes yet</p>
     <button v-if="events.length > 6" type="button" class="ilink" @click="allEvents = !allEvents">{{ allEvents ? 'Show fewer' : `Show all ${events.length}` }}</button>
+    <!-- 1.1.2: actions last, as in the prototype -->
+    <div class="acts"><button type="button" @click="router.push('/calendar')">Book a call</button><a class="ilinkbtn" :href="`/crm/leads/${encodeURIComponent(c.lead.name)}`">Open in CRM</a></div>
   </div>
 </template>
 
@@ -215,6 +215,14 @@ async function save(lineChanged) {
 .itst{background:light-dark(#e8eefc,#1b2742);color:light-dark(#2b56c4,#9db8ff)}
 .ihd{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .ilang{margin-top:10px}
+/* 1.1.2: prototype look: "Escalated: reason" in one line, bar under the language switch, details read as text until hovered or focused */
+.ictx-r>div{flex:1 1 0;min-width:0}.ictx-r>div>b{margin-right:6px}
+.ibar{height:6px;margin:10px 0 0}
+.isheet dl{grid-template-columns:fit-content(45%) minmax(0,1fr)}
+.isheet dd input{border:1px solid transparent;background:transparent;padding:2px 6px;margin:-3px 0 -3px -6px;width:calc(100% + 6px);border-radius:6px;color:var(--ink);transition:border-color .12s,background-color .12s}
+.isheet dd input:hover:not(:disabled){border-color:var(--line)}
+.isheet dd input:focus{border-color:var(--line);background:var(--bg)}
+.isheet dd input::placeholder{color:var(--hot);font-weight:500;opacity:1}
 .enq{margin:0;white-space:pre-wrap;font-size:13.5px;background:var(--soft);border-radius:8px;padding:8px 10px;max-height:160px;overflow:auto}
 .ilinkbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:8px;background:var(--soft);font-weight:500;text-decoration:none}
 .ilinkbtn:hover{background:light-dark(#ebebeb,#2e2e2e)}

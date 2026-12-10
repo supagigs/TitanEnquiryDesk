@@ -65,6 +65,17 @@ A read-only list of the FlowForge workflows on the site: trigger, on/off, last r
 ## Test leads (Titan Desk Admins only)
 Leads from the test phone numbers in Settings, or ticked **Test** by an admin, are test leads. Only Titan Desk Admins see and work on them; they show a **Test** chip, are left out of every count and report, and are never sent to Zoho. In the chat's **⋯** menu an admin can **Reset** a test lead (clear messages, requirement and status) or **Delete** it with all its records. Real leads are archived, not deleted.
 
+## New in 1.1.2
+- **Direct chats:** WhatsApp messages from a number that isn't on any lead appear in the Inbox's **Direct** tab, which shows a count and lists the newest first. FlowForge decides first whether the number becomes a lead or spam. If it hasn't, you can:
+  - **Create lead:** prefilled with the number and WhatsApp name; the chat moves onto the new lead.
+  - **Link to existing lead:** for a customer writing from another number. Later messages from that number go to the lead too. Replies still go to the lead's own mobile number.
+  - **Mark as spam:** that number's messages stay out of the Inbox. Managers can restore it in **Settings › Spam numbers**.
+
+  You can't reply to a Direct chat until it is on a lead. A customer of an archived lead who writes again also shows here: restore the lead (Pipeline › Archived) to put the chat back on it.
+- **Auto-sent replies:** when an admin switches on auto-send, simple AI replies from FlowForge (asking for details, acknowledgements, holding replies) go out without approval. They show in the chat as "AI assistant · auto-sent". A reply that couldn't go automatically waits in Approvals with "Not auto-sent: …" and the reason, and you approve it as usual. Supervised mode always wins.
+- **Superseded drafts:** when FlowForge writes a newer reply for a lead, its older waiting drafts move to **Approvals › Superseded**. They were never sent and need nothing from you.
+- **Chat screen:** it now matches the approved design: day separators, grouped bubbles, sent ticks, and the requirement sheet in the prototype's order.
+
 ## New in 1.1.1
 - **Escalate:** the chat's ⋯ menu › Escalate… with a reason and a short note. Works like an escalation from a keyword rule (the AI goes on hold, the salesperson is assigned and notified). FlowForge can escalate the same way. If nobody replies within the response target, the escalation managers get a notification.
 - **Quotes:** tick **This is a quote** (and type a reference if you like) when you send a reply or approve one; or ⋯ › **Mark quote sent…** with the date and time for a quote sent elsewhere. The chat shows "Quote sent", and "no reply" until the customer writes again. Today lists **Quotes waiting for a reply**; the Pipeline has a "Quote sent, no reply" filter.

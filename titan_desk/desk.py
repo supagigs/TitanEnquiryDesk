@@ -568,6 +568,8 @@ def get_conversation(lead):
 			"by_person": None, "attach": None, "content_type": "text",
 			"caption": None, "ignored": False, "ignore_reason": None, "held": False})
 	msgs.sort(key=lambda m: get_datetime(m["at"]))
+	from titan_desk.autosend import mark_auto_sent
+	mark_auto_sent(lead, msgs)  # 1.1.2: "AI assistant · auto-sent"
 	spec = _spec(l.as_dict())
 	try:
 		original = json.loads(l.get("titan_spec_original_json") or "{}") or {}
@@ -1274,6 +1276,9 @@ def _approval_row(doc, lead_row=None, ctx=None):
 		"is_quote": cint(doc.get("is_quote")), "quote_reference": doc.get("quote_reference"),
 		"send_after": doc.get("send_after"), "send_note": doc.get("send_note"),
 		"window_closes_at": _approval_window_closes(doc, to, ctx),
+		# 1.1.2 (titan_desk.autosend)
+		"auto_send": cint(doc.get("auto_send")), "auto_send_hold": doc.get("auto_send_hold"),
+		"superseded_by": doc.get("superseded_by"),
 	}
 
 
@@ -1369,7 +1374,8 @@ def get_approvals(status="Pending", filter=None):
 # Every field _approval_row reads (get_approvals loads them in one query instead of one get_doc per row).
 APPROVAL_ROW_FIELDS = ["name", "lead", "lead_name", "channel", "status", "purpose", "contains_price", "is_test", "source", "creation",
 	"draft", "template", "decided_by", "decided_on", "reject_reason", "chosen_option", "edited", "sent_text", "sent_message",
-	"held_message", "flowforge_run_id", "notification", "is_quote", "quote_reference", "send_after", "send_note"]
+	"held_message", "flowforge_run_id", "notification", "is_quote", "quote_reference", "send_after", "send_note",
+	"auto_send", "auto_send_hold", "superseded_by"]
 
 
 def _approval_option_rows(names):
@@ -1591,6 +1597,10 @@ def decide_approval(name, decision, reason=None, text=None, option=None, templat
 	# A Failed approval can be approved again (retry) or dismissed with a reason (owner, 7 Dec 2026).
 	doc = frappe.get_doc(APPROVAL, name, for_update=True)
 	status = doc.status
+	if status == "Superseded":
+		# 1.1.2: a superseded draft is never sent (titan_desk.autosend).
+		frappe.throw(f"This draft was replaced by a newer reply ({doc.get('superseded_by') or 'a newer approval'}), so it "
+			"can't be approved or rejected.", title="Replaced by a newer reply")
 	if status not in ("Pending", "Failed"):
 		frappe.throw("This reply was already decided.")
 	retry = status == "Failed"
@@ -1726,11 +1736,12 @@ def _schedule(doc, when, send_text, t):
 
 
 def _send_approved(doc, send_text, t, notif, chosen, edited, retry, decision="Approved", scheduled=False, by_person=None,
-		released_by=None):
+		released_by=None, log_failed=True):
 	"""Send an approved reply now (decide_approval, Send now, and the scheduled-send job) and record the outcome.
 	by_person: whether it is a person's reply (default: decided by a person, see _approved_by_person).
 	released_by: the user who released it now (Send now); an email is then recorded as theirs (review, 8 Dec 2026).
-	Otherwise (the job) it is recorded as the approver's."""
+	Otherwise (the job) it is recorded as the approver's.
+	log_failed=False: no "Approval decided" event when the send fails (auto-send: the approval goes back to Pending)."""
 	name = doc.name
 	if by_person is None:
 		by_person = _approved_by_person(doc)
@@ -1798,6 +1809,8 @@ def _send_approved(doc, send_text, t, notif, chosen, edited, retry, decision="Ap
 			"edited", "template", "sent_text", "sent_message", "reject_reason", "send_note")}, update_modified=True)
 		_log_after_send(doc, None, e)
 	try:
+		if not sent and not log_failed:
+			return _approval_row(doc)
 		log_event("Approval decided", doc.lead, {"approval": name, "decision": decision, "status": doc.status, "option": chosen,
 			"edited": edited, "template": doc.template if (t or notif is not None) else None, "notification": doc.get("notification"),
 			**({"scheduled": True} if scheduled else {})})
@@ -2161,13 +2174,16 @@ def get_desk_users():
 # ---------------------------------------------------------------- FlowForge approval queue (I2)
 @frappe.whitelist(methods=["POST"])
 def create_approval(lead, draft=None, channel="WhatsApp", flowforge_run_id=None, source="FlowForge", options=None,
-		purpose="Reply", contains_price=0, is_quote=0, quote_reference=None, send_after=None, send_delay_minutes=None):
+		purpose="Reply", contains_price=0, is_quote=0, quote_reference=None, send_after=None, send_delay_minutes=None,
+		auto_send=0, mentions_price=0, supersedes_pending=0):
 	"""FlowForge proposes a reply; the desk sends it when a person approves. Idempotent on flowforge_run_id.
 	Only managers (and the FlowForge API user, which should hold Titan Desk Admin) may add drafts.
 	1.1.0 (C2, C4): options = up to three {label: Short/Standard/Detailed, text}; a single draft still works.
 	A purpose other than Reply with no options or draft proposes that purpose's template.
 	1.1.1: is_quote / quote_reference mark the reply as a quote; send_after (datetime) or send_delay_minutes (from now)
-	ask for it to be sent later once approved (the approval then becomes Scheduled)."""
+	ask for it to be sent later once approved (the approval then becomes Scheduled).
+	1.1.2 (titan_desk.autosend): auto_send = 1 sends it at once when nothing holds it (else auto_send_hold says why);
+	mentions_price = contains_price; supersedes_pending = 1 retires the lead's older Pending AI drafts (Superseded)."""
 	from titan_desk.wa_templates import APPROVAL_PURPOSES as PURPOSES
 	require_manager()
 	if channel not in ("WhatsApp", "Email"):
@@ -2198,7 +2214,9 @@ def create_approval(lead, draft=None, channel="WhatsApp", flowforge_run_id=None,
 		doc = frappe.get_doc({"doctype": APPROVAL, "lead": lead, "draft": draft, "channel": channel,
 			"source": source, "flowforge_run_id": flowforge_run_id, "purpose": purpose, "contains_price": cint(contains_price),
 			"options": opts, "is_quote": 1 if _truthy(is_quote) else 0,
-			"quote_reference": (quote_reference or "").strip()[:140] or None, "send_after": when})
+			"quote_reference": (quote_reference or "").strip()[:140] or None, "send_after": when,
+			"auto_send": 1 if _truthy(auto_send) else 0, "mentions_price": 1 if _truthy(mentions_price) else 0,
+			"supersedes_pending": 1 if _truthy(supersedes_pending) else 0})
 		doc.insert(ignore_permissions=True)
 	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
 		# Two calls with the same run ID at the same moment: return the one that won.

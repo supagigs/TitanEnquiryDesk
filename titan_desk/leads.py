@@ -89,6 +89,12 @@ def restore_lead(lead):
 	frappe.db.set_value("CRM Lead", lead, {"titan_archived": 0, "titan_archived_on": None})
 	set_lead(lead, {"titan_ai_status": previous}, how="Restored")
 	log_event("Restored", lead, {"ai_status": previous})
+	# Chats from the lead's number received while it was archived (Direct chats) come back onto it (owner, 10 Dec 2026).
+	try:
+		from titan_desk.direct import sweep_lead_numbers
+		sweep_lead_numbers(lead)
+	except Exception:
+		frappe.log_error(title="Titan Desk: chats not moved back on restore", reference_doctype="CRM Lead", reference_name=lead)
 	zoho.push_lead(lead)
 	return {"name": lead, "archived": False}
 

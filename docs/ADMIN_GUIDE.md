@@ -61,6 +61,7 @@ FlowForge adds drafts with `titan_desk.desk.create_approval` (managers and the F
 
 1.1.0 calls for FlowForge (the 1.0 calls keep working):
 - `create_approval(lead, options=[{label, text}], channel, flowforge_run_id, purpose, contains_price)`: up to three options (Short / Standard / Detailed); a `purpose` with no text proposes that purpose's template. The single `draft` form still works.
+- 1.1.2: `create_approval(..., auto_send=1, mentions_price=0|1, supersedes_pending=0|1)` (or the same fields on a REST insert of Titan Reply Approval). The answer is the approval: `status` "Sent" (with `sent_message`) when it was auto-sent, else "Pending" with `auto_send_hold` saying why. Status and `auto_send_hold` / `superseded_by` can't be set from outside.
 - `mark_ignored(message, reason)` and `unignore(message)` (G4); `get_history(lead, limit)` for conversation context, WhatsApp and email in time order (G11).
 - `titan_desk.knowledge.list_knowledge(modified_since)` for FlowForge's own search index (G7); `get_for_automation` adds keywords, owner, review date, source and the item catalogue fields.
 - `titan_desk.api.get_automation_settings` adds each salesperson's timing, templates by purpose, test numbers, company details, escalation managers (resolved to users) and the knowledge review interval.
@@ -84,6 +85,16 @@ Edit **Titan Escalation Rule** (keyword, lead temperature, attachment, no-reply)
 
 ## Upgrading to 1.0.0
 Run `bench --site <site> migrate`. Three one-time data fixes run: simulated WhatsApp messages are relabelled "Simulated", next follow-up is cleared on leads with no outbound message, and lead phone numbers are normalised. Test on a staging copy of production first. Afterwards check Automation engine, Automation sources, Default escalation user and the Zoho owner map.
+
+## Upgrading to 1.1.2
+Run `bench --site <site> migrate` on a staging copy first.
+- **Direct chats:**
+  - The upgrade adds the CRM Lead Source "WhatsApp" and the lead field "Other WhatsApp numbers".
+  - FlowForge can mark a number as spam with `titan_desk.direct.mark_spam(number, reason)`. When FlowForge creates a lead for the number, the earlier chats move onto it by themselves.
+  - Restoring a spam number is for Titan Sales Managers and Titan Desk Admins.
+  - Test numbers' Direct chats are shown to admins only.
+- **Auto-send AI replies (Settings › Auto-send AI replies, Titan Desk Admins only):** off after the upgrade, and "Test leads only" on (a one-time fix sets both). Set the **FlowForge API user** first: auto-sent replies are recorded as decided by it. When on, a reply FlowForge creates with `auto_send = 1` goes out at once through the normal send path, recorded as Sent by AI (never a person's reply) and shown in the chat as "AI assistant · auto-sent". It stays in Approvals with "Not auto-sent: <reason>" when supervised mode is on (supervised mode wins), auto-send is off or limited to test leads, the lead is escalated, archived or its AI is paused, it is outside the 24-hour window, it mentions a price (`mentions_price` or `contains_price`), it is an email, a template or has a send time, or the send fails.
+- **Superseded drafts:** a reply FlowForge creates with `supersedes_pending = 1` retires the lead's older Pending AI drafts as **Superseded** ("Replaced by a newer reply", linked to the newer approval). They are never sent, can't be approved, and are listed under Approvals › Superseded (not counted as pending or rejected). Supervised-mode holds and follow-up drafts are left alone.
 
 ## Upgrading to 1.1.1
 Run `bench --site <site> migrate` on a staging copy first. Two one-time fixes run: existing open leads are marked as repeat buyers by the rule below, and the go-live time for manager notifications is recorded.

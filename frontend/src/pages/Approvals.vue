@@ -3,10 +3,11 @@
     <div>
       <h2 class="hello" style="margin-top:0">{{ heading }}</h2>
       <p v-if="status === 'Scheduled'" class="lede">Approved replies waiting for their send time. Send one now, or cancel it to put it back in Pending. Nothing free-form is held past WhatsApp's 24-hour window.</p>
+      <p v-else-if="status === 'Superseded'" class="lede">Older AI drafts retired because FlowForge created a newer reply for the same lead. They were never sent and need nothing from you; they are kept apart from rejections.</p>
       <p v-else class="lede">One card per message. Pick one of the drafts (Short, Standard or Detailed), adjust it if needed, and send. Only one option can ever be sent.</p>
     </div>
     <div class="seg" role="group" aria-label="Status">
-      <button v-for="s in statuses" :key="s" type="button" :class="{ on: status === s }" :aria-pressed="status === s" @click="setStatus(s)">{{ s }}</button>
+      <button v-for="s in statuses" :key="s" type="button" :class="{ on: status === s }" :aria-pressed="status === s" @click="setStatus(s)">{{ s }}<span v-if="s === 'Superseded' && supCount" class="mut"> {{ supCount }}</span></button>
     </div>
   </div>
 
@@ -47,7 +48,10 @@ import { api } from '../api'
 import { connected, onRealtime } from '../realtime'
 import { store, toast } from '../store'
 
-const statuses = ['Pending', 'Scheduled', 'Sent', 'Rejected', 'Failed']  // 1.1.1: Scheduled (approved, sent at a set time)
+// 1.1.1: Scheduled (approved, sent at a set time). 1.1.2: Superseded (replaced by a newer FlowForge reply, never sent)
+const statuses = ['Pending', 'Scheduled', 'Sent', 'Rejected', 'Failed', 'Superseded']
+const supCount = ref(0)
+async function loadSupCount() { try { const r = await api.approvalsFiltered('Superseded', null); supCount.value = Array.isArray(r) ? r.length : 0 } catch { /* the count is a hint only */ } }
 const status = ref('Pending'), filter = ref('all')
 const list = ref(null), error = ref(''), loading = ref(true)
 const sel = ref(new Set())
@@ -66,6 +70,7 @@ const heading = computed(() => {
 })
 const emptyText = computed(() => {
   if (status.value === 'Scheduled') return 'Nothing scheduled. Replies approved with “Approve & send later” wait here until their send time.'
+  if (status.value === 'Superseded') return 'No superseded drafts.'
   if (status.value === 'Failed') return 'Nothing failed. Replies that WhatsApp did not send appear here, to try again.'
   if (status.value !== 'Pending') return `Nothing ${status.value.toLowerCase()}.`
   return filter.value === 'outside' ? 'Nothing waiting outside the 24-hour window.' : filter.value === 'test' ? 'No test-lead approvals waiting.' : 'Nothing waiting. New drafts appear here as customers write in.'
@@ -79,6 +84,8 @@ async function load(quiet) {
     const r = await api.approvalsFiltered(status.value, filter.value === 'all' ? null : filter.value)
     if (n !== seq) return
     list.value = Array.isArray(r) ? r : []
+    if (status.value === 'Superseded') supCount.value = list.value.length
+    else loadSupCount()
     error.value = ''
     const names = new Set(list.value.map((a) => a.name))
     sel.value = new Set([...sel.value].filter((x) => names.has(x)))

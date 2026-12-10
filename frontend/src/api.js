@@ -54,6 +54,15 @@ export const api = {
   kbSave: (a) => call(K + 'save_entry', a, { post: true }),
   kbDelete: (name) => call(K + 'delete_entry', { name }, { post: true }),
   productLines: () => call(D + 'get_product_lines'),
+  // 1.1.2 (Direct chats): WhatsApp from numbers with no lead (titan_desk/direct.py)
+  directChats: (search) => call('titan_desk.direct.get_direct_chats', { search: search || null }),
+  directCount: () => call('titan_desk.direct.direct_count'),  // the Direct tab's badge (1.1.2 review: light call)
+  directChat: (number) => call('titan_desk.direct.get_direct_chat', { number }),
+  createDirectLead: (a) => call('titan_desk.direct.create_direct_lead', a, { post: true }),
+  linkDirectChat: (number, lead) => call('titan_desk.direct.link_direct_chat', { number, lead }, { post: true }),
+  markSpam: (number, reason) => call('titan_desk.direct.mark_spam', { number, reason: reason || null }, { post: true }),
+  restoreSpam: (number) => call('titan_desk.direct.restore_spam', { number }, { post: true }),
+  spamNumbers: () => call('titan_desk.direct.list_spam_numbers'),
   seedDemo: () => call('titan_desk.demo.seed_demo', {}, { post: true }),
   // 1.1.0
   resumeAi: (lead) => call(D + 'resume_ai', { lead }, { post: true }),

@@ -1,14 +1,17 @@
 <template>
   <h2 class="hello" style="margin-top:0">Inbox</h2>
   <p class="lede">WhatsApp chats and emails for each lead, with the requirement sheet beside them. Replies waiting for approval appear right in the chat.</p>
-  <div class="inbox">
+  <div class="inbox wa">
     <div class="card lst">
-      <div class="whd"><b>Chats</b></div>
+      <div class="whd"><b>Chats</b><span class="mut iwhd-s">Titan WhatsApp Business</span></div>
       <div class="wsrch"><input v-model="q" placeholder="Search name, company or number" aria-label="Search chats" @input="debounced" /></div>
-      <div class="tabs" role="group" aria-label="View"><button v-for="v in views" :key="v" type="button" :class="{ on: v === view }" :aria-pressed="v === view" @click="view = v; loadList()">{{ v }}</button></div>
-      <div class="tabs tempf" role="group" aria-label="Filter by temperature"><button v-for="t in temps" :key="t" type="button" :class="[t, { on: t === temp }]" :aria-pressed="t === temp" @click="temp = temp === t ? '' : t; loadList()">{{ t }}</button></div>
+      <div class="tabs" role="group" aria-label="View"><button v-for="v in views" :key="v" type="button" :class="{ on: v === view }" :aria-pressed="v === view" @click="view = v; if (v === 'Direct') { sel = null; c = null; router.replace('/inbox') }; loadList()">{{ v }}<span v-if="v === 'Direct' && directCount" class="tabn">{{ directCount }}</span></button></div>
+      <div v-if="view !== 'Direct'" class="tabs tempf" role="group" aria-label="Filter by temperature"><button v-for="t in temps" :key="t" type="button" :class="[t, { on: t === temp }]" :aria-pressed="t === temp" @click="temp = temp === t ? '' : t; loadList()">{{ t }}</button></div>
       <div v-if="listErr" class="err" style="margin:10px" role="alert">{{ listErr }}</div>
-      <div v-if="!list.length && !listErr" class="empty">No chats here.</div>
+      <div v-if="!list.length && !directs.length && !listErr" class="empty">No chats here.</div>
+      <!-- 1.1.2 Direct chats (own "Direct" tab, newest first, owner 10 Dec 2026): WhatsApp from numbers with no lead -->
+      <DirectRow v-for="d in directs" :key="'dir-' + d.key" :d="d" :sel="d.key === dkey" @open="openDirect(d)" />
+      <!-- /1.1.2 Direct chats -->
       <div v-for="l in list" :key="l.name" class="wl" :class="{ sel: l.name === sel }" tabindex="0" role="button" :aria-current="l.name === sel ? 'true' : null" @click="open(l.name)" @keydown.enter.prevent="open(l.name)" @keydown.space.prevent="open(l.name)">
         <span class="wav" :style="{ background: avatarColor(l.name) }">{{ initials(l.organization || l.lead_name) }}</span>
         <div class="wb"><div class="wr1"><span class="wn">{{ l.organization || l.lead_name }} <span v-if="l.titan_is_test" class="chip itst">Test</span></span><span class="wt" :class="{ g: l.last && l.last.type === 'Incoming' }">{{ ago(l.last?.creation || l.modified) }}</span></div>
@@ -18,12 +21,16 @@
       </div>
     </div>
 
-    <div class="card thr">
+    <!-- 1.1.2 Direct chats: thread and side card of a number with no lead -->
+    <DirectChat v-if="dsel" :number="dsel" @lead="directToLead" @done="directDone" />
+    <template v-else>
+    <!-- /1.1.2 Direct chats -->
+    <div class="card thr wchat">
       <template v-if="c">
         <div class="wch">
           <span class="wav" :style="{ background: avatarColor(c.lead.name) }">{{ initials(c.lead.organization || c.lead.lead_name) }}</span>
           <div class="iwho">
-            <div class="iwho-n"><b style="font-weight:500">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_repeat_buyer" class="chip irb">Repeat buyer</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span>
+            <div class="iwho-n"><b class="iwho-b">{{ c.lead.organization || c.lead.lead_name }}</b><span v-if="c.lead.titan_is_test" class="chip itst">Test</span><span v-if="c.lead.titan_repeat_buyer" class="chip irb">Repeat buyer</span><span v-if="c.lead.titan_archived" class="chip">Archived</span><span v-if="photoQuery" class="chip ibadge">Photo + query</span>
               <span v-if="quote.sent_on" class="chip" :class="quote.no_reply ? 'iqnr' : 'iqs'" :title="quoteTitle">Quote sent {{ dayLabel(quote.sent_on) }}{{ quote.no_reply ? ' · no reply' : '' }}</span>
               <span v-if="docsOverdue.length" class="chip td-due" :title="`Overdue: ${docsOverdue.join(', ')}`">Documents overdue</span>
               <span v-if="docsUnconfirmed.length" class="chip td-due" :title="`No confirmation after 3 reminders: ${docsUnconfirmed.join(', ')}`">Receipt not confirmed</span>
@@ -34,9 +41,12 @@
           <InboxMoreMenu :items="menuItems" @select="onMenu" />
         </div>
         <div ref="msgs" class="msgs">
-          <div class="wsys" style="background:light-dark(#fdf4c5,#2a2a1a)">Messages are saved on the CRM lead{{ boot.zoho_mode === 'Simulated' ? ' · Zoho sync simulated' : '' }}</div>
+          <div class="wsys isaved">Messages are saved on the CRM lead{{ boot.zoho_mode === 'Simulated' ? ' · Zoho sync simulated' : '' }}</div>
           <div v-if="!(c.messages || []).length && !scheduled.length" class="wsys">No messages yet.</div>
-          <InboxMessage v-for="(m, i) in c.messages || []" :key="m.name || i" :m="m" :can-act="!!c.can_act" :busy="unignoring === m.name" @unignore="unignore" />
+          <template v-for="(m, i) in c.messages || []" :key="m.name || i">
+            <div v-if="msgDay(i)" class="wday">{{ msgDay(i) }}</div>
+            <InboxMessage :m="m" :can-act="!!c.can_act" :busy="unignoring === m.name" @unignore="unignore" />
+          </template>
           <InboxMessage v-for="s in scheduled" :key="'sch-' + s.name" :scheduled="s" :can-act="!!c.can_act" :busy="schedBusy === s.name" @sendnow="schedAct('now', $event)" @cancelscheduled="schedAct('cancel', $event)" />
           <div v-if="escalated && c.lead.titan_escalation_reason" class="wsys">AI on hold · escalated to sales: {{ c.lead.titan_escalation_reason }}</div>
           <div v-if="archived" class="wsys">Archived lead: hidden from lists and the AI stays off. You can still reply, take over or book a call. {{ c.can_archive ? 'Restore it from ⋯ to hand it back to the AI.' : 'A manager can restore it.' }}</div>
@@ -82,6 +92,7 @@
 
     <InboxSheet v-if="c" :c="c" :busy="busy" :photo-query="photoQuery" @conv="setConv" @action="doAction" @reload="refresh" @senddoc="openDoc" />
     <div v-else class="card pad spec"></div>
+    </template><!-- 1.1.2 Direct chats: end of v-else -->
   </div>
 </template>
 
@@ -92,14 +103,16 @@ import ApprovalCard from '../components/ApprovalCard.vue'
 import InboxMessage from '../components/InboxMessage.vue'
 import InboxMoreMenu from '../components/InboxMoreMenu.vue'
 import InboxSheet from '../components/InboxSheet.vue'
-import { ago, api, avatarColor, dayLabel, initials, toDateValue, toLocalInput, uploadFile } from '../api'
+import DirectChat from '../components/DirectChat.vue'  // 1.1.2 Direct chats
+import DirectRow from '../components/DirectRow.vue'  // 1.1.2 Direct chats
+import { ago, api, avatarColor, dayLabel, initials, toDate, toDateValue, toLocalInput, uploadFile } from '../api'
 import { connected, leadOf, onRealtime } from '../realtime'
 import { store, toast } from '../store'
 import { act } from '../use'
 
 const route = useRoute(), router = useRouter()
 const boot = computed(() => store.boot || {})
-const views = ['Needs human', 'Following up', 'All']
+const views = ['Needs human', 'Following up', 'All', 'Direct']
 const temps = ['Hot', 'Warm', 'Cold'], temp = ref('')
 const view = ref('All'), q = ref(''), list = ref([]), listErr = ref(''), sel = ref(route.params.lead || null)
 const c = ref(null), convErr = ref(''), text = ref(''), template = ref(''), channel = ref('WhatsApp'), busy = ref(false), simText = ref(''), msgs = ref(null)
@@ -225,6 +238,14 @@ async function sendDoc() {
 }
 
 const canSend = computed(() => (channel.value === 'WhatsApp' && c.value && !c.value.in_window ? !!template.value : !!text.value.trim()))
+// 1.1.2: WhatsApp-style day separators (TODAY, YESTERDAY, 8 DEC) before the first message of each day, as in the prototype
+const dayKey = (dt) => { const d = toDate(dt); return d ? d.toDateString() : '' }
+function msgDay(i) {
+  const ms = c.value?.messages || [], k = dayKey(ms[i]?.at)
+  if (!k || (i > 0 && dayKey(ms[i - 1]?.at) === k)) return ''
+  const y = new Date(); y.setDate(y.getDate() - 1)
+  return (k === new Date().toDateString() ? 'Today' : k === y.toDateString() ? 'Yesterday' : dayLabel(ms[i].at)).toUpperCase()
+}
 
 function preview(l) {
   if (!l.last) return l.titan_escalation_reason || 'No messages yet'
@@ -235,15 +256,45 @@ function preview(l) {
 
 let t
 const debounced = () => { clearTimeout(t); t = setTimeout(loadList, 250) }
+// ---- 1.1.2 Direct chats (WhatsApp from numbers with no lead; components/DirectChat.vue)
+const directCount = ref(0)  // shown on the Direct tab whichever tab is open
+const directs = ref([]), dsel = ref(null), dkey = ref(null)  // dsel: the number the APIs take; dkey: the chat's key (compare by it)
+function openDirect(d) { openSeq++; sel.value = null; c.value = null; dsel.value = d.number; dkey.value = d.key; router.replace('/inbox') }
+async function directToLead(lead) { dsel.value = null; dkey.value = null; view.value = 'All'; temp.value = ''; await loadList(); open(lead); refreshDirectCount(true) }  // the new lead is in All (no temperature yet)
+function directDone() { dsel.value = null; dkey.value = null; loadList(); refreshDirectCount(true) }
+// ---- /1.1.2 Direct chats
+let loadSeq = 0, countAt = 0
+function refreshDirectCount(force) {  // the Direct tab's badge: a light call, at most every 30 s (review, 10 Dec 2026)
+  if (!force && Date.now() - countAt < 30000) return
+  countAt = Date.now()
+  api.directCount().then((n) => { directCount.value = n || 0 }).catch(() => {})
+}
 async function loadList() {
+  const n = ++loadSeq  // a slower, older response never overwrites a newer one (or a tab switch)
   try {
-    list.value = (await api.inbox(view.value === 'Following up' ? 'AI active' : view.value, q.value || null, temp.value)) || []; listErr.value = ''
-    if (!sel.value && list.value[0]) open(list.value[0].name, true)
-  } catch (e) { listErr.value = e.message }
+    // 1.1.2 Direct chats: their own "Direct" tab (owner, 10 Dec 2026), newest first; the other tabs list leads only
+    if (view.value === 'Direct') {
+      const d = (await api.directChats(q.value || null)) || []
+      if (n !== loadSeq || view.value !== 'Direct') return
+      list.value = []; listErr.value = ''; directs.value = d
+      if (!q.value) { directCount.value = d.length; countAt = Date.now() }
+      if (dsel.value && !d.some((x) => x.key === dkey.value)) { dsel.value = null; dkey.value = null }
+      if (!dsel.value && !sel.value && d[0]) openDirect(d[0])  // never replaces a lead chat the user opened
+      return
+    }
+    const l = (await api.inbox(view.value === 'Following up' ? 'AI active' : view.value, q.value || null, temp.value)) || []
+    if (n !== loadSeq || view.value === 'Direct') return
+    list.value = l; listErr.value = ''
+    directs.value = []
+    if (dsel.value) { dsel.value = null; dkey.value = null }
+    refreshDirectCount()
+    if (!sel.value && !dsel.value && list.value[0]) open(list.value[0].name, true)
+  } catch (e) { if (n === loadSeq) listErr.value = e.message }
 }
 let openSeq = 0
 async function open(name, silent) {
   const n = ++openSeq
+  dsel.value = null; dkey.value = null  // 1.1.2 Direct chats
   sel.value = name; if (!silent) router.replace(`/inbox/${encodeURIComponent(name)}`)
   try { const x = await api.conversation(name); if (n === openSeq) { setConv(x); convErr.value = '' } } catch (e) { if (n === openSeq) { c.value = null; convErr.value = e.message } }
 }
@@ -333,11 +384,18 @@ const pollT = setInterval(() => { if (!connected.value && !document.hidden) onLi
 function onVisible() { if (!document.hidden) onLive(null) }
 document.addEventListener('visibilitychange', onVisible)
 onUnmounted(() => { stopLive(); clearInterval(pollT); clearTimeout(liveT); clearTimeout(t); document.removeEventListener('visibilitychange', onVisible) })
-watch(() => route.params.lead, (v) => v && v !== sel.value && open(v, true))
+watch(() => route.params.lead, (v) => { if (!v || v === sel.value) return; if (view.value === 'Direct') { view.value = 'All'; loadList() } open(v, true) })  // a lead link while on Direct goes to All
 </script>
 
 <style scoped>
 .tempf button{background:var(--soft)}
+/* 1.1.2: closer to the prototype's WhatsApp inbox */
+.iwhd-s{font-size:13px}
+.tempf{padding-top:0}
+.iwho-b{font-weight:500;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.isaved{margin-top:0;font-size:12px}
+.icmp select,.icmp>input{border:0;border-radius:8px;background:var(--bg);color:var(--ink);min-height:40px;padding:0 10px}
+.icmp select:not(.itpl){flex:none;max-width:130px}
 .tempf button.on.Hot{background:var(--hot);color:#fff}.tempf button.on.Warm{background:var(--warm);color:#fff}.tempf button.on.Cold{background:var(--cold);color:#fff}
 .itst{background:light-dark(#e8eefc,#1b2742);color:light-dark(#2b56c4,#9db8ff);font-size:11.5px;padding:0 7px;vertical-align:1px}
 .ibadge{background:light-dark(#fff3d6,#3a2c0c);color:light-dark(#8a5a00,#f3c66b);font-size:11.5px;padding:0 7px;flex:none}

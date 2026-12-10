@@ -145,7 +145,32 @@ def related_query_conditions(doctype, user=None):
 		if crm:
 			cond = f"({cond} or {col} in ({crm}))"
 		cond = f"(ifnull(`tabWhatsApp Message`.`reference_doctype`, '') != 'CRM Lead' or {cond})"
+		test = _unlinked_test_sql()
+		if test:
+			cond = f"({cond} and not {test})"
 	return cond
+
+
+def _unlinked_test_sql():
+	"""SQL true for a WhatsApp Message with no lead from (incoming) or to (outgoing) a test number (BR9, 1.1.2 Direct
+	chats): admins only. Numbers compare on their last 10 digits, as titan_desk.direct does."""
+	from titan_desk.direct import _test_keys
+	keys = sorted(k for k in _test_keys() if len(k) >= 6)
+	if not keys:
+		return None
+	num = ("right(regexp_replace(ifnull(case when `tabWhatsApp Message`.`type` = 'Outgoing' then `tabWhatsApp Message`.`to` "
+		"else `tabWhatsApp Message`.`from` end, ''), '[^0-9]', ''), 10)")
+	return (f"(ifnull(`tabWhatsApp Message`.`reference_name`, '') = '' and {num} in "
+		f"({', '.join(frappe.db.escape(k) for k in keys)}))")
+
+
+def _unlinked_test_message(doc):
+	if doc.get("reference_name"):
+		return False
+	from titan_desk.direct import is_test_key, number_key
+	number = doc.get("to") if doc.get("type") == "Outgoing" else doc.get("from")
+	key = number_key(number)
+	return len(key) >= 6 and is_test_key(key)
 
 
 def _crm_visible_leads_sql(user):
@@ -204,6 +229,8 @@ def related_has_permission(doc, ptype=None, user=None, debug=False):
 	"""has_permission for WhatsApp Message, Titan Reply Approval and Titan Desk Event. Frappe hooks can only deny."""
 	user = user or frappe.session.user
 	if doc.doctype == "WhatsApp Message":
+		if _unlinked_test_message(doc) and not _unrestricted(user):
+			return False  # BR9: a Direct chat message of a test number (no lead): admins only
 		if doc.get("reference_doctype") != "CRM Lead":
 			return True
 		lead = doc.get("reference_name")
