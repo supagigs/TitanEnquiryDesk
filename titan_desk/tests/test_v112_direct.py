@@ -16,8 +16,19 @@ def rnd():
 	return random.randint(10000000, 99999999)
 
 
+MADE = set()  # every number the tests make: the clean-up deletes only these (3rd review, 10 Dec 2026)
+
+
 def new_number():
-	return f"9196{rnd()}"  # +91 96xxxxxxxx, digits only as frappe_whatsapp's webhook stores "from"
+	n = f"9196{rnd()}"  # +91 96xxxxxxxx, digits only as frappe_whatsapp's webhook stores "from"
+	MADE.add(n[-10:])
+	return n
+
+
+def new_mobile():
+	n = f"+9198{rnd()}"
+	MADE.add(n[-10:])
+	return n
 
 
 class TestV112Direct(IntegrationTestCase):
@@ -53,11 +64,11 @@ class TestV112Direct(IntegrationTestCase):
 		# Spam numbers the tests marked (new_number(): +91 96..., and the refused +91 98... mobiles) and the lead-less
 		# "Marked spam" / "Spam restored" events they logged.
 		for n in frappe.get_all("Titan Spam Number", filters={"creation": [">=", cls._started]}, pluck="name"):
-			if direct.digits(n).startswith(("9196", "9198")):
+			if direct.digits(n)[-10:] in MADE:
 				frappe.db.delete("Titan Spam Number", {"name": n})
 		ev = {"event": ["in", ["Marked spam", "Spam restored"]], "creation": [">=", cls._started]}
 		for e in frappe.get_all("Titan Desk Event", filters=ev, fields=["name", "lead", "user", "data"]):
-			if not e.lead and ((e.user or "").startswith("v112.") or "+9196" in (e.data or "")):
+			if not e.lead and ((e.user or "").startswith("v112.") or any(m in direct.digits(e.data or "") for m in MADE)):
 				frappe.db.delete("Titan Desk Event", {"name": e.name})
 		frappe.db.commit()
 		super().tearDownClass()
@@ -150,7 +161,7 @@ class TestV112Direct(IntegrationTestCase):
 			self.set_test_numbers(self._old.get("test_phone_numbers"))
 
 	def test_message_from_lead_number_is_linked_not_direct(self):
-		mobile = f"+9198{rnd()}"
+		mobile = new_mobile()
 		lead = self.lead(mobile)
 		m = self.incoming(mobile.lstrip("+"))
 		self.assertEqual(self.ref(m.name), ("CRM Lead", lead))
@@ -265,7 +276,7 @@ class TestV112Direct(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("Titan Spam Number", num))
 
 	def test_number_on_lead_cannot_be_spam(self):
-		mobile = f"+9198{rnd()}"
+		mobile = new_mobile()
 		self.lead(mobile)
 		frappe.set_user(self.sales)
 		self.assertRaises(frappe.ValidationError, direct.mark_spam, mobile)
@@ -429,7 +440,7 @@ class TestV112Direct(IntegrationTestCase):
 
 	def test_archived_lead_number_shows_as_direct_chat(self):
 		# owner, 10 Dec 2026: a customer of an archived lead who writes again shows in the Direct tab
-		num = f"+9196{random.randint(10000000, 99999999)}"
+		num = new_number()
 		lead = self.lead(mobile=num)
 		frappe.db.set_value("CRM Lead", lead, "titan_archived", 1)
 		self.assertIsNone(direct.lead_for_number(num))
@@ -438,9 +449,37 @@ class TestV112Direct(IntegrationTestCase):
 		frappe.set_user(self.sales)
 		self.assertIn(direct.number_key(num), {d["key"] for d in direct.get_direct_chats()})
 		frappe.set_user("Administrator")
-		# restored: the chat goes back onto the lead
-		frappe.db.set_value("CRM Lead", lead, "titan_archived", 0)
+		# a second save of the same message (frappe_whatsapp sets a media file after insert; CRM re-links by number) keeps
+		# it off the archived lead
+		doc = frappe.get_doc(WA, msg.name)
+		doc.reference_doctype, doc.reference_name = "CRM Lead", lead  # what CRM's validate does on that save
+		doc.save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value(WA, msg.name, "reference_name"))
+		# the sweep never moves chats onto an archived lead
+		self.assertEqual(direct.sweep_lead_numbers(lead), 0)
+		# restored (Pipeline › Archived › Restore): the chat goes back onto the lead
+		from titan_desk.leads import restore_lead
+		restore_lead(lead)
 		self.assertEqual(direct.lead_for_number(num), lead)
+		self.assertEqual(frappe.db.get_value(WA, msg.name, "reference_name"), lead)
+
+	def test_archived_test_lead_keeps_its_messages(self):
+		# BR9: an archived TEST lead keeps new messages (a Direct chat would show them to every sales user)
+		num = new_number()
+		lead = self.lead(mobile=num)
+		frappe.db.set_value("CRM Lead", lead, {"titan_archived": 1, "titan_is_test": 1})
+		msg = self.incoming(num, "Hello again")
+		msg.reference_doctype, msg.reference_name = "CRM Lead", lead  # as CRM links it
+		# on insert CRM links first; simulate its link then our validate
+		direct.on_message_validate(msg)
+		self.assertEqual(msg.reference_name, lead)
+
+	def test_lead_created_elsewhere_moves_chat_at_once(self):
+		# 3rd review: the move happens inline (no worker, no Direct tab visit needed)
+		num = new_number()
+		m = self.incoming(num, "Need flanges")
+		lead = self.lead(mobile="+" + num)
+		self.assertEqual(frappe.db.get_value(WA, m.name, "reference_name"), lead)
 
 
 class TestV112NumberFormats(IntegrationTestCase):

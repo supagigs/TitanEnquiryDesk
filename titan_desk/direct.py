@@ -267,9 +267,9 @@ def _rehome(key, msgs):
 def sweep_lead_numbers(lead):
 	"""Background job (after the lead's insert / number change commits): link that lead's numbers' unlinked messages
 	that were saved while the insert was not yet committed (stragglers)."""
-	row = frappe.db.get_value("CRM Lead", lead, ["mobile_no", "phone"], as_dict=True)
-	if not row:
-		return 0
+	row = frappe.db.get_value("CRM Lead", lead, ["mobile_no", "phone", "titan_archived"], as_dict=True)
+	if not row or row.titan_archived:
+		return 0  # archived leads don't take chats (owner, 10 Dec 2026)
 	total = 0
 	for value in (row.mobile_no, row.phone):
 		key = number_key(value)
@@ -481,11 +481,20 @@ def on_message_validate(doc, method=None):
 	incoming message CRM left unlinked goes to the lead that has its number (mobile, phone or one of its other WhatsApp
 	numbers). Only new messages, only when CRM left it unlinked. A message CRM linked to an ARCHIVED lead is taken off it
 	(owner, 10 Dec 2026): it goes to a lead with the number that isn't archived, else it shows as a Direct chat."""
-	if not doc.is_new() or doc.type != "Incoming" or not doc.get("from"):
+	if doc.type != "Incoming" or not doc.get("from"):
 		return
-	if doc.get("reference_name"):
-		if doc.get("reference_doctype") != "CRM Lead" or not frappe.db.get_value("CRM Lead", doc.reference_name, "titan_archived"):
+	if not doc.is_new():
+		# frappe_whatsapp saves a media message a second time (to set the file), and CRM's validate links it again by
+		# number: only a message that was unlinked before this save is looked at (3rd review, 10 Dec 2026); a message
+		# already on a lead (its history) is never moved.
+		if frappe.db.get_value(doc.doctype, doc.name, "reference_name") or doc.get("reference_doctype") != "CRM Lead":
 			return
+	if doc.get("reference_name"):
+		if doc.get("reference_doctype") != "CRM Lead":
+			return
+		arch = frappe.db.get_value("CRM Lead", doc.reference_name, ["titan_archived", "titan_is_test"], as_dict=True) or {}
+		if not arch.get("titan_archived") or arch.get("titan_is_test"):
+			return  # not archived; or a test lead, which keeps its messages (BR9: a Direct chat would show them to everyone)
 		doc.reference_doctype = doc.reference_name = None  # archived: re-matched below
 	try:
 		lead = lead_for_number(doc.get("from"))
@@ -510,8 +519,11 @@ def on_lead_numbers(doc, method=None):
 		key = number_key(value)
 		if len(key) < 6 or key in spam_keys():
 			continue
-		# One path moves (B, 10 Dec 2026 review): the after-commit sweep, which also catches stragglers. No move here.
-		_enqueue_sweep(doc.name)
+		# Move now (conditional, so idempotent) and again after commit for stragglers: a lead's chat never waits for a
+		# worker or for someone to open the Direct tab (3rd review, 10 Dec 2026).
+		sweep_lead_numbers(doc.name)
+		if not frappe.in_test:
+			_enqueue_sweep(doc.name)
 		return
 
 

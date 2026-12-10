@@ -2,12 +2,12 @@
 
 All runs are on the isolated staging site `titan-staging.localhost` (bench `/home/claude/staging-bench`), with WhatsApp in Simulated mode. Production was not touched. Staging was backed up before each migrate.
 
-## Results (final run, 10 Dec 2026, about 17:05 IST, after the second review)
+## Results (final run, 10 Dec 2026, about 17:24 IST, after the third review)
 
 | Check | Result |
 |---|---|
-| Unit tests (`bench --site titan-staging.localhost run-tests --app titan_desk`) | 292 tests, all OK |
-| New unit tests | `test_v112_direct` 23, `test_v112_autosend` 23 |
+| Unit tests (`bench --site titan-staging.localhost run-tests --app titan_desk`) | 294 tests, all OK |
+| New unit tests | `test_v112_direct` 25 (plus 1 number-format test), `test_v112_autosend` 23 |
 | Frontend build (`yarn build`) | builds |
 | HTTP e2e: `http_test` / `http_v110_test` / `http_v111_test` | 15/15, 47/47, 47/47 |
 | HTTP e2e: `http_v112_test` (Direct chats) / `http_v112_autosend_test` | 15/15, 13/13 |
@@ -21,4 +21,4 @@ Notes:
 - `ui_v112_test.py` covers the app's Direct tab in the browser: All has no Direct chats; the count; newest first; no temperature filter; no reply box; Mark as spam.
 
 ## Review
-An independent review of the whole change (10 Dec, 16:15) found 2 high, 5 medium and 7 low problems. A second independent review of the fixes and the Direct tab (16:50) found nothing critical, plus 2 medium and 8 low problems. The fixes and the backlog items are listed in [status.md](status.md).
+An independent review of the whole change (10 Dec, 16:15) found 2 high, 5 medium and 7 low problems. A second independent review of the fixes and the Direct tab (16:50) found nothing critical, plus 2 medium and 8 low problems. A third review of those fixes and the archived-lead change (17:15) found 4 medium and 5 low problems; all are fixed except a Postgres-only note. The fixes and the backlog items are listed in [status.md](status.md).

@@ -29,6 +29,18 @@
   - New browser check for the Direct tab (`ui_v112_test.py`).
 - Owner answer (17:00): a customer of an **archived** lead who writes again shows in the **Direct** tab (archived leads are skipped when matching numbers). Restoring the lead takes the chat back onto it.
 
+- 17:12–17:24: third, independent review of the second-review fixes and the archived-lead change found 4 medium and 5 low problems. Fixed:
+  - **Medium:** a photo or file from an archived lead's customer was linked back to the archived lead by CRM on its second save. Only messages that were unlinked before the save are checked, so a lead's history never moves.
+  - **Medium:** an archived **test** lead keeps its new messages (BR9: as a Direct chat they would show to every sales user).
+  - **Medium:** a lead created by FlowForge or CRM takes its earlier chats at once again, not only after a background job or a Direct tab visit.
+  - **Medium:** restoring a lead brings back the chats received while it was archived.
+  - **Low:**
+    - the sweep never moves chats onto an archived lead;
+    - the Direct count refreshes right after Create lead or spam;
+    - the Direct tab click clears the lead address;
+    - the test clean-up deletes only the numbers the tests made.
+  - Not fixed (MariaDB is used; noted for a Postgres site): number keys in SQL drop only the first non-digit on Postgres.
+
 ## Built as described; the owner can change any of these
 Details are in the build questions (P1, P2), summarised:
 - Numbers match on all digits when both have a country code, otherwise on the last 10.

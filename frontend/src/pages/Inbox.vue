@@ -5,7 +5,7 @@
     <div class="card lst">
       <div class="whd"><b>Chats</b><span class="mut iwhd-s">Titan WhatsApp Business</span></div>
       <div class="wsrch"><input v-model="q" placeholder="Search name, company or number" aria-label="Search chats" @input="debounced" /></div>
-      <div class="tabs" role="group" aria-label="View"><button v-for="v in views" :key="v" type="button" :class="{ on: v === view }" :aria-pressed="v === view" @click="view = v; if (v === 'Direct') { sel = null; c = null }; loadList()">{{ v }}<span v-if="v === 'Direct' && directCount" class="tabn">{{ directCount }}</span></button></div>
+      <div class="tabs" role="group" aria-label="View"><button v-for="v in views" :key="v" type="button" :class="{ on: v === view }" :aria-pressed="v === view" @click="view = v; if (v === 'Direct') { sel = null; c = null; router.replace('/inbox') }; loadList()">{{ v }}<span v-if="v === 'Direct' && directCount" class="tabn">{{ directCount }}</span></button></div>
       <div v-if="view !== 'Direct'" class="tabs tempf" role="group" aria-label="Filter by temperature"><button v-for="t in temps" :key="t" type="button" :class="[t, { on: t === temp }]" :aria-pressed="t === temp" @click="temp = temp === t ? '' : t; loadList()">{{ t }}</button></div>
       <div v-if="listErr" class="err" style="margin:10px" role="alert">{{ listErr }}</div>
       <div v-if="!list.length && !directs.length && !listErr" class="empty">No chats here.</div>
@@ -260,8 +260,8 @@ const debounced = () => { clearTimeout(t); t = setTimeout(loadList, 250) }
 const directCount = ref(0)  // shown on the Direct tab whichever tab is open
 const directs = ref([]), dsel = ref(null), dkey = ref(null)  // dsel: the number the APIs take; dkey: the chat's key (compare by it)
 function openDirect(d) { openSeq++; sel.value = null; c.value = null; dsel.value = d.number; dkey.value = d.key; router.replace('/inbox') }
-async function directToLead(lead) { dsel.value = null; dkey.value = null; view.value = 'All'; temp.value = ''; await loadList(); open(lead) }  // the new lead is in All (no temperature yet)
-function directDone() { dsel.value = null; dkey.value = null; loadList() }
+async function directToLead(lead) { dsel.value = null; dkey.value = null; view.value = 'All'; temp.value = ''; await loadList(); open(lead); refreshDirectCount(true) }  // the new lead is in All (no temperature yet)
+function directDone() { dsel.value = null; dkey.value = null; loadList(); refreshDirectCount(true) }
 // ---- /1.1.2 Direct chats
 let loadSeq = 0, countAt = 0
 function refreshDirectCount(force) {  // the Direct tab's badge: a light call, at most every 30 s (review, 10 Dec 2026)
