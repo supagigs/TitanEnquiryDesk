@@ -176,6 +176,14 @@ details{margin-top:22px;font-size:14px}summary{cursor:pointer;font-weight:500}
 .opts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.opts button{min-height:30px;font-size:13px}.opts .on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
 .apc textarea{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:inherit;resize:vertical}
 .apb{display:flex;gap:8px;flex-wrap:wrap}.tplrow select{margin-left:6px}.prev .bub{background:light-dark(#dcf8c6,#144d37);border-radius:10px;padding:8px 10px;margin-top:4px;font-size:14px;max-width:520px}
+.chip.dir{background:light-dark(#e6f6ec,#173326);color:light-dark(#1d7a45,#7fdca5);margin-left:4px}.wl .chip.dir{font-size:11.5px;padding:1px 6px}.wl .wn:has(.chip.dir){display:flex;align-items:center;gap:2px;min-width:0}.wl .wn:has(.chip.dir) .chip{flex:none}.wav.dav{background:#8a94a3}
+.dform{display:grid;gap:9px;margin-top:10px}.dform label{display:grid;gap:3px;font-size:13px;color:var(--mut)}.dform label.row{display:flex;gap:7px;align-items:center;color:var(--ink)}
+.dform input:not([type=checkbox]),.dform select,.dlq{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
+.dlq{margin:10px 0 8px}.dll{display:grid;gap:4px;max-height:300px;overflow:auto}.dlr{display:flex;gap:8px;align-items:center;padding:7px 8px;border-radius:8px;border:1px solid var(--line);cursor:pointer;font-size:13.5px}.dlr.on{border-color:#25a35a;background:light-dark(#f0faf3,#14261b)}
+.dnote{font-size:13px;color:var(--mut);margin:14px 0 8px}.dacts{display:grid;gap:7px}.dacts button{width:100%}.dspam{color:light-dark(#b3261e,#ff9b8f)}
+.dcmp{padding:12px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--mut);text-align:center}.spt{width:100%;border-collapse:collapse}.spt td{padding:7px 0;border-top:1px solid var(--line);vertical-align:top}
+.chip.auto{background:light-dark(#e8f3ff,#16263a);color:light-dark(#1f5fae,#8fc1ff);font-size:11.5px;padding:1px 6px}.ahold{font-size:12.5px;color:light-dark(#8a5a00,#f1c470);margin-top:2px}
+.chip.supc{background:light-dark(#efefef,#2a2d30);color:var(--mut)}.apc.sup{opacity:.85}
 .chip.tst{background:light-dark(#e8eefc,#1b2742);color:light-dark(#2b56c4,#9db8ff)}.chip.apchip{background:light-dark(#efe9ff,#2a2244);color:light-dark(#6e4ff0,#b9a6ff)}.chip.due{background:light-dark(#fde7e4,#3d1c18);color:light-dark(#c0392b,#ff9b8f)}
 .wign{font-size:12.5px;color:var(--mut);background:var(--soft);border-radius:8px;padding:6px 10px;margin:6px auto;max-width:80%;text-align:center}.wign button{min-height:22px;font-size:12px;margin-left:6px}
 .mimg{display:block;width:180px;height:120px;border-radius:8px;background:linear-gradient(135deg,#8a8f98,#c3c7cf);color:#fff;display:flex;align-items:end;padding:6px 8px;font-size:12.5px;margin-bottom:4px}.mdoc{display:block;background:var(--soft);border-radius:8px;padding:8px 10px;margin-bottom:4px;font-size:13px}
@@ -367,7 +375,7 @@ function InboxV1(){const LS=state.leads.filter(l=>filter==='All'||(filter==='AI 
  <div class="card thr wchat"><div class="wch"><span class="wav" style="background:${avc(l)}">${ini(l.name)}</span><div style="flex:1;min-width:0"><b>${esc(l.name)}</b><div class="mut" style="font-size:12.5px">${esc(l.city)} · via ${esc(l.src)} · ${ai?'<span style="color:#1fa855">AI assistant replying</span>':'Human mode'}</div></div>
   <button class="wib" data-a="toggleAI" data-id="${l.id}">${ai?'Pause AI':'Resume AI'}</button><button class="blk" data-a="takeover" data-id="${l.id}">Take over</button></div>
   <div class="msgs wbg"><div class="wday">TODAY</div><div class="wsys" style="background:light-dark(#fdf4c5,#2a2a1a)">Messages are logged to the CRM Lead · the AI follows Titan's guardrails</div>
-   ${l.msgs.map((m,i)=>`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${esc(m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`).join('')}${sys}</div>
+   ${l.msgs.map((m,i)=>`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by==='AI · auto-sent'?'<span class="wby ai">AI assistant · auto-sent</span>':m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${esc(m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`).join('')}${sys}</div>
   <form class="cmp wcmp" id="cf"><button type="button" class="wic" aria-label="Emoji">☺</button><button type="button" class="wic" aria-label="Attach">＋</button><input id="ci" placeholder="Type a message as Mirza (pauses the AI)" aria-label="Reply"><button class="wsend" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></form></div>
  <div class="card pad spec"><div style="display:flex;justify-content:space-between;gap:8px"><div><h2 style="font-size:17px">Requirement sheet</h2><div class="mut" style="font-size:13px">${esc(l.cat)} · ${completeness(l)}% captured</div></div>${tag(l.cls)}</div>
   <div style="height:6px;background:var(--line);border-radius:3px;margin:10px 0"><i style="display:block;height:100%;width:${completeness(l)}%;background:#25a35a;border-radius:3px"></i></div>
@@ -464,6 +472,13 @@ state.leads.find(l=>l.id===6).msgs.push({media:{kind:'img',caption:'Our current 
 state.leads.find(l=>l.id===3).msgs.push({t:'🎉 Year-end offer! 20% off on all hardware. Reply STOP to opt out. – Shree Traders',at:'09:30',ign:'Promotion / broadcast'});
 state.leads.find(l=>l.id===1).log=['10:09 · Automation · Escalated: Asked for price','10:02 · Automation · Temperature set to HOT','10:02 · Automation · Product line set to Drilling tool'];
 state.leads.find(l=>l.id===6).log=['Yesterday · Automation · Escalated: Asked for delivery date'];
+state.leads.find(l=>l.id===2).log=['09:41 · Automation · Older AI draft APR-0139 superseded by APR-0141 (replaced by a newer reply)',...(state.leads.find(l=>l.id===2).log||[])];
+// Direct chats: WhatsApp from numbers with no lead in CRM. FlowForge decides first (create a lead or mark spam); these are
+// the ones it hasn't, which a sales user can create a lead from, link to a lead, or mark as spam (fallback).
+let DIR=[{id:101,wa:'Ramesh Patil',num:'+91 98221 40517',msgs:[{t:'Hi',at:'11:42'},{t:'Rate for 800 mm auger?',at:'11:44'}]},
+ {id:102,wa:'',num:'+91 70450 88213',msgs:[{t:'',at:'11:05',media:{kind:'img'}}]},
+ {id:103,wa:'Suresh B',num:'+91 99870 31264',msgs:[{t:'This is Suresh from Vardhan Valves, my other number. Please send the flange drawing here.',at:'10:31'}]}];
+let dirMode='',dirQ='',dirLink=null;
 
 const TPL={ack_new_enquiry:'Hi {{1}}, thanks for your enquiry to Titan Steel & Engineers about {{2}}. We\'ll ask a couple of questions to prepare your quote.',
  followup_day3:'Hi {{1}}, following up on your {{2}} enquiry. Could you share the remaining details so we can proceed? You can also see our range at {{3}}.',
@@ -472,11 +487,11 @@ const TPL={ack_new_enquiry:'Hi {{1}}, thanks for your enquiry to Titan Steel & E
 const PURP=['Welcome','Follow-up','Quote reminder','Late reply'],FIELDS=['Contact name','Product line','Company website','Company email','Lead owner'];
 let TP=[{p:'Welcome',tpl:'ack_new_enquiry',map:['Contact name','Product line']},{p:'Follow-up',tpl:'followup_day3',map:['Contact name','Product line','Company website']},
  {p:'Quote reminder',tpl:'quote_reminder',map:['Contact name','Product line','Company email']},{p:'Late reply',tpl:'handover_to_sales',map:['Contact name','Lead owner']}];
-const SET={mgrs:['Shaizad'],users:['Mirza','Shaizad','Neha (Manager)'],target:5,sup:true,supStart:'2026-12-08',supWeeks:5,supEnd:'12 Jan 2027',web:'www.titansteel.in',mail:'info@titansteel.in',tests:['+91 98•••• 1101','+91 98•••• 4420'],review:90};
+const SET={autoSend:false,autoTest:true,spam:[['+91 80069 11120','Loan offer','Shaizad, 9 Dec']],mgrs:['Shaizad'],users:['Mirza','Shaizad','Neha (Manager)'],target:5,sup:true,supStart:'2026-12-08',supWeeks:5,supEnd:'12 Jan 2027',web:'www.titansteel.in',mail:'info@titansteel.in',tests:['+91 98•••• 1101','+91 98•••• 4420'],review:90};
 const fieldVal=(l,f)=>({'Contact name':l.name.split(' ')[0],'Product line':l.cat.toLowerCase(),'Company website':SET.web,'Company email':SET.mail,'Lead owner':l.owner==='Unassigned'?'our sales team':l.owner})[f]||'';
 const fill=(tpl,l)=>{const p=TP.find(x=>x.tpl===tpl);return (TPL[tpl]||'').replace(/\{\{(\d)\}\}/g,(m,i)=>`<b>${esc(fieldVal(l,p?.map[i-1]))}</b>`)};
 let APX=[
- {id:'APR-0141',lead:2,why:'Customer replied on WhatsApp 6 min ago',win:true,pick:1,edit:null,done:0,opts:[
+ {id:'APR-0141',lead:2,why:'Customer replied on WhatsApp 6 min ago',win:true,auto:1,pick:1,edit:null,done:0,opts:[
   ['Short','Which pressure class do you need: 150#, 300# or 600#?'],
   ['Standard','Thanks! Which pressure class do you need for the 12" A105 weld-neck flanges: 150#, 300# or 600#? And by when should they reach Ahmedabad?'],
   ['Detailed','Thank you for the details. To prepare your quotation for 40 weld-neck flanges, 12", ASTM A105 with EN 10204 3.1 certificates, please confirm the pressure class (150#, 300# or 600#), the facing (RF or RTJ) and the date you need them in Ahmedabad.']]},
@@ -484,8 +499,17 @@ let APX=[
   ['Short','How many pieces of 4140 Ø300 do you need?'],
   ['Standard','Thank you for your enquiry. For the 4140 round bar Ø300, how many pieces or what total weight do you need, and in what length?'],
   ['Detailed','Thank you for your enquiry for AISI 4140 round bar, Ø300 mm. To prepare an offer, please share the quantity (pieces or total weight), cut length, and whether you need it hardened and tempered.']]},
- {id:'APR-0143',lead:9,why:'Customer replied on WhatsApp',win:true,pick:1,edit:null,done:0,opts:[
-  ['Short','Which material grade?'],['Standard','Thanks! Which material grade and pressure class do you need for the 4" slip-on flanges?'],['Detailed','Thank you. For 50 slip-on flanges, 4", please share the material grade, pressure class and delivery location.']]}];
+ {id:'APR-0143',lead:9,why:'Customer replied on WhatsApp',win:true,auto:1,pick:1,edit:null,done:0,opts:[
+  ['Short','Which material grade?'],['Standard','Thanks! Which material grade and pressure class do you need for the 4" slip-on flanges?'],['Detailed','Thank you. For 50 slip-on flanges, 4", please share the material grade, pressure class and delivery location.']]},
+ // Superseded (proposal, 10 Dec 2026): FlowForge created a newer reply for the lead (supersedes_pending), so this older draft is retired
+ {id:'APR-0139',lead:2,why:'Customer replied on WhatsApp',win:true,auto:1,pick:0,edit:null,done:1,status:'Superseded',by:'APR-0141',at:'09:41',opts:[
+  ['Standard','Thanks for your enquiry! Could you share the flange size and material grade?']]}];
+// Auto-send (proposal, 10 Dec 2026): why a reply FlowForge flagged auto_send is waiting here instead of going out ('' = it goes out)
+function autoHold(a){const l=state.leads.find(x=>x.id===a.lead);if(!a.auto)return null;
+ return SET.sup?`supervised mode is on until ${SET.supEnd}`:!SET.autoSend?'auto-send is off in Settings':SET.autoTest&&!l.test?'auto-send is on for test leads only'
+  :l.reason?'the lead is escalated':!a.win?'outside the 24-hour window':a.price?'it mentions a price':''}
+function runAuto(){let n=0;APX.filter(a=>!a.done&&a.auto&&autoHold(a)==='').forEach(a=>{const l=state.leads.find(x=>x.id===a.lead);a.done=1;a.status='Sent';
+ l.msgs.push({out:1,by:'AI · auto-sent',t:a.opts[a.pick][1],at:'now'});logL(l,'Automation',`Sent by AI (auto-send, FlowForge bot) · ${a.id}`);n++});return n}
 const CATI=[['Crankshaft Forgings','TSE-FRG-CRANK'],['EN19 / 4140 / 42CrMo4 Forged Round Bar and Shaft','TSE-FRG-EN19'],['EN24 / 4340 Forged Round Bar and Shaft','TSE-FRG-EN24'],['EN31 / 52100 Forged Rod and Roll','TSE-FRG-EN31'],['EN36 / 8620 / 20MnCr5 Forged Bar','TSE-FRG-EN36'],['EN8 / C45 Forged Round Bar and Shaft','TSE-FRG-EN8'],['Fluid End Forgings (frac pump)','TSE-FRG-FLUID'],['Forged Block, Square, Rectangular Bar and Flat','TSE-FRG-BLK'],['Forged Rings','TSE-FRG-RING'],['Gear Blanks','TSE-FRG-GEAR'],['Hollow Bars','TSE-FRG-HOLLOW'],['Shafts with Steps','TSE-FRG-STEP'],['Discs and Pancakes','TSE-FRG-DISC'],['Open-die Forgings','TSE-FRG-ODF']];let catSel=0;
 let ADMIN=false;const seeTest=()=>ADMIN;let apF='All',apSel=new Set(),langOrig=false,pf={temp:'All',ai:'All',esc:false,arch:false},kbTab='catalogue',kbDue=false,catDemo='items';
 const pend=()=>APX.filter(a=>!a.done&&(ADMIN||!state.leads.find(l=>l.id===a.lead).test));
@@ -497,7 +521,7 @@ function act2(fn,msg){fn();if(msg)toast(msg);render()}
 function apCard(a,inline){const l=state.leads.find(x=>x.id===a.lead),o=a.opts[a.pick],txt=a.edit??o[1];
  return `<div class="apc ${inline?'inl':''}" data-apid="${a.id}">
  <div class="aph">${inline?'':`<input type="checkbox" data-x="apsel" data-ap="${a.id}" ${apSel.has(a.id)?'checked':''} aria-label="Select ${a.id}">`}<div style="flex:1;min-width:0"><b>${inline?'Reply waiting for your approval':esc(l.name)}</b> ${l.test?'<span class="chip tst">Test</span>':''}
-  <div class="mut" style="font-size:12.5px">${esc(a.why)} · ${a.id} · from FlowForge</div></div>${inline?'':`<button data-chat="${l.id}" type="button">Open chat</button>`}</div>
+  <div class="mut" style="font-size:12.5px">${esc(a.why)} · ${a.id} · from FlowForge${a.auto?' <span class="chip auto">Auto-send</span>':''}</div>${a.auto&&autoHold(a)?`<div class="ahold">Not auto-sent: ${esc(autoHold(a))}</div>`:''}</div>${inline?'':`<button data-chat="${l.id}" type="button">Open chat</button>`}</div>
  ${inline?'':`<div class="apq">“${esc(l.msgs.filter(m=>!m.out).slice(-1)[0]?.t||'')}”</div>`}
  <div class="opts" role="tablist" aria-label="Draft options">${a.opts.map((x,i)=>`<button role="tab" aria-selected="${i===a.pick}" class="${i===a.pick?'on':''}" data-x="pick" data-ap="${a.id}" data-i="${i}">${x[0]}</button>`).join('')}<span class="mut" style="font-size:12px;margin-left:auto">Pick one; you can edit it</span></div>
  ${a.win?`<textarea data-x="edit" data-ap="${a.id}" rows="${inline?3:4}" aria-label="Message to send">${esc(txt)}</textarea>
@@ -507,28 +531,38 @@ function apCard(a,inline){const l=state.leads.find(x=>x.id===a.lead),o=a.opts[a.
   <div class="prev"><span class="mut" style="font-size:12px">Preview, filled from the lead</span><div class="bub">${fill(a.tsel,l)}</div></div>`}
  <div class="apb"><button class="blk" data-x="approve" data-ap="${a.id}">${a.win?'Approve & send':'Send template'}</button><button data-x="reject" data-ap="${a.id}">Reject all options</button></div></div>`}
 
-function Approvals(){const P=pend(),list=P.filter(a=>apF==='All'?!state.leads.find(l=>l.id===a.lead).test:apF==='Outside 24h'?!a.win:state.leads.find(l=>l.id===a.lead).test);
+const apTabs=SUP=>['All','Outside 24h',...(ADMIN?['Test leads']:[]),'Superseded'].map(x=>`<button class="${x===apF?'on':''}" data-x="apf" data-v="${x}">${x}${x==='Superseded'?` <span class="mut">${SUP.length}</span>`:''}</button>`).join('');
+function ApprovalsSup(P,SUP){return `<h2 class="hello" style="margin-top:0">${P.filter(a=>!state.leads.find(l=>l.id===a.lead).test).length} replies waiting</h2><p class="lede">Superseded: older AI drafts retired because FlowForge created a newer reply for the same lead. They were never sent and need nothing from you; they are kept apart from rejections.</p>
+ <div class="card"><div class="tabs">${apTabs(SUP)}</div><div class="apl">${SUP.map(supCard).join('')||'<p class="mut" style="padding:16px 20px;margin:0">No superseded drafts.</p>'}</div></div>`}
+function supCard(a){const l=state.leads.find(x=>x.id===a.lead);return `<div class="apc sup"><div class="aph"><div style="flex:1;min-width:0"><b>${esc(l.name)}</b> <span class="chip supc">Superseded</span>
+  <div class="mut" style="font-size:12.5px">${a.id} · from FlowForge · replaced by a newer reply (${a.by}) at ${esc(a.at)}</div></div><button data-chat="${l.id}" type="button">Open chat</button></div>
+ <div class="draftro"><span class="mut" style="font-size:12px">Draft (${a.opts[a.pick][0]}), never sent</span><div>${esc(a.opts[a.pick][1])}</div></div></div>`}
+function Approvals(){const P=pend(),SUP=APX.filter(a=>a.status==='Superseded'&&(ADMIN||!state.leads.find(l=>l.id===a.lead).test));if(apF==='Superseded')return ApprovalsSup(P,SUP);
+ const list=P.filter(a=>apF==='All'?!state.leads.find(l=>l.id===a.lead).test:apF==='Outside 24h'?!a.win:state.leads.find(l=>l.id===a.lead).test);
  return `<h2 class="hello" style="margin-top:0">${P.filter(a=>!state.leads.find(l=>l.id===a.lead).test).length} replies waiting</h2><p class="lede">One card per message. Pick one of the drafts (Short, Standard or Detailed), adjust it if needed, and send. Only one option can ever be sent.</p>
  ${SET.sup?'':''}
- <div class="card"><div class="tabs">${['All','Outside 24h',...(ADMIN?['Test leads']:[])].map(x=>`<button class="${x===apF?'on':''}" data-x="apf" data-v="${x}">${x}</button>`).join('')}
+ <div class="card"><div class="tabs">${apTabs(SUP)}
   <span style="margin-left:auto;display:flex;gap:6px;align-items:center">${apSel.size?`<span class="mut" style="font-size:13px">${apSel.size} selected</span><button data-x="bulkrej">Reject selected</button>`:'<span class="mut" style="font-size:13px">Tick cards to reject several at once</span>'}</span></div>
   <div class="apl">${list.map(a=>apCard(a,false)).join('')||'<p class="mut" style="padding:16px 20px;margin:0">Nothing waiting here.</p>'}</div></div>`}
 
-function Inbox(){const LS=live().filter(l=>filter==='All'||(filter==='AI active'?l.ai==='Active':l.stage===filter)).filter(l=>!wq||l.name.toLowerCase().includes(wq));
- if(!LS.find(l=>l.id===sel)&&LS[0])sel=LS[0].id;const l=state.leads.find(x=>x.id===sel),f=SPEC[l.cat];
- const ini=n=>n.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),AV=['#25a35a','#3a76f0','#d9822b','#8e5bd6','#d14a6a','#169c8f','#b5651d','#5b7fa6'],avc=x=>AV[x.id%AV.length];
- const last=x=>[...x.msgs].reverse().find(m=>!m.ign)||x.msgs[0],ai=l.ai==='Active',tick='<svg class="tk" viewBox="0 0 18 11"><path d="M1 6l3 3 6-7M7 9l1 1 7-8"/></svg>';
+const ini=n=>n.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),AV=['#25a35a','#3a76f0','#d9822b','#8e5bd6','#d14a6a','#169c8f','#b5651d','#5b7fa6'],avc=x=>AV[x.id%AV.length];
+const last=x=>[...x.msgs].reverse().find(m=>!m.ign)||x.msgs[0];
+function inboxRow(x){const m=last(x),un=!m.out&&x.stage!=='Lost',pa=pend().some(a=>a.lead===x.id);return `<div class="wl ${x.id===sel?'sel':''}" data-sel="${x.id}" tabindex="0"><span class="wav" style="background:${avc(x)}">${ini(x.name)}</span>
+   <div class="wb"><div class="wr1"><span class="wn">${esc(x.name)} ${x.test?'<span class="chip tst">Test</span>':''}</span><span class="wt ${un?'g':''}">${esc(m.at)}</span></div>
+   <div class="wr2"><span class="wm">${m.out?(m.by==='AI'||m.by==='AI · auto-sent'?'<i class="aitag">AI</i> ':'✓✓ '):''}${m.media?'📎 ':''}${esc(m.t||m.media?.caption||'')}</span>${pa?'<span class="chip apchip">Approve</span>':un?'<span class="wu">1</span>':x.cls==='HOT'?'<span class="tag HOT">HOT</span>':''}</div></div></div>`}
+function Inbox(){const DL=filter==='All'?DIR.filter(d=>!wq||(d.wa+' '+d.num).toLowerCase().includes(wq)||d.num.replace(/\s/g,'').includes(wq.replace(/\s/g,''))):[];
+ const LS=[...DL,...live().filter(l=>filter==='All'||(filter==='AI active'?l.ai==='Active':l.stage===filter)).filter(l=>!wq||l.name.toLowerCase().includes(wq))];
+ if(!LS.find(l=>l.id===sel)&&LS[0])sel=LS[0].id;if(DIR.find(d=>d.id===sel))return DirectInbox(LS);const l=state.leads.find(x=>x.id===sel),f=SPEC[l.cat];
+ const ai=l.ai==='Active',tick='<svg class="tk" viewBox="0 0 18 11"><path d="M1 6l3 3 6-7M7 9l1 1 7-8"/></svg>';
  const ap=pend().find(a=>a.lead===l.id),escd=!!l.reason;
  const sys=l.reason?`<div class="wsys">AI on hold · escalated to sales: ${esc(l.reason)}</div>`:l.ai.startsWith('Paused')?`<div class="wsys">AI on hold · ${esc(l.owner)} is handling this chat</div>`:'';
  const msg=(m,i)=>m.ign?`<div class="wign">Ignored · ${esc(m.ign)} · <span class="mut">${esc(m.t)}</span> <button data-x="unign" data-i="${i}">Un-ignore</button></div>`
-  :`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${m.media?(m.media.kind==='img'?`<span class="mimg" role="img" aria-label="Photo from customer">📷 Photo</span>`:`<span class="mdoc">📄 ${esc(m.media.name)} <span class="mut">${esc(m.media.size)}</span></span>`):''}${m.media?.caption?`<span>${esc(m.media.caption)}</span>`:''}${esc(m.media&&!m.t?'':m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`;
+  :`<div class="wm2 ${m.out?'out':'in'} ${i&&!!l.msgs[i-1].out===!!m.out?'cont':''}">${m.out&&m.by==='AI · auto-sent'?'<span class="wby ai">AI assistant · auto-sent</span>':m.out&&m.by!=='AI'?`<span class="wby">${esc(m.by)}</span>`:m.out?'<span class="wby ai">AI assistant</span>':''}${m.media?(m.media.kind==='img'?`<span class="mimg" role="img" aria-label="Photo from customer">📷 Photo</span>`:`<span class="mdoc">📄 ${esc(m.media.name)} <span class="mut">${esc(m.media.size)}</span></span>`):''}${m.media?.caption?`<span>${esc(m.media.caption)}</span>`:''}${esc(m.media&&!m.t?'':m.t)}<span class="wtm">${esc(m.at)}${m.out?tick:''}</span></div>`;
  return `<h2 class="hello" style="margin-top:0">${live().filter(x=>x.stage==='Needs human'&&!x.test).length} conversations need a person</h2><p class="lede">WhatsApp and email chats, with the AI's requirement sheet beside each one. Replies waiting for approval appear right in the chat.</p>
  <div class="inbox wa"><div class="card lst"><div class="whd"><b>Chats</b><span class="mut" style="font-size:13px">Titan WhatsApp Business</span></div>
   <div class="wsrch"><input id="wq" placeholder="Search or start a new chat" value="${esc(wq)}" aria-label="Search chats"></div>
   <div class="tabs">${['Needs human','AI active','All'].map(x=>`<button class="${x===filter?'on':''}" data-f="${x}">${x}</button>`).join('')}</div>
-  ${LS.map(x=>{const m=last(x),un=!m.out&&x.stage!=='Lost',pa=pend().some(a=>a.lead===x.id);return `<div class="wl ${x.id===sel?'sel':''}" data-sel="${x.id}" tabindex="0"><span class="wav" style="background:${avc(x)}">${ini(x.name)}</span>
-   <div class="wb"><div class="wr1"><span class="wn">${esc(x.name)} ${x.test?'<span class="chip tst">Test</span>':''}</span><span class="wt ${un?'g':''}">${esc(m.at)}</span></div>
-   <div class="wr2"><span class="wm">${m.out?(m.by==='AI'?'<i class="aitag">AI</i> ':'✓✓ '):''}${m.media?'📎 ':''}${esc(m.t||m.media?.caption||'')}</span>${pa?'<span class="chip apchip">Approve</span>':un?'<span class="wu">1</span>':x.cls==='HOT'?'<span class="tag HOT">HOT</span>':''}</div></div></div>`}).join('')||'<p class="mut" style="padding:16px">No chats.</p>'}</div>
+  ${LS.map(x=>x.num?dirRow(x):inboxRow(x)).join('')||'<p class="mut" style="padding:16px">No chats.</p>'}</div>
  <div class="card thr wchat"><div class="wch"><span class="wav" style="background:${avc(l)}">${ini(l.name)}</span><div class="whn"><b>${esc(l.name)}</b>${l.test?' <span class="chip tst">Test</span>':''}<div class="mut">${esc(l.city)} · ${esc(l.src)} · ${ai?'<span style="color:#1fa855">AI replying</span>':escd?'Escalated':'AI on hold'}</div></div>
   ${escd?`<button class="blk" data-x="handled" data-id="${l.id}" title="Ends the escalation and hands the lead back to the AI">Mark handled</button>`:`<button class="${ai?'wib':'blk'}" data-x="${ai?'pause':'resume'}" data-id="${l.id}">${ai?'Pause AI':'Resume AI'}</button>`}
   <details class="more"><summary class="wib" aria-label="More actions">⋯</summary><div class="menu"><button data-a="takeover" data-id="${l.id}">Take over (assign to me)</button><button data-x="archive" data-id="${l.id}">Archive lead</button></div></details></div>
@@ -549,6 +583,41 @@ function Inbox(){const LS=live().filter(l=>filter==='All'||(filter==='AI active'
   <h3>Activity</h3><ul class="act">${l.log.slice(0,4).map(x=>`<li>${esc(x)}</li>`).join('')||'<li class="mut">No changes yet</li>'}</ul>
   <div class="acts"><select data-a="assign" data-id="${l.id}" aria-label="Assign to">${TEAM.map(t=>`<option value="${t}" ${t===l.owner?'selected':''}>${t==='Unassigned'?'Unassigned':'Owner: '+t}</option>`).join('')}</select><a href="#calendar"><button type="button">Book a call</button></a></div></div></div>`}
 
+const dName=d=>d.wa||d.num,dLast=d=>d.msgs[d.msgs.length-1],dPrev=m=>m.media?'📷 Photo':m.t;
+function dirRow(d){const m=dLast(d);return `<div class="wl ${d.id===sel?'sel':''}" data-sel="${d.id}" tabindex="0"><span class="wav dav" aria-hidden="true">${d.wa?esc(d.wa.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()):'#'}</span>
+ <div class="wb"><div class="wr1"><span class="wn">${esc(dName(d))} <span class="chip dir">Direct</span></span><span class="wt g">${esc(m.at)}</span></div>
+ <div class="wr2"><span class="wm">${esc(dPrev(m))}</span><span class="wu">${d.msgs.length}</span></div></div></div>`}
+function DirectInbox(LS){const d=DIR.find(x=>x.id===sel),tick='';
+ const msg=(m,i)=>`<div class="wm2 in ${i?'cont':''}">${m.media?'<span class="mimg" role="img" aria-label="Photo from customer">📷 Photo</span>':''}${esc(m.t)}<span class="wtm">${esc(m.at)}</span></div>`;
+ const q=dirQ.toLowerCase(),cand=live().filter(l=>!q||l.name.toLowerCase().includes(q)||l.city.toLowerCase().includes(q));
+ const side=dirMode==='create'?`<h2 style="font-size:17px">Create lead</h2><p class="mut" style="font-size:13px;margin-top:2px">From this WhatsApp chat. The chat moves onto the new lead.</p>
+   <form id="dcf" class="dform"><label>Contact name<input id="dc_name" value="${esc(d.wa)}" placeholder="Name" required></label>
+   <label>Company<input id="dc_org" placeholder="Company" value="${d.id===101?'':''}"></label>
+   <label>Mobile (WhatsApp)<input value="${esc(d.num)}" disabled></label>
+   <label>Product line<select id="dc_cat">${Object.keys(SPEC).map(c=>`<option>${c}</option>`).join('')}</select></label>
+   <label>City<input id="dc_city" placeholder="City"></label>
+   <label>Owner<select id="dc_own">${TEAM.filter(t=>t!=='Unassigned').map(t=>`<option ${t===ME?'selected':''}>${t}</option>`).join('')}</select></label>
+   <label class="row"><input type="checkbox" id="dc_ai" checked> AI starts qualifying this lead</label>
+   <div class="acts"><button class="blk">Create lead</button><button type="button" data-x="dmode" data-v="">Cancel</button></div></form>`
+  :dirMode==='link'?`<h2 style="font-size:17px">Link to an existing lead</h2><p class="mut" style="font-size:13px;margin-top:2px">For a customer writing from another number. The chat and this number are added to the lead.</p>
+   <input id="dlq" class="dlq" placeholder="Search leads by name or city" value="${esc(dirQ)}" aria-label="Search leads">
+   <div class="dll" role="radiogroup" aria-label="Leads">${cand.map(l=>`<label class="dlr ${dirLink===l.id?'on':''}"><input type="radio" name="dl" data-x="dlpick" data-id="${l.id}" ${dirLink===l.id?'checked':''}><span><b>${esc(l.name)}</b><span class="mut"> · ${esc(l.city)} · ${esc(l.owner)}</span></span></label>`).join('')||'<p class="mut">No leads match.</p>'}</div>
+   <div class="acts"><button class="blk" data-x="dlink" ${dirLink?'':'disabled'}>Link chat</button><button data-x="dmode" data-v="">Cancel</button></div>`
+  :`<h2 style="font-size:17px">No lead yet</h2><p class="mut" style="font-size:13px;margin-top:2px">This number isn't on any lead in CRM.</p>
+   <dl><dt>WhatsApp name</dt><dd>${d.wa?esc(d.wa):'<span class="mut">Not shared</span>'}</dd><dt>Number</dt><dd>${esc(d.num)}</dd><dt>First message</dt><dd>Today ${esc(d.msgs[0].at)}</dd><dt>Messages</dt><dd>${d.msgs.length}</dd></dl>
+   <p class="dnote">FlowForge decides whether this becomes a lead or spam. If it hasn't, you can:</p>
+   <div class="dacts"><button class="blk" data-x="dmode" data-v="create">Create lead</button><button data-x="dmode" data-v="link">Link to existing lead</button><button class="dspam" data-x="dspam">Mark as spam</button></div>`;
+ return `<h2 class="hello" style="margin-top:0">${live().filter(x=>x.stage==='Needs human'&&!x.test).length} conversations need a person</h2><p class="lede">WhatsApp and email chats, with the AI's requirement sheet beside each one. Replies waiting for approval appear right in the chat.</p>
+ <div class="inbox wa"><div class="card lst"><div class="whd"><b>Chats</b><span class="mut" style="font-size:13px">Titan WhatsApp Business</span></div>
+  <div class="wsrch"><input id="wq" placeholder="Search or start a new chat" value="${esc(wq)}" aria-label="Search chats"></div>
+  <div class="tabs">${['Needs human','AI active','All'].map(x=>`<button class="${x===filter?'on':''}" data-f="${x}">${x}</button>`).join('')}</div>
+  ${LS.map(x=>x.num?dirRow(x):inboxRow(x)).join('')}</div>
+ <div class="card thr wchat"><div class="wch"><span class="wav dav" aria-hidden="true">${d.wa?esc(d.wa.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()):'#'}</span><div class="whn"><b>${esc(dName(d))}<span class="chip dir">Direct</span></b><div class="mut">${d.wa?esc(d.num)+' · ':''}WhatsApp · not in CRM</div></div>
+  <button class="blk" data-x="dmode" data-v="create">Create lead</button>
+  <details class="more"><summary class="wib" aria-label="More actions">⋯</summary><div class="menu"><button data-x="dmode" data-v="link">Link to existing lead</button><button data-x="dspam">Mark as spam</button></div></details></div>
+  <div class="msgs wbg"><div class="wday">TODAY</div>${d.msgs.map(msg).join('')}</div>
+  <div class="dcmp" role="note">Create a lead or link this chat to one to reply.</div></div>
+ <div class="card pad spec">${side}</div></div>`}
 function Pipeline(){const T=live(),base=(pf.arch?state.leads.filter(l=>l.archived):T).filter(l=>(pf.temp==='All'||l.cls===pf.temp)&&(pf.ai==='All'||(pf.ai==='Active'?l.ai==='Active':l.ai.startsWith('Paused')))&&(!pf.esc||l.reason));
  const chips=(k,vals)=>vals.map(v=>`<button class="${pf[k]===v?'on':''}" data-x="pf" data-k="${k}" data-v="${v}">${v}</button>`).join('');
  const lastIn=l=>[...l.msgs].reverse().find(m=>!m.out&&!m.ign);
@@ -592,6 +661,14 @@ function Settings(){return `<h2 class="hello" style="margin-top:0">Settings</h2>
    <div class="mopts" role="listbox" aria-multiselectable="true">${SET.users.map(u=>`<label class="mopt"><input type="checkbox" data-x="mgr" data-v="${esc(u)}" ${SET.mgrs.includes(u)?'checked':''}> ${esc(u)}</label>`).join('')}</div></details>
   ${SET.mgrs.length?'':'<p class="mut" style="font-size:12.5px;margin:6px 0 0">Nobody selected: every Titan Sales Manager is notified.</p>'}</div>
  <div class="card pad"><h3 class="sh">Test leads <span class="chip">Admins only</span></h3><p class="mut" style="font-size:13px;margin-top:0">Leads from these numbers are marked Test. Only Titan Desk Admins see and work on them (Inbox, Pipeline, Approvals) and can delete or reset them; sales users never see them and they are left out of every count.</p><label class="row"><input type="checkbox" data-x="admin" ${ADMIN?'checked':''}> Prototype: view as Titan Desk Admin</label>${SET.tests.map(n=>`<span class="chip" style="margin:0 4px 4px 0;display:inline-block">${n}</span>`).join('')}<div style="display:flex;gap:6px;margin-top:8px"><input placeholder="+91…" aria-label="Add test number" style="flex:1"><button data-x="addtest">Add</button></div></div>
+ <div class="card pad" id="autoc"><h3 class="sh">Auto-send AI replies <span class="chip">Admins only</span></h3>
+  <p class="mut" style="font-size:13px;margin-top:0">Simple replies FlowForge flags for auto-send (asking for details, acknowledgements, holding replies) go out at once, recorded as sent by AI. Never for a reply that mentions a price, an escalated lead, or outside the 24-hour window: those wait in Approvals with the reason.</p>
+  <label class="row"><input type="checkbox" data-x="autos" ${SET.autoSend?'checked':''} ${ADMIN?'':'disabled'}> Auto-send AI replies</label>
+  <label class="row"><input type="checkbox" data-x="autot" ${SET.autoTest?'checked':''} ${ADMIN?'':'disabled'}> Test leads only</label>
+  ${SET.sup?`<div class="note warn" style="margin-top:8px"><span>⚠</span><div>Supervised mode is on until ${SET.supEnd} and takes priority: auto-send replies still wait in Approvals until it ends or is switched off.</div></div>`:''}
+  ${ADMIN?'':'<p class="mut" style="font-size:12.5px;margin:6px 0 0">Only Titan Desk Admins can change these (tick "view as Titan Desk Admin" under Test leads to try).</p>'}</div>
+ <div class="card pad" id="spamc"><h3 class="sh">Spam numbers</h3><p class="mut" style="font-size:13px;margin-top:0">WhatsApp numbers marked as spam, by FlowForge or a salesperson. Their messages stay out of the Inbox. Restore a number to see its new messages again.</p>
+  ${SET.spam.length?`<table class="spt"><tbody>${SET.spam.map(r=>`<tr><td><b style="font-weight:500">${esc(r[0])}</b>${r[1]?` <span class="mut">${esc(r[1])}</span>`:''}<div class="mut" style="font-size:12px">Marked by ${esc(r[2])}</div></td><td style="text-align:right"><button data-x="unspam" data-v="${esc(r[0])}">Restore</button></td></tr>`).join('')}</tbody></table>`:'<p class="mut" style="font-size:13px">No spam numbers.</p>'}</div>
  <div class="card pad"><h3 class="sh">Company details for messages</h3><dl class="kdl"><dt>Website</dt><dd>${SET.web}</dd><dt>Email</dt><dd>${SET.mail}</dd><dt>Knowledge review every</dt><dd>${SET.review} days</dd></dl></div>
  </div>`}
 
@@ -623,17 +700,30 @@ $('view').addEventListener('click',e=>{const t=e.target.closest('[data-x]');if(!
  else if(x==='cat'){catDemo=t.dataset.v;render()}
  else if(x==='catsel'){const sc=document.querySelector('.catsc')?.scrollTop||0;catSel=+t.dataset.i;render();const n=document.querySelector('.catsc');if(n)n.scrollTop=sc}
  else if(x==='reviewed'){const k=KB.find(q=>q.q===t.dataset.q);k.due=0;k.rev='today';toast('Marked reviewed');render()}
- else if(x==='sup'){SET.sup=t.checked;render()}
+ else if(x==='sup'){SET.sup=t.checked;const n=runAuto();if(n)toast(`${n} waiting repl${n>1?'ies':'y'} auto-sent`);render()}
+ else if(x==='autos'||x==='autot'){SET[x==='autos'?'autoSend':'autoTest']=t.checked;const n=runAuto();toast((x==='autos'?`Auto-send ${t.checked?'on':'off'}`:`Test leads only ${t.checked?'on':'off'}`)+(n?` · ${n} waiting repl${n>1?'ies':'y'} auto-sent`:''));render()}
  else if(x==='mgr'){const v=t.dataset.v;SET.mgrs=t.checked?[...SET.mgrs,v]:SET.mgrs.filter(m=>m!==v);render();document.querySelector('details.msel')?.setAttribute('open','')}
  else if(x==='admin'){ADMIN=t.checked;toast(ADMIN?'Viewing as admin: test leads visible':'Viewing as sales: test leads hidden');render()}
- else if(x==='addtest')toast('Prototype: number would be added and matching leads marked Test')});
+ else if(x==='addtest')toast('Prototype: number would be added and matching leads marked Test')
+ else if(x==='dmode'){dirMode=t.dataset.v;dirQ='';dirLink=null;render();(dirMode==='create'?$('dc_name'):dirMode==='link'?$('dlq'):null)?.focus()}
+ else if(x==='dlpick'){dirLink=id;render()}
+ else if(x==='dlink'){const d=DIR.find(q=>q.id===sel),l=state.leads.find(q=>q.id===dirLink);if(!d||!l)return;l.msgs=[...l.msgs,...d.msgs.map(m=>({...m}))];logL(l,'Person',`Linked WhatsApp chat from ${d.num} (${ME})`);DIR=DIR.filter(q=>q!==d);sel=l.id;dirMode='';toast(`Chat linked to ${l.name}; ${d.num} added to the lead`);render()}
+ else if(x==='dspam'){const d=DIR.find(q=>q.id===sel);DIR=DIR.filter(q=>q!==d);SET.spam.unshift([d.num,d.wa||'',ME+', today']);dirMode='';toast(`${d.num} marked as spam; its messages stay out of the Inbox. Undo in Settings › Spam numbers`);render()}
+ else if(x==='unspam'){const n=t.dataset.v;SET.spam=SET.spam.filter(r=>r[0]!==n);toast(`${n} restored: new messages from it show in the Inbox again`);render()}});
+function dirCreate(){const d=DIR.find(q=>q.id===sel),name=$('dc_name').value.trim(),org=$('dc_org').value.trim();if(!d||!name)return;
+ const id=Math.max(...state.leads.map(l=>l.id))+1,cat=$('dc_cat').value,ai=$('dc_ai').checked,own=$('dc_own').value;
+ const n=L(id,org||name,$('dc_city').value.trim()||'—','WhatsApp',cat,'WARM','New',own,ai?'Active':'Paused (human)','',Object.fromEntries(SPEC[cat].map(k=>[k,''])),d.msgs.map(m=>({...m})),'—');
+ Object.assign(n,{log:[`now · Person · Lead created from a WhatsApp chat (${d.num}) by ${ME}`],test:false,archived:false,enq:d.msgs.map(m=>m.t||'Photo').join(' · '),enqOrig:d.msgs.map(m=>m.t||'Photo').join(' · ')});
+ state.leads.push(n);DIR=DIR.filter(q=>q!==d);sel=id;dirMode='';toast(`Lead created for ${org||name}${ai?'; the AI starts qualifying it':''}`);render()}
 $('view').addEventListener('input',e=>{const t=e.target;if(t.dataset.x==='edit'){APX.find(q=>q.id===t.dataset.ap).edit=t.value}});
 $('view').addEventListener('change',e=>{const t=e.target;if(t.dataset.x==='tsel'){APX.find(q=>q.id===t.dataset.ap).tsel=t.value;render()}
  if(t.dataset.x==='tpurp'){const name=t.dataset.t,p=t.value,n=((TPL[name]||'').match(/\{\{\d\}\}/g)||[]).length,old=TP.find(x=>x.tpl===name);TP=TP.filter(x=>x.tpl!==name&&x.p!==p);if(p)TP.push({p,tpl:name,map:old?.map||FIELDS.slice(0,n)});toast(p?`${name} is now the ${p} template`:`${name} is no longer used`);render()}
  if(t.dataset.x==='tmap'){const tp=TP.find(x=>x.tpl===t.dataset.t);tp.map[+t.dataset.i]=t.value;render()}});
 
 const R={approvals:['Approvals',Approvals],knowledge:['Knowledge',Knowledge],settings:['Settings',Settings],whatsapp:['WhatsApp',WhatsApp],calendar:['Calendar',Calendar],today:['Today',Today],inbox:['Inbox',Inbox],pipeline:['Pipeline',Pipeline],automations:['FlowForge',Automations]};
-const FOOT=`<details><summary>How this maps to the build (prototype notes)</summary><ul class="mut"><li><b>1.1.0 (plan docs/releases/1.1.0__developer-report-fixes/plan.md):</b> Approvals page and Inbox card with Short/Standard/Detailed options, edit before send, template + filled preview outside 24 h (C1–C5); Resume AI, Mark handled resumes, "AI keeps handling this lead" on manual reply (B2–B4); English / View original (D1); photos and files in chat, ignored messages (G3, G4); AI summary and reason on top, activity trail (G5, G1); Pipeline filters, AI status, last message, Archive/Restore, test chip (G2, E2, E4); catalogue list scrolls in its own panel, empty states, Titan catalogue fields (F1–F3); Knowledge keywords, owner, review due (G6, G8); WhatsApp page: templates by purpose with mapping and preview (C4); Settings: test numbers (admins only), company details, timing used by FlowForge (E2, G12, G9); supervised banner (G10); escalation managers list in Settings (G16); Escalations card on Today (G13); FlowForge page with Titan workflows and agents (G14); sidebar sections Sell / Automate / Run, placeholders removed, Enquiries (CRM) in the backlog (G15).</li>
+const FOOT=`<details><summary>How this maps to the build (prototype notes)</summary><ul class="mut"><li><b>Auto-send and superseded drafts (proposal, 10 Dec 2026):</b> FlowForge sets auto_send on a new reply (asking details, acknowledgements, holding replies): Titan Desk sends it at once through its normal send path, recorded as Sent by AI (FlowForge bot) and shown in the chat as "AI assistant · auto-sent". It stays Pending, with a "Not auto-sent: …" reason on the card, when the reply mentions a price, the lead is escalated, it is outside the 24-hour window, auto-send is off or limited to test leads, or supervised mode is on (supervised mode wins). Settings › Auto-send AI replies (on/off, Test leads only on at first), Titan Desk Admins only. With supersedes_pending, the lead's older pending AI drafts get a new status, Superseded ("Replaced by a newer reply"), kept apart from Rejected; Approvals › Superseded lists them.</li>
+<li><b>Direct chats (proposal, 10 Dec 2026):</b> WhatsApp messages from a number that isn't on any lead in CRM show in the Inbox's All tab with a "Direct" chip, for every sales user. FlowForge decides first whether a number becomes a lead or spam; for the ones it hasn't, a salesperson can Create lead (prefilled with the number and WhatsApp name; the chat moves onto it), Link to existing lead (a customer writing from another number) or Mark as spam. There is no reply box until the chat is on a lead. Spam numbers stay out of the Inbox for later messages too; Settings › Spam numbers lists them and a manager can Restore one.</li>
+<li><b>1.1.0 (plan docs/releases/1.1.0__developer-report-fixes/plan.md):</b> Approvals page and Inbox card with Short/Standard/Detailed options, edit before send, template + filled preview outside 24 h (C1–C5); Resume AI, Mark handled resumes, "AI keeps handling this lead" on manual reply (B2–B4); English / View original (D1); photos and files in chat, ignored messages (G3, G4); AI summary and reason on top, activity trail (G5, G1); Pipeline filters, AI status, last message, Archive/Restore, test chip (G2, E2, E4); catalogue list scrolls in its own panel, empty states, Titan catalogue fields (F1–F3); Knowledge keywords, owner, review due (G6, G8); WhatsApp page: templates by purpose with mapping and preview (C4); Settings: test numbers (admins only), company details, timing used by FlowForge (E2, G12, G9); supervised banner (G10); escalation managers list in Settings (G16); Escalations card on Today (G13); FlowForge page with Titan workflows and agents (G14); sidebar sections Sell / Automate / Run, placeholders removed, Enquiries (CRM) in the backlog (G15).</li>
 <li><b>CRM Lead</b> (CRM) + custom fields: ai_class, ai_status, product_category, spec_json, spec_completeness, escalation_reason, next_followup.</li>
 <li><b>WA Message</b> (WhatsApp app) linked to the CRM Lead; incoming messages arrive by Meta webhook, outgoing ones are submitted WA Messages sent via the Cloud API. FlowForge only sends when ai_status is Active.</li>
 <li><b>Titan Spec Template</b> DocType: fields the AI must collect per product line (drilling tools, forgings, flanges).</li>
@@ -653,8 +743,8 @@ $('view').addEventListener('click',e=>{if(e.target.id==='waSync'){toast('Synced 
  else{const id=+t.dataset.id,n=state.leads.find(l=>l.id===id).name;if(t.dataset.a==='takeover')act({type:'takeover',id,user:ME},`${ME} took over ${n}; AI paused`);if(t.dataset.a==='toggleAI')act({type:'toggleAI',id},`AI switched on ${n}`)}});
 $('view').addEventListener('change',e=>{const t=e.target;if(!t.dataset.a)return;const id=+t.dataset.id;
  if(t.dataset.a==='assign')act({type:'assign',id,user:t.value},`Assigned to ${t.value}`);if(t.dataset.a==='move')act({type:'move',id,stage:t.value},`Moved to ${t.value}`)});
-$('view').addEventListener('submit',e=>{e.preventDefault();const v=$('ci').value.trim(),keep=$('keep')?.checked;if(v)act({type:'reply',id:sel,user:ME,text:v,keep},keep?'Reply sent; the AI keeps handling this lead':'Reply sent; AI on hold for this lead')});
-$('view').addEventListener('input',e=>{if(e.target.id==='wq'){wq=e.target.value.toLowerCase();const p=e.target.selectionStart;render();const q=$('wq');q.focus();q.setSelectionRange(p,p)}});
+$('view').addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='dcf'){dirCreate();return}const v=$('ci').value.trim(),keep=$('keep')?.checked;if(v)act({type:'reply',id:sel,user:ME,text:v,keep},keep?'Reply sent; the AI keeps handling this lead':'Reply sent; AI on hold for this lead')});
+$('view').addEventListener('input',e=>{if(e.target.id==='dlq'){dirQ=e.target.value;const p=e.target.selectionStart;render();const q=$('dlq');q.focus();q.setSelectionRange(p,p);return}if(e.target.id==='wq'){wq=e.target.value.toLowerCase();const p=e.target.selectionStart;render();const q=$('wq');q.focus();q.setSelectionRange(p,p)}});
 $('view').addEventListener('keydown',e=>{const r=e.target.closest('[data-sel]');if(r&&e.key==='Enter'){sel=+r.dataset.sel;render()}});
 $('refresh').onclick=()=>{render();toast('Brief refreshed')};
 const sh=document.querySelector('.app');$('colBtn').onclick=()=>{const c=!sh.classList.contains('collapsed');sh.classList.toggle('collapsed',c);$('colBtn').querySelector('.lb').textContent=c?'Expand':'Collapse';document.querySelector('.tip')?.remove()};
