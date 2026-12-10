@@ -71,7 +71,7 @@ Leads from the test phone numbers in Settings, or ticked **Test** by an admin, a
   - **Link to existing lead:** for a customer writing from another number. Later messages from that number go to the lead too. Replies still go to the lead's own mobile number.
   - **Mark as spam:** that number's messages stay out of the Inbox. Managers can restore it in **Settings › Spam numbers**.
 
-  You can't reply to a Direct chat until it is on a lead.
+  You can't reply to a Direct chat until it is on a lead. A customer of an archived lead who writes again also shows here: restore the lead (Pipeline › Archived) to put the chat back on it.
 - **Auto-sent replies:** when an admin switches on auto-send, simple AI replies from FlowForge (asking for details, acknowledgements, holding replies) go out without approval. They show in the chat as "AI assistant · auto-sent". A reply that couldn't go automatically waits in Approvals with "Not auto-sent: …" and the reason, and you approve it as usual. Supervised mode always wins.
 - **Superseded drafts:** when FlowForge writes a newer reply for a lead, its older waiting drafts move to **Approvals › Superseded**. They were never sent and need nothing from you.
 - **Chat screen:** it now matches the approved design: day separators, grouped bubbles, sent ticks, and the requirement sheet in the prototype's order.

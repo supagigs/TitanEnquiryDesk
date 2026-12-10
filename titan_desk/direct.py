@@ -37,10 +37,20 @@ def number_key(number):
 	return d[-KEY_LEN:] if len(d) > KEY_LEN else d
 
 
+def _intl(d):
+	"""Digits in a comparable form (review, 10 Dec 2026): "00" international prefix dropped ("0091 98221…" = "9198221…");
+	an 11-digit number with a trunk 0 ("098221…") is a local number, so only its last 10 digits count."""
+	if d.startswith("00"):
+		d = d[2:]
+	if len(d) == KEY_LEN + 1 and d.startswith("0"):
+		d = d[1:]
+	return d
+
+
 def same_number(a, b):
 	"""Two spellings of one number: all digits equal when both carry a country code (more than 10 digits), else the last
 	10 digits (a local number without country code matches any country's)."""
-	da, db_ = digits(a), digits(b)
+	da, db_ = _intl(digits(a)), _intl(digits(b))
 	if not da or not db_:
 		return False
 	if len(da) > KEY_LEN and len(db_) > KEY_LEN:
@@ -50,6 +60,12 @@ def same_number(a, b):
 
 def _sql_key(column):
 	return f"right(regexp_replace(ifnull({column}, ''), '[^0-9]', ''), {KEY_LEN})"
+
+
+def _tail(key):
+	"""LIKE pattern that every spelling of a number ending in `key` matches (its last 6 digits, separators allowed
+	between them): a cheap pre-filter run before the regexp key comparison (B, 10 Dec 2026 review)."""
+	return "%" + "%".join(cstr(key)[-6:]) + "%"
 
 
 def _valid_key(number):
@@ -80,42 +96,47 @@ def is_test_key(key):
 
 def lead_for_number(number):
 	"""The lead a number belongs to: its mobile or phone, else one of its other WhatsApp numbers (titan_other_numbers).
-	The most recently created lead wins, as Frappe CRM links to the newest lead with the number."""
+	The most recently created lead wins, as Frappe CRM links to the newest lead with the number. Archived leads are
+	skipped (owner, 10 Dec 2026): a customer of an archived lead who writes again shows in the Direct tab."""
 	key = number_key(number)
 	if len(key) < 6:
 		return None
 	for name, mobile, phone in frappe.db.sql(f"""select name, mobile_no, phone from `tabCRM Lead`
-			where {_sql_key('mobile_no')} = %(k)s or {_sql_key('phone')} = %(k)s order by creation desc""", {"k": key}):
+			where ifnull(titan_archived, 0) = 0 and (mobile_no like %(tail)s or phone like %(tail)s)
+			and ({_sql_key('mobile_no')} = %(k)s or {_sql_key('phone')} = %(k)s) order by creation desc""",
+			{"k": key, "tail": _tail(key)}):
 		if same_number(mobile, number) or same_number(phone, number):
 			return name
 	if frappe.db.has_column("CRM Lead", "titan_other_numbers"):
 		for name, other in frappe.db.sql("""select name, titan_other_numbers from `tabCRM Lead`
-				where titan_other_numbers like %(like)s order by creation desc""", {"like": f"%{key[-6:]}%"}):
+				where ifnull(titan_archived, 0) = 0 and titan_other_numbers like %(like)s order by creation desc""", {"like": f"%{key[-6:]}%"}):
 			if any(same_number(n, number) for n in cstr(other).splitlines() if n.strip()):
 				return name
 	return None
 
 
 def _lead_keys():
-	"""Keys of every number on a lead (mobile, phone, other WhatsApp numbers)."""
+	"""Keys of every number on a lead that isn't archived (mobile, phone, other WhatsApp numbers)."""
 	keys = set()
-	for m, p in frappe.db.sql("select mobile_no, phone from `tabCRM Lead`"):
+	for m, p in frappe.db.sql("select mobile_no, phone from `tabCRM Lead` where ifnull(titan_archived, 0) = 0"):
 		keys.update(k for k in (number_key(m), number_key(p)) if len(k) >= 6)
 	if frappe.db.has_column("CRM Lead", "titan_other_numbers"):
-		for (other,) in frappe.db.sql("select titan_other_numbers from `tabCRM Lead` where ifnull(titan_other_numbers, '') != ''"):
+		for (other,) in frappe.db.sql("select titan_other_numbers from `tabCRM Lead` where ifnull(titan_archived, 0) = 0 and ifnull(titan_other_numbers, '') != ''"):
 			keys.update(number_key(n) for n in cstr(other).splitlines() if n.strip())
 	return keys
 
 
 # ---------------------------------------------------------------- messages of a number with no lead
 UNLINKED = "ifnull(reference_name, '') = ''"
+# Messages from / to the number with key %(k)s; the LIKE on %(tail)s narrows the rows before the regexp runs.
+OF_KEY = f"""((type = 'Incoming' and `from` like %(tail)s and {_sql_key('`from`')} = %(k)s)
+	or (type = 'Outgoing' and `to` like %(tail)s and {_sql_key('`to`')} = %(k)s))"""
 
 
 def _unlinked_names(key):
 	"""Unlinked messages from (incoming) or to (outgoing) the number."""
-	return [r[0] for r in frappe.db.sql(f"""select name from `tab{WA}` where {UNLINKED} and (
-		(type = 'Incoming' and {_sql_key('`from`')} = %(k)s) or (type = 'Outgoing' and {_sql_key('`to`')} = %(k)s))""",
-		{"k": key})]
+	return [r[0] for r in frappe.db.sql(f"""select name from `tab{WA}` where {UNLINKED} and {OF_KEY}""",
+		{"k": key, "tail": _tail(key)})]
 
 
 def _profile_name(key, rows=None):
@@ -140,24 +161,30 @@ def _preview(m):
 
 def move_messages(key, lead, number=None):
 	"""Put every unlinked message of the number on the lead (only those whose number is `number` by same_number, when
-	given). Returns how many moved. No message is sent again and the insert events don't run again. The lead's last
+	given). Returns how many moved: the update is conditional (only rows still unlinked), so when two requests move the
+	same chat at once only the one that changed rows reports them (A, 10 Dec 2026 review). No message is sent again and the insert events don't run again. The lead's last
 	customer message time (24-hour window) is brought up to date only from messages sent from the lead's mobile_no:
 	replies always go to that number (desk._insert_whatsapp), so a linked other number must not open its window."""
-	rows = frappe.db.sql(f"""select name, type, `from`, `to`, creation from `tab{WA}` where {UNLINKED} and (
-		(type = 'Incoming' and {_sql_key('`from`')} = %(k)s) or (type = 'Outgoing' and {_sql_key('`to`')} = %(k)s))""",
-		{"k": key}, as_dict=True)
+	rows = frappe.db.sql(f"""select name, type, `from`, `to`, creation from `tab{WA}` where {UNLINKED} and {OF_KEY}""",
+		{"k": key, "tail": _tail(key)}, as_dict=True)
 	if number:
 		rows = [r for r in rows if same_number(r["from"] if r.type == "Incoming" else r["to"], number)]
-	for r in rows:
-		frappe.db.set_value(WA, r.name, {"reference_doctype": "CRM Lead", "reference_name": lead}, update_modified=False)
-	if rows:
+	if not rows:
+		return 0
+	frappe.db.sql(f"""update `tab{WA}` set reference_doctype = 'CRM Lead', reference_name = %(lead)s
+		where name in %(names)s and {UNLINKED}""", {"lead": lead, "names": tuple(r.name for r in rows)})
+	changed = cint(frappe.db._cursor.rowcount)
+	if changed:
+		# Only the rows this call linked (a concurrent mover may have taken some): those now on this lead.
+		mine = set(frappe.get_all(WA, filters={"name": ["in", [r.name for r in rows]], "reference_name": lead}, pluck="name"))
+		rows = [r for r in rows if r.name in mine]
 		mobile = frappe.db.get_value("CRM Lead", lead, "mobile_no")
 		ins = [get_datetime(r.creation) for r in rows if r.type == "Incoming" and mobile and same_number(r["from"], mobile)]
 		last_in = max(ins) if ins else None
 		cur = frappe.db.get_value("CRM Lead", lead, "titan_last_inbound")
 		if last_in and (not cur or last_in > get_datetime(cur)):
 			frappe.db.set_value("CRM Lead", lead, "titan_last_inbound", last_in, update_modified=False)
-	return len(rows)
+	return changed
 
 
 # ---------------------------------------------------------------- list (Inbox › All)
@@ -204,6 +231,20 @@ def get_direct_chats(search=None):
 	return out
 
 
+@frappe.whitelist(methods=["GET"])
+def direct_count():
+	"""Tab badge: how many Direct chats there are, cheaply. Approximate: counts the distinct numbers (last-10-digit keys)
+	of unlinked incoming messages, leaving out spam numbers and (for non-admins) test numbers. It doesn't read leads or
+	re-home anything, so a number that has just got a lead but whose messages get_direct_chats hasn't moved yet still
+	counts until the list (or the sweep) moves them, and two country spellings of one 10-digit number count once."""
+	require_desk_user()
+	keys = frappe.db.sql_list(f"""select distinct {_sql_key('`from`')} from `tab{WA}`
+		where type = 'Incoming' and {UNLINKED} and ifnull(`from`, '') != ''""")
+	spam, admin = spam_keys(), is_admin()
+	test_keys = set() if admin else _test_keys()
+	return sum(1 for k in keys if k and len(k) >= 6 and k not in spam and k not in test_keys)
+
+
 def _rehome(key, msgs):
 	"""Move a group's messages onto the lead that has their number; returns the messages left with no lead."""
 	moved_any, left = False, []
@@ -214,7 +255,8 @@ def _rehome(key, msgs):
 			if moved:
 				moved_any = True
 				from titan_desk.events import log_event
-				log_event("Chat linked", lead, {"number": _display(number), "messages": moved, "how": "Lead has the number"})
+				log_event("Chat linked", lead, {"number": _display(number), "messages": moved, "how": "Lead has the number"},
+					actor="Automation")  # the list re-homed it, not the person viewing the list
 		else:
 			left.extend(m for m in msgs if m["from"] == number)
 	if moved_any:
@@ -237,7 +279,8 @@ def sweep_lead_numbers(lead):
 		if moved:
 			total += moved
 			from titan_desk.events import log_event
-			log_event("Chat linked", lead, {"number": _display(value), "messages": moved, "how": "Lead has the number"})
+			log_event("Chat linked", lead, {"number": _display(value), "messages": moved, "how": "Lead has the number"},
+				actor="Automation")
 	return total
 
 
@@ -262,8 +305,7 @@ def get_direct_chat(number):
 	"No lead yet" panel. When the number has meanwhile got a lead, `lead` names it so the Inbox can open it."""
 	key = _chat_key(number)
 	msgs = frappe.db.sql(f"""select name, type, `from`, `to`, message, content_type, attach, status, profile_name, creation
-		from `tab{WA}` where {UNLINKED} and ((type = 'Incoming' and {_sql_key('`from`')} = %(k)s)
-		or (type = 'Outgoing' and {_sql_key('`to`')} = %(k)s)) order by creation asc""", {"k": key}, as_dict=True)
+		from `tab{WA}` where {UNLINKED} and {OF_KEY} order by creation asc""", {"k": key, "tail": _tail(key)}, as_dict=True)
 	incoming = [m for m in msgs if m.type == "Incoming"]
 	shown = _display((incoming[-1]["from"] if incoming else None) or number)
 	lead = lead_for_number(shown)
@@ -315,8 +357,9 @@ def create_direct_lead(number, first_name=None, organization=None, product_line=
 	want = "Active" if cint(ai_active) else "Paused (human)"
 	if frappe.db.get_value("CRM Lead", doc.name, "titan_ai_status") != want:
 		set_lead(doc.name, {"titan_ai_status": want}, how="Create lead from chat")
-	moved = move_messages(key, doc.name, chat["number"])
+	moved = move_messages(key, doc.name, chat["number"])  # now: the Inbox opens the lead right away
 	log_event("Lead created from chat", doc.name, {"number": chat["number"], "messages": moved})
+	_enqueue_sweep(doc.name)  # stragglers saved while the insert was uncommitted
 	return {"lead": doc.name, "moved": moved}
 
 
@@ -436,9 +479,14 @@ def list_spam_numbers():
 def on_message_validate(doc, method=None):
 	"""WhatsApp Message validate (after Frappe CRM's own validate hook, which links by number through Contacts): a new
 	incoming message CRM left unlinked goes to the lead that has its number (mobile, phone or one of its other WhatsApp
-	numbers). Only new messages, only when CRM left it unlinked."""
-	if not doc.is_new() or doc.type != "Incoming" or doc.get("reference_name") or not doc.get("from"):
+	numbers). Only new messages, only when CRM left it unlinked. A message CRM linked to an ARCHIVED lead is taken off it
+	(owner, 10 Dec 2026): it goes to a lead with the number that isn't archived, else it shows as a Direct chat."""
+	if not doc.is_new() or doc.type != "Incoming" or not doc.get("from"):
 		return
+	if doc.get("reference_name"):
+		if doc.get("reference_doctype") != "CRM Lead" or not frappe.db.get_value("CRM Lead", doc.reference_name, "titan_archived"):
+			return
+		doc.reference_doctype = doc.reference_name = None  # archived: re-matched below
 	try:
 		lead = lead_for_number(doc.get("from"))
 	except Exception:
@@ -453,11 +501,8 @@ def on_lead_numbers(doc, method=None):
 	or phone changed), that number's earlier unlinked chats move onto it. The desk's Create lead moves them itself.
 	A sweep after commit also links messages saved unlinked while this insert was not yet committed (stragglers)."""
 	if doc.flags.get("titan_direct_create") or (method == "on_update" and doc.flags.get("in_insert")):
-		if doc.flags.get("titan_direct_create") and method == "after_insert":
-			_enqueue_sweep(doc.name)
-		return
+		return  # create_direct_lead moves the chat itself, then queues the sweep
 	before = doc.get_doc_before_save() if method == "on_update" else None
-	changed = False
 	for field in ("mobile_no", "phone"):
 		value = doc.get(field)
 		if not value or (before is not None and number_key(before.get(field)) == number_key(value)):
@@ -465,17 +510,18 @@ def on_lead_numbers(doc, method=None):
 		key = number_key(value)
 		if len(key) < 6 or key in spam_keys():
 			continue
-		changed = True
-		moved = move_messages(key, doc.name, value)
-		if moved:
-			from titan_desk.events import log_event
-			log_event("Chat linked", doc.name, {"number": _display(value), "messages": moved, "how": "Lead has the number"})
-	if changed:
+		# One path moves (B, 10 Dec 2026 review): the after-commit sweep, which also catches stragglers. No move here.
 		_enqueue_sweep(doc.name)
+		return
 
 
 def _enqueue_sweep(lead):
+	"""Queue sweep_lead_numbers after commit. Tests (nothing commits) and a failed enqueue sweep now instead."""
+	if frappe.in_test:
+		sweep_lead_numbers(lead)
+		return
 	try:
 		frappe.enqueue("titan_desk.direct.sweep_lead_numbers", lead=lead, queue="short", enqueue_after_commit=True)
 	except Exception:
 		frappe.log_error(title="Titan Desk: direct chat sweep not queued")
+		sweep_lead_numbers(lead)

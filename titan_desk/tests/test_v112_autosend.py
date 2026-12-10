@@ -35,6 +35,19 @@ class TestV112AutoSend(IntegrationTestCase):
 				"url": "https://graph.facebook.com", "version": "v23.0", "phone_id": "V112APHONE"}).insert(ignore_permissions=True)
 		frappe.db.commit()
 
+	@classmethod
+	def tearDownClass(cls):
+		# Leave no leads behind on staging (lead() names them "V112 Auto <n> Co").
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		for l in frappe.get_all("CRM Lead", filters={"organization": ["like", "V112 Auto % Co"]}, pluck="name"):
+			frappe.db.delete("WhatsApp Message", {"reference_doctype": "CRM Lead", "reference_name": l})
+			for dt, f in (("Titan Reply Approval", "lead"), ("Titan Desk Event", "lead"), ("ToDo", "reference_name")):
+				frappe.db.delete(dt, {f: l})
+			frappe.delete_doc("CRM Lead", l, force=True, ignore_permissions=True)
+		frappe.db.commit()
+		super().tearDownClass()
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self.settings(whatsapp_mode="Simulated", whatsapp_account=None, simulated_whatsapp_account=ACCOUNT, supervised_mode=0,
@@ -349,3 +362,19 @@ class TestV112AutoSend(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			d.save()
 		frappe.set_user("Administrator")
+
+	def test_held_then_approved_by_person_not_labelled_auto_sent(self):
+		self.settings(supervised_mode=1, supervised_start=today(), supervised_weeks=2)
+		lead = self.lead()
+		row = self.create(lead, auto_send=1)
+		self.assertTrue(frappe.db.get_value(APPROVAL, row["name"], "auto_send_hold"))
+		self.settings(supervised_mode=0)
+		frappe.set_user(self.admin)
+		try:
+			desk.decide_approval(row["name"], "Approved")
+		finally:
+			frappe.set_user("Administrator")
+		doc = frappe.get_doc(APPROVAL, row["name"])
+		self.assertEqual(doc.status, "Sent")
+		m = next(m for m in desk.get_conversation(lead)["messages"] if m["name"] == doc.sent_message)
+		self.assertFalse(m["auto_sent"])

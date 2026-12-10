@@ -12,6 +12,8 @@ Both run in the approval's after_insert (hooks.doc_events) and never raise to Fl
 new approval Pending with the error as its hold reason.
 """
 
+import json
+
 import frappe
 from frappe.utils import cint, now_datetime
 
@@ -218,7 +220,16 @@ def _was_sent(d):
 
 def mark_auto_sent(lead, msgs):
 	"""get_conversation: flag the outgoing WhatsApp messages an auto-send sent (chat label "AI assistant · auto-sent")."""
-	sent = set(frappe.get_all(APPROVAL, filters={"lead": lead, "auto_send": 1, "status": "Sent"}, pluck="sent_message"))
+	# Only approvals auto_send() itself sent (it logs "Reply auto-sent" with the approval), not an auto_send approval
+	# that was held and later approved by a person (D, 10 Dec 2026 review).
+	approvals = set()
+	for (data,) in frappe.db.sql("""select data from `tabTitan Desk Event` where lead = %s and event = 'Reply auto-sent'""", lead):
+		try:
+			approvals.add(json.loads(data or "{}").get("approval"))
+		except Exception:
+			pass
+	approvals.discard(None)
+	sent = set(frappe.get_all(APPROVAL, filters={"name": ["in", list(approvals)], "status": "Sent"}, pluck="sent_message")) if approvals else set()
 	for m in msgs:
 		m["auto_sent"] = bool(m.get("out") and m.get("channel") == "WhatsApp" and m.get("name") in sent)
 	return msgs

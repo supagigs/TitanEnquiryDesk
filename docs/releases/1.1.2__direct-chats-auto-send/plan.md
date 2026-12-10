@@ -11,6 +11,7 @@ Owner answers (10 Dec 2026):
 - **Mark as spam:** that number's later messages stay out of the Inbox. Settings › Spam numbers lists them, with Restore.
 - **No reply box** until the chat is on a lead.
 - When a lead is created with the number, by anyone (FlowForge, CRM or the desk), the number's earlier chats move onto it.
+- A customer of an archived lead who writes again shows in the Direct tab: archived leads are skipped when matching numbers (owner, 10 Dec 2026).
 
 ## 2. Auto-send and superseded drafts (FlowForge request, 10 Dec 2026)
 - **`auto_send = 1` on a new reply approval:** Titan Desk sends it at once through its normal send path, inside the 24-hour window only. It is recorded as Sent by AI (FlowForge bot) and shown in the chat as "AI assistant · auto-sent".

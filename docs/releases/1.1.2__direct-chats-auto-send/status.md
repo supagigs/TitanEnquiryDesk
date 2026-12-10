@@ -15,6 +15,20 @@
   - **Backlog** (see below): sending after commit, faster list queries, live Direct chat updates.
 - Owner answers: waiting auto-send replies are not sent later; a person approves them. Direct chats get their own "Direct" tab with a count, newest first, and leave All. Archived leads stay under Pipeline › Archived (no Inbox change).
 
+- 16:45–17:05: second, independent review of the fixes and the Direct tab: nothing critical; 2 medium and 8 low findings. Fixed:
+  - **Medium:** on the Direct tab, an opened lead chat was replaced on the next reload (a lead link now switches to All; the Direct tab never replaces an open lead chat).
+  - **Medium:** the Direct tab's count called the full list on every reload. It now uses a light count call, at most every 30 s, and number lookups pre-filter cheaply.
+  - **Low:**
+    - two desks moving the same chat at once (conditional update, events logged once, as Automation);
+    - "00" and trunk-0 number formats;
+    - repeated "Follow-up answered";
+    - the "auto-sent" label only on replies auto-send actually sent;
+    - stale Direct responses after a tab switch;
+    - the hidden temperature filter after Create lead;
+    - test clean-up.
+  - New browser check for the Direct tab (`ui_v112_test.py`).
+- Owner answer (17:00): a customer of an **archived** lead who writes again shows in the **Direct** tab (archived leads are skipped when matching numbers). Restoring the lead takes the chat back onto it.
+
 ## Built as described; the owner can change any of these
 Details are in the build questions (P1, P2), summarised:
 - Numbers match on all digits when both have a country code, otherwise on the last 10.
@@ -29,6 +43,7 @@ Details are in the build questions (P1, P2), summarised:
 - Auto-send inside FlowForge's insert: move the send to an after-commit job.
 - Direct chats list: indexed number keys and batched profile names, for speed.
 - Live updates for new Direct chats and for an open Direct chat (today they show on the next list load).
+- Leads created or renumbered outside the desk get their earlier chats moved by a background sweep, or when the Direct list next loads.
 
 ## Open questions for the owner
 

@@ -1,7 +1,7 @@
 <template>
   <!-- 1.1.2 (Direct chats): a WhatsApp chat from a number with no lead. Renders the thread card and the side card
        (two grid cells of the Inbox). No reply box until the chat is on a lead (owner, 10 Dec 2026). -->
-  <div class="card thr wchat">
+  <div class="card thr wchat dirc">
     <template v-if="d">
       <div class="wch">
         <span class="wav dav" aria-hidden="true">{{ avatar }}</span>
@@ -144,6 +144,7 @@ async function spam() {
 </script>
 
 <style>
+.dirc .wch{flex-wrap:nowrap}.dirc .whn{flex:1;min-width:0}.dirc .whn b,.dirc .whn .mut{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dirc .whn .chip{margin-left:6px}
 /* 1.1.2 Direct chats (prototype: .chip.dir, .wav.dav, .dnote, .dacts, .dspam) */
 .chip.dir{background:light-dark(#e6f6ec,#173326);color:light-dark(#1d7a45,#7fdca5);margin-left:4px}
 .wl .chip.dir{font-size:11.5px;padding:1px 6px}

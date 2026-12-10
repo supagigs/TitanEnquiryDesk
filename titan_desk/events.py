@@ -101,7 +101,13 @@ def on_whatsapp_message(doc, method=None):
 	if doc.reference_doctype != "CRM Lead" or not doc.reference_name:
 		return
 	if doc.type == "Incoming":
-		prev_in, mobile = frappe.db.get_value("CRM Lead", doc.reference_name, ["titan_last_inbound", "mobile_no"]) or (None, None)
+		mobile = frappe.db.get_value("CRM Lead", doc.reference_name, "mobile_no")
+		# The lead's previous incoming message from any of its numbers (not titan_last_inbound, which is mobile-only):
+		# otherwise every message from a linked other number repeats "Follow-up answered" (C, 10 Dec 2026 review).
+		prev = frappe.db.sql("""select creation from `tabWhatsApp Message` where reference_doctype = 'CRM Lead'
+			and reference_name = %(lead)s and type = 'Incoming' and name != %(name)s and creation <= %(at)s
+			order by creation desc limit 1""", {"lead": doc.reference_name, "name": doc.name, "at": doc.creation})
+		prev_in = prev[0][0] if prev else None
 		from titan_desk.direct import same_number
 		if mobile and same_number(doc.get("from"), mobile):
 			# Replies go to the lead's mobile_no (desk._insert_whatsapp): only its messages open the 24-hour window,

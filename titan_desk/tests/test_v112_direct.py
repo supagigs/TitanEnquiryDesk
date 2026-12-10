@@ -24,6 +24,7 @@ class TestV112Direct(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls._started = frappe.utils.now_datetime()
 		cls.sales = make_user("v112.sales@example.com", ["Titan Sales User"])
 		cls.sales2 = make_user("v112.sales2@example.com", ["Titan Sales User"])
 		cls.manager = make_user("v112.mgr@example.com", ["Titan Sales Manager"])
@@ -40,13 +41,24 @@ class TestV112Direct(IntegrationTestCase):
 		# Leave no leads behind on staging, even when another test module commits the shared transaction (full suite runs).
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
-		for l in frappe.get_all("CRM Lead", or_filters={"lead_owner": ["like", "v112.%@example.com"],
-				"owner": ["like", "v112.%@example.com"]}, pluck="name"):
-			frappe.db.sql("update `tabWhatsApp Message` set reference_doctype = null, reference_name = null "
-				"where reference_doctype = 'CRM Lead' and reference_name = %s", l)
+		leads = set(frappe.get_all("CRM Lead", or_filters={"lead_owner": ["like", "v112.%"], "owner": ["like", "v112.%"],
+			"organization": ["like", "V112 Co %"]}, pluck="name"))
+		for l in leads:
+			frappe.db.delete("WhatsApp Message", {"reference_doctype": "CRM Lead", "reference_name": l})
 			for dt, f in (("Titan Reply Approval", "lead"), ("Titan Desk Event", "lead"), ("ToDo", "reference_name")):
 				frappe.db.delete(dt, {f: l})
 			frappe.delete_doc("CRM Lead", l, force=True, ignore_permissions=True)
+		# and the test's own messages that are still unlinked (Direct chats), so staging's Direct tab stays clean
+		frappe.db.delete("WhatsApp Message", {"message_id": ["like", "wamid.v112%"]})
+		# Spam numbers the tests marked (new_number(): +91 96..., and the refused +91 98... mobiles) and the lead-less
+		# "Marked spam" / "Spam restored" events they logged.
+		for n in frappe.get_all("Titan Spam Number", filters={"creation": [">=", cls._started]}, pluck="name"):
+			if direct.digits(n).startswith(("9196", "9198")):
+				frappe.db.delete("Titan Spam Number", {"name": n})
+		ev = {"event": ["in", ["Marked spam", "Spam restored"]], "creation": [">=", cls._started]}
+		for e in frappe.get_all("Titan Desk Event", filters=ev, fields=["name", "lead", "user", "data"]):
+			if not e.lead and ((e.user or "").startswith("v112.") or "+9196" in (e.data or "")):
+				frappe.db.delete("Titan Desk Event", {"name": e.name})
 		frappe.db.commit()
 		super().tearDownClass()
 
@@ -342,3 +354,101 @@ class TestV112Direct(IntegrationTestCase):
 			self.assertIn("archived", str(e.exception))
 		finally:
 			frappe.set_user("Administrator")
+
+	# ---------------------------------------------------------------- review fixes (10 Dec 2026, second round)
+	def test_move_is_conditional_and_counts_changed_rows(self):
+		num = new_number()
+		self.incoming(num, "One")
+		self.incoming(num, "Two")
+		lead = self.lead(owner=self.sales)
+		key = direct.number_key(num)
+		self.assertEqual(direct.move_messages(key, lead, num), 2)
+		self.assertEqual(direct.move_messages(key, lead, num), 0)  # already moved: nothing changed, nothing to log
+		other = self.lead(owner=self.sales)
+		self.assertEqual(direct.move_messages(key, other, num), 0)  # never steals rows another mover linked
+
+	def test_rehome_logs_automation(self):
+		num = new_number()
+		lead = self.lead(f"+{num}")
+		self._straggler(num)
+		self.chats(self.sales)
+		ev = frappe.get_all("Titan Desk Event", filters={"lead": lead, "event": "Chat linked"}, fields=["actor", "user"])
+		self.assertTrue(ev)
+		self.assertTrue(all(e.actor == "Automation" for e in ev), ev)
+
+	def test_link_logs_person(self):
+		num = new_number()
+		self.incoming(num)
+		lead = self.lead(owner=self.sales)
+		frappe.set_user(self.sales)
+		try:
+			direct.link_direct_chat(num, lead)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Titan Desk Event", {"lead": lead, "event": "Chat linked"}, "actor"), "Person")
+
+	def test_direct_count(self):
+		num, spam, test = new_number(), new_number(), new_number()
+		for n in (num, spam, test):
+			self.incoming(n)
+		frappe.set_user(self.admin)
+		direct.mark_spam(spam, "test")
+		frappe.set_user("Administrator")
+		self.set_test_numbers(f"+{test}")
+		frappe.set_user(self.sales)
+		try:
+			base = direct.direct_count()
+			self.assertEqual(base, len(direct.get_direct_chats()))
+		finally:
+			frappe.set_user("Administrator")
+		frappe.set_user(self.admin)
+		try:
+			self.assertEqual(direct.direct_count(), base + 1)  # the test number, for admins only
+		finally:
+			frappe.set_user("Administrator")
+		frappe.set_user(self.outsider)
+		try:
+			self.assertRaises(frappe.PermissionError, direct.direct_count)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_followup_answered_once_from_other_number(self):
+		a, b = new_number(), new_number()
+		lead = self.lead(f"+{a}", owner=self.sales)
+		direct.add_other_number(lead, f"+{b}")
+		hello = self.incoming(a, "Hello")
+		frappe.db.sql("update `tabWhatsApp Message` set creation = now() - interval 2 minute where name = %s", hello.name)
+		frappe.get_doc({"doctype": WA, "type": "Outgoing", "to": f"+{a}", "message": "Follow-up", "content_type": "text",
+			"message_id": f"wamid.v112{rnd()}", "whatsapp_account": ACCOUNT, "reference_doctype": "CRM Lead",
+			"reference_name": lead}).insert(ignore_permissions=True)
+		self.incoming(b, "Answer from B")
+		self.incoming(b, "Another from B")
+		n = frappe.db.count("Titan Desk Event", {"lead": lead, "event": "Follow-up answered"})
+		self.assertEqual(n, 1)
+
+
+	def test_archived_lead_number_shows_as_direct_chat(self):
+		# owner, 10 Dec 2026: a customer of an archived lead who writes again shows in the Direct tab
+		num = f"+9196{random.randint(10000000, 99999999)}"
+		lead = self.lead(mobile=num)
+		frappe.db.set_value("CRM Lead", lead, "titan_archived", 1)
+		self.assertIsNone(direct.lead_for_number(num))
+		msg = self.incoming(num, "Hello again")
+		self.assertFalse(frappe.db.get_value(WA, msg.name, "reference_name"), "not filed on the archived lead")
+		frappe.set_user(self.sales)
+		self.assertIn(direct.number_key(num), {d["key"] for d in direct.get_direct_chats()})
+		frappe.set_user("Administrator")
+		# restored: the chat goes back onto the lead
+		frappe.db.set_value("CRM Lead", lead, "titan_archived", 0)
+		self.assertEqual(direct.lead_for_number(num), lead)
+
+
+class TestV112NumberFormats(IntegrationTestCase):
+	def test_same_number_formats(self):
+		# review, 10 Dec 2026: international "00" prefix and a trunk 0 match; other countries with the same 10 digits don't
+		self.assertTrue(direct.same_number("0091 98221 40517", "+91 98221 40517"))
+		self.assertTrue(direct.same_number("09822140517", "919822140517"))
+		self.assertTrue(direct.same_number("98221 40517", "+919822140517"))
+		self.assertFalse(direct.same_number("+1 982 214 0517", "+91 98221 40517"))
+		self.assertFalse(direct.same_number("", "+919822140517"))
+		self.assertFalse(direct.same_number(None, None))
