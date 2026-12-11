@@ -28,11 +28,16 @@ def cadence(user):
 	return [int(h) for h in str(hours or "24").split(",") if h.strip()], cint(max_n) or 4, p
 
 
-def in_business_hours(dt=None, pref=None):
+def in_business_hours(dt=None, pref=None, hol=None):
+	"""Inside business hours on a business day. 1.1.3: the day is decided by date (dispatch.is_business_day): inside the
+	span of the Holiday List for the date's year ("<Company> <year>", Settings › Holidays; else the company default) a
+	date with a row (weekly off or public holiday) is off; outside it, Titan Desk Settings › working days. Pass
+	hol=dispatch.holidays() when checking many times in one run."""
+	from titan_desk import dispatch
+
 	s = frappe.get_single("Titan Desk Settings")
 	dt = get_datetime(dt or now_datetime())
-	days = [d.strip() for d in (s.working_days or "Mon,Tue,Wed,Thu,Fri,Sat").split(",")]
-	if DAYS[dt.weekday()] not in days:
+	if not dispatch.is_business_day(dt.date(), hol):
 		return False
 	t = dt.time()
 	if s.business_hours_start and s.business_hours_end and not (get_time(s.business_hours_start) <= t <= get_time(s.business_hours_end)):
@@ -68,12 +73,15 @@ def run():
 	now = now_datetime()
 	due = frappe.get_all("CRM Lead", filters={"titan_ai_status": "Active", "titan_next_followup": ["<=", now]}, fields=["name", "lead_owner", "titan_followup_count"], limit=200)
 	supervised = supervised_mode_active()
+	from titan_desk import dispatch
+
+	hol = dispatch.holidays()  # the Holiday List looked up once per run, not per lead
 	for l in due:
 		_, max_n, pref = cadence(l.lead_owner)
 		if cint(l.titan_followup_count) >= max_n:
 			frappe.db.set_value("CRM Lead", l.name, "titan_next_followup", None, update_modified=False)
 			continue
-		if not in_business_hours(now, pref):
+		if not in_business_hours(now, pref, hol=hol):
 			continue
 		if frappe.db.exists("Titan Reply Approval", {"lead": l.name, "status": "Pending"}):
 			continue

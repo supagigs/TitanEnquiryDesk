@@ -181,7 +181,9 @@ def escalation_manager_users(s=None):
 
 
 # ---------------------------------------------------------------- desk Settings page (G9, G12, G16, E2)
-MANAGER_SETTINGS = ("response_target_minutes", "escalation_managers", "company_website", "company_email", "knowledge_review_days")
+ALERT_SETTINGS = ("alert_draft_minutes", "alert_unanswered_minutes", "alert_manager_minutes", "alert_check_minutes")  # 1.1.3
+MANAGER_SETTINGS = ("response_target_minutes", "escalation_managers", "company_website", "company_email", "knowledge_review_days",
+	*ALERT_SETTINGS)
 ADMIN_SETTINGS = ("test_phone_numbers", "flowforge_user", "automation_engine", "simulated_whatsapp_account",
 	"auto_send_replies", "auto_send_test_only")
 
@@ -205,6 +207,8 @@ def get_desk_settings():
 		"auto_send_replies": frappe.utils.cint(s.get("auto_send_replies")),
 		"auto_send_test_only": frappe.utils.cint(s.get("auto_send_test_only")),
 		"supervised_active": supervised_mode_active(s), "supervised_end": str(s.supervised_end) if s.supervised_end else None,
+		# 1.1.3: unattended alerts (managers and admins change them, like the response target)
+		**{k: frappe.utils.cint(s.get(k)) for k in ALERT_SETTINGS},
 	}
 
 
@@ -229,6 +233,13 @@ def save_desk_settings(values):
 			s.set(k, 1 if frappe.utils.cint(v) else 0)
 		elif k in ("response_target_minutes", "knowledge_review_days"):
 			s.set(k, frappe.utils.cint(v) if v not in (None, "") else None)
+		elif k in ALERT_SETTINGS:
+			n = frappe.utils.cint(v) if v not in (None, "") else 0
+			if n < 0:
+				frappe.throw("Alert minutes can't be negative (0 turns an alert off).")
+			if k == "alert_check_minutes" and n < 1:
+				frappe.throw("Check every (minutes) must be at least 1.")
+			s.set(k, n)
 		else:
 			s.set(k, v or None)
 	s.save(ignore_permissions=True)

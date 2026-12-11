@@ -12,3 +12,6 @@ titan_desk.patches.seed_followup_template_purpose
 titan_desk.patches.mark_repeat_buyers
 titan_desk.patches.set_manager_notify_start
 titan_desk.patches.set_auto_send_defaults
+titan_desk.patches.set_unattended_alert_defaults
+titan_desk.patches.add_unattended_alert_indexes
+titan_desk.patches.add_unattended_alert_event_index

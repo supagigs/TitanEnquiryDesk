@@ -54,7 +54,13 @@
   "knowledge_review_days",
   "auto_send_section",
   "auto_send_replies",
-  "auto_send_test_only"
+  "auto_send_test_only",
+  "alerts_section",
+  "alert_draft_minutes",
+  "alert_unanswered_minutes",
+  "alert_cb",
+  "alert_manager_minutes",
+  "alert_check_minutes"
  ],
  "fields": [
   {
@@ -366,13 +372,54 @@
    "label": "Test leads only",
    "default": "1",
    "description": "Only test leads' replies are auto-sent."
+  },
+  {
+   "fieldname": "alerts_section",
+   "fieldtype": "Section Break",
+   "label": "Unattended alerts"
+  },
+  {
+   "fieldname": "alert_draft_minutes",
+   "fieldtype": "Int",
+   "label": "Alert on reply drafts pending after (minutes)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "A reply draft still Pending in Approvals this long gives a bell alert to the lead owner (default escalation user if none; test leads: the default escalation user only). 0 = off."
+  },
+  {
+   "fieldname": "alert_unanswered_minutes",
+   "fieldtype": "Int",
+   "label": "Alert on unanswered customer messages after (minutes)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "The lead's latest incoming WhatsApp message with no WhatsApp message or email sent to the customer after it this long gives a bell alert. 0 = off."
+  },
+  {
+   "fieldname": "alert_cb",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "alert_manager_minutes",
+   "fieldtype": "Int",
+   "label": "Alert managers after (minutes)",
+   "default": "0",
+   "non_negative": 1,
+   "description": "The same item still unattended this long also alerts the Managers to notify (not for test leads). 0 = off."
+  },
+  {
+   "fieldname": "alert_check_minutes",
+   "fieldtype": "Int",
+   "label": "Check every (minutes)",
+   "default": "5",
+   "non_negative": 1,
+   "description": "How often Titan Desk looks for unattended items (only in business hours on working days)."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-10 15:58:51.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Titan Desk",
  "name": "Titan Desk Settings",

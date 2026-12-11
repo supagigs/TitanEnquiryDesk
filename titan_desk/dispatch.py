@@ -1,8 +1,9 @@
 """1.1.1 (3): dispatch and documents (MTC, LR, invoice) on a lead.
 
 Owner answers (8 Dec 2026): one dispatch per lead (a dispatch date; MTC, LR and invoice each sent or not, with the date).
-MTC and invoice are due on the dispatch date; LR within 1 business day of it. Business days come from the default
-company's Holiday List in ERPNext (weekly offs and holidays); Monday to Saturday when none is set. A document is overdue
+MTC and invoice are due on the dispatch date; LR within 1 business day of it. Business days come from the ERPNext
+Holiday List for the date's year ("<Company> <year>", 1.1.3; else the company's default list), weekly offs and holidays;
+the working days in Titan Desk Settings when there is none. A document is overdue
 when it is not sent and its due day has ended.
 
 Sending (Send MTC / Send LR / Send invoice in the chat; owner answer 8 Dec 2026, replacing the WhatsApp sending): the
@@ -53,38 +54,129 @@ ASK_EMAIL_TEXT = "Please share your email address so we can send you the {title}
 
 
 # ---------------------------------------------------------------- business days
-def default_holiday_list():
-	"""The default company's Holiday List (ERPNext Company.default_holiday_list), or None."""
-	if not frappe.db.exists("DocType", "Company") or not frappe.db.exists("DocType", "Holiday List"):
+# 1.1.3 (owner, 11 Dec 2026, H1): working days and holidays are set in Titan Desk (Settings › Holidays) and kept in ERPNext,
+# one Holiday List per calendar year named "<Company> <year>" (titan_desk/holidays.py). A date's year picks its list by
+# name, whatever the company default is; with no list for that year, the company's default Holiday List (inside its From
+# and To dates); with neither, the working days in Titan Desk Settings.
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+LIST_CACHE_KEY = "titan_desk:holiday_lists"
+LIST_CACHE_EXPIRES = 3600  # the Redis hash also expires after an hour, so a missed clear can't keep stale lists for long
+
+
+def default_company():
+	"""ERPNext's default company (Global Defaults), or None."""
+	if not frappe.db.exists("DocType", "Company"):
 		return None
 	company = frappe.defaults.get_global_default("company") or frappe.db.get_single_value("Global Defaults", "default_company")
+	return company if company and frappe.db.exists("Company", company) else None
+
+
+def year_list_name(year, company=None):
+	"""The name of a year's Holiday List: "<Company> <year>" (owner, H1)."""
+	company = company or default_company()
+	return f"{company} {int(year)}" if company else None
+
+
+def year_holiday_list(year):
+	"""The Titan Desk list for `year` ("<Company> <year>") when it exists, else None."""
+	if not frappe.db.exists("DocType", "Holiday List"):
+		return None
+	name = year_list_name(year)
+	return name if name and frappe.db.exists("Holiday List", name) else None
+
+
+def default_holiday_list(year=None):
+	"""The Holiday List for dates in `year`: "<Company> <year>" when it exists (1.1.3), else the company's default list
+	(ERPNext Company.default_holiday_list), else None."""
+	if not frappe.db.exists("DocType", "Company") or not frappe.db.exists("DocType", "Holiday List"):
+		return None
+	company = default_company()
 	if not company:
 		return None
+	if year:
+		yl = year_holiday_list(year)
+		if yl:
+			return yl
 	hl = frappe.db.get_value("Company", company, "default_holiday_list")
 	return hl if hl and frappe.db.exists("Holiday List", hl) else None
 
 
-def holidays():
-	"""Non-business days: {"list": name or None, "dates": set of dates, "from": date, "to": date}. With no Holiday List,
-	only Sundays are off (Monday to Saturday, owner answer 8 Dec 2026)."""
-	hl = default_holiday_list()
-	if not hl:
-		return {"list": None, "dates": None, "from": None, "to": None}
-	span = frappe.db.get_value("Holiday List", hl, ["from_date", "to_date"], as_dict=True) or {}
-	dates = {getdate(d) for d in frappe.get_all("Holiday", filters={"parent": hl, "parenttype": "Holiday List"},
-		pluck="holiday_date", limit=0)}
-	return {"list": hl, "dates": dates, "from": getdate(span.get("from_date")) if span.get("from_date") else None,
-		"to": getdate(span.get("to_date")) if span.get("to_date") else None}
+def load_holiday_list(name):
+	"""A Holiday List's span, dates and weekly offs (weekdays with a weekly-off row), cached until a list is saved."""
+	cached = frappe.cache.hget(LIST_CACHE_KEY, name)
+	if cached is None:
+		span = frappe.db.get_value("Holiday List", name, ["from_date", "to_date"], as_dict=True) or {}
+		rows = frappe.get_all("Holiday", filters={"parent": name, "parenttype": "Holiday List"},
+			fields=["holiday_date", "weekly_off"], limit=0)
+		cached = {"from": str(span.get("from_date") or ""), "to": str(span.get("to_date") or ""),
+			"rows": [[str(r.holiday_date), cint(r.weekly_off)] for r in rows if r.holiday_date]}
+		frappe.cache.hset(LIST_CACHE_KEY, name, cached)
+		try:
+			frappe.cache.expire_key(LIST_CACHE_KEY, LIST_CACHE_EXPIRES)
+		except Exception:  # noqa: BLE001 (Redis down: the cache is only a shortcut)
+			pass
+	return {"from": getdate(cached["from"]) if cached["from"] else None, "to": getdate(cached["to"]) if cached["to"] else None,
+		"dates": {getdate(d) for d, _w in cached["rows"]},
+		"offs": {DAYS[getdate(d).weekday()] for d, w in cached["rows"] if w}}
+
+
+def _forget_holiday_lists():
+	frappe.cache.delete_value(LIST_CACHE_KEY)
+
+
+def clear_holiday_cache(doc=None, method=None, *args, **kwargs):
+	"""doc_events on Holiday List (save, delete, rename) and Titan Desk's own changes: forget the cached lists now and
+	again after the commit (1.1.3 review: another worker may re-cache the old rows between the save and the commit)."""
+	_forget_holiday_lists()
+	frappe.db.after_commit.add(_forget_holiday_lists)
+
+
+def settings_working_days():
+	"""Titan Desk Settings › working days (Monday to Saturday when blank)."""
+	raw = frappe.db.get_single_value("Titan Desk Settings", "working_days") or "Mon,Tue,Wed,Thu,Fri,Sat"
+	return [d.strip() for d in raw.split(",") if d.strip() in DAYS]
+
+
+def working_days(year, hol=None):
+	"""Working weekdays ("Mon".."Sun") in `year`: the days that are not weekly offs in that year's "<Company> <year>" list
+	when it exists, else Titan Desk Settings › working days."""
+	cache = hol.setdefault("_working", {}) if isinstance(hol, dict) else {}
+	year = int(year)
+	if year not in cache:
+		yl = year_holiday_list(year)
+		cache[year] = [d for d in DAYS if d not in load_holiday_list(yl)["offs"]] if yl else settings_working_days()
+	return cache[year]
+
+
+def _year_entry(hol, year):
+	"""The list facts for `year` in a holidays() map, loaded once per map. A plain dict (older callers) is used as is."""
+	if "_years" not in hol:
+		return hol
+	years = hol["_years"]
+	if year not in years:
+		hl = default_holiday_list(year)
+		years[year] = dict(load_holiday_list(hl), list=hl) if hl else {"list": None, "dates": None, "from": None, "to": None}
+	return years[year]
+
+
+def holidays(year=None):
+	"""Non-business days, looked up per year as dates need them: {"list", "dates", "from", "to"} of the current year's
+	list (None with no list) plus the other years on demand (is_business_day)."""
+	hol = {"_years": {}, "_working": {}}
+	entry = _year_entry(hol, int(year or getdate().year))
+	hol.update({k: entry.get(k) for k in ("list", "dates", "from", "to")})
+	return hol
 
 
 def is_business_day(day, hol=None):
-	"""A business day by the Holiday List; outside the list's From and To dates (it says nothing there) or with no list,
-	Monday to Saturday (review, 8 Dec 2026)."""
+	"""A business day by the Holiday List for the day's year (inside its From and To dates); with no list there, or
+	outside them, a working day in Titan Desk Settings (1.1.3 review: no longer a fixed "not Sunday")."""
 	hol = hol if hol is not None else holidays()
 	day = getdate(day)
-	if hol.get("list") and (not hol.get("from") or day >= hol["from"]) and (not hol.get("to") or day <= hol["to"]):
-		return day not in hol["dates"]
-	return day.weekday() != SUNDAY
+	e = _year_entry(hol, day.year)
+	if e.get("list") and (not e.get("from") or day >= e["from"]) and (not e.get("to") or day <= e["to"]):
+		return day not in e["dates"]
+	return DAYS[day.weekday()] in working_days(day.year, hol)
 
 
 def add_business_days(day, n, hol=None):

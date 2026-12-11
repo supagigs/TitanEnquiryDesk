@@ -43,3 +43,11 @@ These are the request's checks; each is a unit test.
 **What does the "No reply for hours" escalation rule do when "Pause AI" and "Assign" are off?**
 - Titan Desk never acts on that trigger itself. Its rule engine (`titan_desk/escalation.py`) only runs the Keyword, Attachment received and Lead temperature triggers. "No reply for hours" and "Spec complete" are only options in the rule form.
 - If the automation escalates a lead with that reason through `escalate_lead`, Titan Desk **does** set the lead's escalation reason. It also pauses the AI and assigns the lead every time: `escalate_lead` calls `apply_escalation(pause=True, assign=True)` and does not read the rule's "Pause AI" or "Assign" ticks.
+
+## Added during the build: working days and holidays (owner, 11 Dec 2026)
+- The design follows the owner's reference card: "Holidays, <year>", "+ Add holiday", weekly-off chips Mon–Sun, and a Public holidays table with remove and "(weekly off anyway)". It uses calendar years and has no import.
+- ERPNext's Holiday List is the single source of truth, and admins manage it only from Titan Desk.
+- **H1:** the company's list per year, "<Company> <year>", set as the company default for the current year.
+- **H2:** a daily job switches the company default on 1 January.
+- **H3:** everyone sees the card; admins edit.
+- Follow-ups, document reminders and unattended alerts skip weekly offs and holidays.
