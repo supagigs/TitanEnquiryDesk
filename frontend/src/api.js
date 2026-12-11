@@ -89,6 +89,11 @@ export const api = {
   resetTestLead: (lead) => call('titan_desk.leads.reset_test_lead', { lead }, { post: true }),
   deskSettings: () => call('titan_desk.api.get_desk_settings'),
   saveDeskSettings: (values) => call('titan_desk.api.save_desk_settings', { values }, { post: true }),
+  // 1.1.3: Settings › Holidays (ERPNext Holiday List "<Company> <year>")
+  holidays: (year) => call('titan_desk.holidays.get_holidays', { year }),
+  setWeeklyOffs: (year, days) => call('titan_desk.holidays.set_weekly_offs', { year, days }, { post: true }),
+  addHoliday: (year, date, description) => call('titan_desk.holidays.add_holiday', { year, date, description }, { post: true }),
+  removeHoliday: (year, date) => call('titan_desk.holidays.remove_holiday', { year, date }, { post: true }),
   kbCatalogueState: () => call(K + 'get_catalogue_state'),
   kbEntriesFiltered: (entry_type, search, review_due, audience) => call(K + 'get_entries', { entry_type, search, review_due: review_due ? 1 : 0, audience: audience || null }),
   kbReviewed: (name) => call(K + 'mark_reviewed', { name }, { post: true }),

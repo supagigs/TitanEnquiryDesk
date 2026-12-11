@@ -6,6 +6,15 @@
 - Frappe Cloud: add `https://github.com/supagigs/TitanEnquiryDesk` to the bench, deploy, then install the app on a **staging** site first.
 - Requires frappe 16 and crm. WhatsApp features use `frappe_whatsapp`; the knowledge base catalogue uses ERPNext 16 on the same site (optional).
 
+## Upgrading to 1.1.3 (Unattended alerts)
+- Run `bench --site <site> migrate` (after a backup). The patches set the defaults on the existing settings (drafts 30 min, unanswered messages 30 min, managers off, check every 5 min) and add a database index on WhatsApp Message (lead, time).
+- **Titan Desk Settings › Unattended alerts** (also on the desk Settings page; managers and admins can change them): *Alert on reply drafts pending after (minutes)*, *Alert on unanswered customer messages after (minutes)*, *Alert managers after (minutes)* (0 = off; uses *Managers to notify*), *Check every (minutes)*. 0 turns an alert off.
+- Alerts go only in business hours on working days, never on a weekly off or public holiday (Settings › Holidays, below). Recipient: the lead owner, else the *Default escalation user*; test leads: the default escalation user only, never managers. Set a default escalation user, or alerts on leads with no owner are skipped (an Error Log "Titan Desk: unattended alert not sent" is written once per item).
+- **Automation:** once 1.1.3 is live, switch off the automation's email reminder for waiting drafts (**TD-10**) in FlowForge, or keep it only as a backup; otherwise people get both an email and a bell alert.
+- The alerts never change a lead (no escalation reason, AI status, assignment, ToDo or stage). Each alert is recorded as an "Unattended alert" event in the lead's activity.
+- **Working days and holidays** are now set in the desk, **Settings › Holidays, <year>** (Titan Desk Admins change them; everyone else sees them). Weekly offs are the Mon–Sun chips (dark = off); **+ Add holiday** adds a public holiday; the bin removes one. They are saved in ERPNext's **Holiday List** "<Company> <year>" (1 Jan to 31 Dec, the default company), the single source of truth: Titan Desk makes the year's list on the first change, and for the current year makes it the company's default Holiday List and copies the working days into Titan Desk Settings › Working Days. Don't edit those lists in /desk/holiday-list; use the desk.
+- Follow-ups, document reminders and alerts skip weekly offs and public holidays. For each date Titan Desk uses the list for that date's year by name; with none, the company's default Holiday List; with neither, Titan Desk Settings › Working Days. Next year's list can be prepared now (year switcher); it is used from 1 Jan even before it becomes the company default.
+
 ## Roles (Users & Permissions)
 | Role | Access |
 |---|---|
@@ -26,7 +35,7 @@ From 1.1.0:
 - **Automation sources** (new): CRM Lead Sources whose new leads start with AI status Active (IndiaMART is added once, on first install or upgrade). Leads from other sources start Paused. Empty the list to start every new lead Paused; migrate will not refill it.
 - **Default escalation user** (new): gets escalations when the rule has no assignee and the lead has no owner. If empty, the escalation is logged in Error Log.
 - **Zoho owner map** and **Zoho fallback user** (new): Zoho owner → site user, for FlowForge to apply when it syncs. Each Zoho owner may appear once.
-- Business hours and working days (follow-ups only go out inside them).
+- Business hours and working days (follow-ups only go out inside them). From 1.1.3 the working days follow the weekly offs set in the desk (Settings › Holidays); don't change them here.
 - **Supervised mode** + start date + weeks (default 5): follow-ups wait in Approvals; turns off automatically after the period. The **end date** is calculated and shown read-only.
 - Follow-up intervals, max follow-ups, follow-up message (`{first_name}`, `{missing}`), follow-up template for messages outside 24 h.
 - **Zoho mode**: Simulated (until FlowForge provides live sync) or Off.
@@ -102,7 +111,7 @@ Run `bench --site <site> migrate` on a staging copy first. Two one-time fixes ru
 - **Escalate from automation:** FlowForge calls `titan_desk.desk.escalate_lead(lead, reason, note)` with one of the escalation reasons (`get_escalation_reasons`). It works exactly like a keyword rule. Archived leads can't be escalated.
 - **Quotes:** `create_approval(..., is_quote, quote_reference)` and the "This is a quote" tick record a quote sent on the lead.
 - **Send at a set time:** `create_approval(..., send_after=<datetime with or without time zone> or send_delay_minutes=<n>)`; the time is kept after approval, brought forward to 10 minutes before the WhatsApp 24-hour window closes for free text. A job runs every minute.
-- **Dispatch and documents:** business days come from the default company's ERPNext Holiday List (Monday to Saturday outside it or when none is set).
+- **Dispatch and documents:** business days come from the ERPNext Holiday List (from 1.1.3: the year's "<Company> <year>" list, else the company's default list; Titan Desk Settings › Working Days when there is none).
 - **"Email opened" on documents (turn on email-open tracking):** each MTC, LR and invoice email asks for a read receipt and carries Frappe's email-open tracking (a tiny image in the email footer). When the customer's mail app loads that image, Frappe marks the email as read and the document panel shows "Email opened HH:MM". It does **not** mark the document received, and the WhatsApp reminders keep going until the customer or a salesperson confirms receipt (owner, 8 Dec 2026), because some mail apps open emails on their own. Only the latest email of that document counts; sending it again tracks the new email. To turn it on:
   1. Open the **Email Account** that sends email for CRM Lead (the default outgoing account) and tick **Track Email Status** (on by default for new accounts). Without it, document emails carry no tracking image and only a person can mark them received.
   2. The image is loaded from the site's own address, so the site must be reachable from the internet at its public domain (it is on Frappe Cloud).

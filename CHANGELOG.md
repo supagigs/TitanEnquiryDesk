@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.1.2 — not released (PR #12 awaiting owner review)
+## 1.1.3 — not released (PR awaiting owner review)
+- Unattended alerts (owner request, 11 Dec 2026): Titan Desk's own scheduler gives bell alerts for reply drafts still Pending in Approvals ("Reply waiting for approval: <lead> (<purpose>)", linked to the approval) and for customer WhatsApp messages with nothing sent back ("Customer waiting for a reply: <lead>, <minutes> min", linked to the lead). Lead owner, else the default escalation user; test leads: the default escalation user only. Managers to notify once more after "Alert managers after". Business hours and working days only; once per item; never changes the lead. New module `titan_desk/alerts.py`; settings in Titan Desk Settings › Unattended alerts and on the desk Settings page; patches `set_unattended_alert_defaults`, `add_unattended_alert_indexes`; event "Unattended alert"; index on Titan Reply Approval status.
+- Settings › Holidays, <year>: weekly offs and public holidays per calendar year, kept in ERPNext's Holiday List "<Company> <year>" (the single source; admins edit, everyone sees). Follow-ups, document reminders and alerts skip them; the company default switches on 1 January.
+- Prototype updated with everything in the app through 1.1.3 (bell, 1.1.1 features).
+
+## 1.1.2 — merged to main 10 Dec 2026 (PR #12); deployment not confirmed
 Direct chats, auto-send and superseded drafts, and the chat screen as the prototype; plan in [docs/releases/1.1.2__direct-chats-auto-send/](docs/releases/1.1.2__direct-chats-auto-send/).
 - Direct chats: WhatsApp from numbers with no lead in CRM show in the Inbox's own "Direct" tab (with a count, newest first). FlowForge decides first; a salesperson can Create lead, Link to existing lead or Mark as spam. Settings › Spam numbers lists spam numbers, with Restore. A customer of an archived lead who writes again shows in the Direct tab.
 - Auto-send: FlowForge's `auto_send` replies go out at once as sent by AI, unless they mention a price, the lead is escalated, the 24-hour window is closed, auto-send is off or limited to test leads, or supervised mode is on; then they wait in Approvals with the reason. Settings: "Auto-send AI replies" and "Test leads only" (Titan Desk Admins).

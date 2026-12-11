@@ -50,6 +50,19 @@
       <div v-if="canEdit"><button class="blk" :disabled="busy.esc">Save</button></div>
     </form>
 
+    <!-- 1.1.3: unattended alerts (managers and admins change them, like the escalation settings) -->
+    <form v-if="ds" class="card pad st-card" @submit.prevent="saveAlerts" aria-labelledby="st-al">
+      <h3 id="st-al" class="td-sh">Unattended alerts</h3>
+      <p class="td-help" style="margin-top:-4px">Bell alerts to the lead owner (the default escalation user if the lead has none; test leads: the default escalation user only), in business hours on working days. Once per draft and once per unanswered customer message. They never change the lead. 0 turns an alert off.</p>
+      <label class="td-field">Alert on reply drafts pending after (minutes) <input v-model.number="f.alert_draft_minutes" type="number" min="0" step="1" required :disabled="!canEdit" /></label>
+      <label class="td-field">Alert on unanswered customer messages after (minutes) <input v-model.number="f.alert_unanswered_minutes" type="number" min="0" step="1" required :disabled="!canEdit" /></label>
+      <label class="td-field">Alert managers after (minutes) <input v-model.number="f.alert_manager_minutes" type="number" min="0" step="1" required :disabled="!canEdit" aria-describedby="st-al-h" /></label>
+      <p id="st-al-h" class="td-help">The same draft or message still unattended this long alerts the managers to notify (above). Not for test leads.</p>
+      <label class="td-field">Check every (minutes) <input v-model.number="f.alert_check_minutes" type="number" min="1" step="1" required :disabled="!canEdit" /></label>
+      <div v-if="canEdit"><button class="blk" :disabled="busy.al">Save</button></div>
+    </form>
+
+    <HolidaysCard v-if="ds" />  <!-- 1.1.3: working days and holidays -->
     <form v-if="ds" class="card pad st-card" @submit.prevent="saveCompany" aria-labelledby="st-co">
       <h3 id="st-co" class="td-sh">Company details for messages</h3>
       <p class="td-help" style="margin-top:-4px">Available to the template placeholders on the <router-link to="/whatsapp">WhatsApp</router-link> page and to FlowForge.</p>
@@ -96,10 +109,11 @@ import { store } from '../store'
 import { act } from '../use'
 import Icon from '../components/Icon.vue'
 import SpamNumbersCard from '../components/SpamNumbersCard.vue'  // 1.1.2 Direct chats
+import HolidaysCard from '../components/HolidaysCard.vue'  // 1.1.3 working days and holidays
 
 const boot = computed(() => store.boot || {})
 const fmtDate = (x) => { const d = new Date(String(x).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? String(x) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) }
-const busy = reactive({ pref: false, esc: false, co: false, test: false, seed: false })
+const busy = reactive({ pref: false, esc: false, al: false, co: false, test: false, seed: false })
 
 // personal preference
 const p = ref(null), prefErr = ref('')
@@ -111,7 +125,8 @@ async function savePref() {
 
 // site settings (managers edit, others read)
 const ds = ref(null), dsErr = ref('')
-const f = reactive({ response_target_minutes: null, escalation_managers: [], company_website: '', company_email: '', knowledge_review_days: null, test_phone_numbers: '' })
+const f = reactive({ response_target_minutes: null, escalation_managers: [], company_website: '', company_email: '', knowledge_review_days: null, test_phone_numbers: '',
+  alert_draft_minutes: 30, alert_unanswered_minutes: 30, alert_manager_minutes: 0, alert_check_minutes: 5 })
 const canEdit = computed(() => !!ds.value?.can_edit)
 const flowforge = computed(() => (ds.value?.automation_engine || boot.value.automation_engine) === 'FlowForge')
 const candidates = computed(() => ds.value?.manager_candidates || [])
@@ -122,7 +137,8 @@ async function loadDs() {
     const r = (await api.deskSettings()) || {}
     ds.value = r; dsErr.value = ''
     Object.assign(f, { response_target_minutes: r.response_target_minutes ?? null, escalation_managers: [...(r.escalation_managers || [])].map((m) => (typeof m === 'string' ? m : m?.user)).filter(Boolean),
-      company_website: r.company_website || '', company_email: r.company_email || '', knowledge_review_days: r.knowledge_review_days ?? null, test_phone_numbers: r.test_phone_numbers || '' })
+      company_website: r.company_website || '', company_email: r.company_email || '', knowledge_review_days: r.knowledge_review_days ?? null, test_phone_numbers: r.test_phone_numbers || '',
+      alert_draft_minutes: r.alert_draft_minutes ?? 0, alert_unanswered_minutes: r.alert_unanswered_minutes ?? 0, alert_manager_minutes: r.alert_manager_minutes ?? 0, alert_check_minutes: r.alert_check_minutes || 5 })
   } catch (e) { dsErr.value = e.message }
 }
 async function saveDs(key, values, msg) {
@@ -130,6 +146,7 @@ async function saveDs(key, values, msg) {
   try { await act(api.saveDeskSettings(JSON.stringify(values)), msg); await loadDs() } catch {} finally { busy[key] = false }
 }
 const saveEsc = () => { mselOpen.value = false; saveDs('esc', { response_target_minutes: f.response_target_minutes, escalation_managers: f.escalation_managers }, 'Escalation settings saved') }
+const saveAlerts = () => saveDs('al', { alert_draft_minutes: f.alert_draft_minutes, alert_unanswered_minutes: f.alert_unanswered_minutes, alert_manager_minutes: f.alert_manager_minutes, alert_check_minutes: f.alert_check_minutes }, 'Alert settings saved')
 const saveCompany = () => saveDs('co', { company_website: f.company_website, company_email: f.company_email, knowledge_review_days: f.knowledge_review_days }, 'Company details saved')
 const saveTest = () => saveDs('test', { test_phone_numbers: f.test_phone_numbers }, 'Test numbers saved')
 const saveAuto = (key, on) => saveDs('auto', { [key]: on ? 1 : 0 }, `${key === 'auto_send_replies' ? 'Auto-send' : 'Test leads only'} ${on ? 'on' : 'off'}`)

@@ -103,6 +103,14 @@ def restore_lead(lead):
 CLOSED_STAGES = ("Lost", "Junk", "Converted")
 
 
+def closed_stages():
+	"""Closed lead stages: Lost, Junk, Converted, and every CRM Lead Status of type Won or Lost (e.g. "Unqualified")."""
+	closed = set(CLOSED_STAGES)
+	if _has("CRM Lead Status"):
+		closed |= set(frappe.get_all("CRM Lead Status", filters={"type": ["in", ["Won", "Lost"]]}, pluck="name"))
+	return sorted(closed)
+
+
 def _won_stages():
 	"""Stages that mean the buyer really ordered (owner, 8 Dec 2026): only "Converted". Frappe CRM's "Qualified" (a stage of
 	type Won) doesn't count; a lead converted to a deal in Frappe CRM counts through its converted flag."""
@@ -177,10 +185,7 @@ def is_repeat_buyer(lead):
 def open_lead_names():
 	"""Leads still open: not converted to a deal and not in a closed stage (Lost, Junk, Converted, or a stage of type Won
 	or Lost). Used by the one-time repeat-buyer patch (owner answer, 8 Dec 2026)."""
-	closed = set(CLOSED_STAGES)
-	if _has("CRM Lead Status"):
-		closed |= set(frappe.get_all("CRM Lead Status", filters={"type": ["in", ["Won", "Lost"]]}, pluck="name"))
-	return frappe.get_all("CRM Lead", filters={"converted": ["!=", 1], "status": ["not in", sorted(closed)]},
+	return frappe.get_all("CRM Lead", filters={"converted": ["!=", 1], "status": ["not in", closed_stages()]},
 		pluck="name", order_by="creation asc", limit=0)
 
 

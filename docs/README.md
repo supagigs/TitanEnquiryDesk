@@ -6,7 +6,8 @@ Rules: the docs-keeper skill is the single source. Summary: one folder per relea
 
 | Version | Topic | Status | Where |
 |---|---|---|---|
-| 1.1.2 | Direct chats (WhatsApp from numbers with no lead), auto-send and superseded drafts (FlowForge request), chat screen as the prototype | not released (PR #12 awaiting owner review) | [releases/1.1.2__direct-chats-auto-send/](releases/1.1.2__direct-chats-auto-send/) |
+| 1.1.3 | Bell alerts for unattended work: reply drafts waiting in Approvals, customers waiting for a reply (aka "bell alert for replies waiting in Approvals"); working days and holidays from ERPNext | not released (PR awaiting owner review) | [releases/1.1.3__unattended-alerts/](releases/1.1.3__unattended-alerts/) |
+| 1.1.2 | Direct chats (WhatsApp from numbers with no lead), auto-send and superseded drafts (FlowForge request), chat screen as the prototype | merged to main 10 Dec 2026 (PR #12); deployment not confirmed | [releases/1.1.2__direct-chats-auto-send/](releases/1.1.2__direct-chats-auto-send/) |
 | 1.1.1 | Titan Desk additions for the AI sales assistant workflow (aka "Titan Desk additions: requirements"): escalate from automation, quote sent tracking, dispatch and documents, repeat buyer, send at a set time | merged to main 8 Dec 2026 (PR #11); deployment not confirmed | [releases/1.1.1__titan-desk-additions/](releases/1.1.1__titan-desk-additions/) |
 | 1.1.0 | Developer report fixes and improvements (aka "Titan Desk developer report"); FlowForge requirements | merged to main 8 Dec 2026 (PR #10); not yet deployed | [releases/1.1.0__developer-report-fixes/](releases/1.1.0__developer-report-fixes/) |
 | 1.0.1 | Inbox live updates (no refresh needed for new WhatsApp messages) | released, live (PR #4) | [releases/1.0.1__inbox-live-updates/](releases/1.0.1__inbox-live-updates/) |

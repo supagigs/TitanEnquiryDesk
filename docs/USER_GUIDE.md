@@ -2,6 +2,10 @@
 
 Open **/titan-desk** on the site. A short tour runs on your first visit; restart it from **Get started** at the bottom of the sidebar.
 
+## New in 1.1.3
+- **Bell alerts for unattended work.** If a reply draft waits in Approvals for 30 minutes (set by your manager), the lead's owner gets a bell alert "Reply waiting for approval: <lead> (<purpose>)"; click it to open the draft. If a customer's WhatsApp message has had no reply (WhatsApp or email) for 30 minutes, you get "Customer waiting for a reply: <lead>, <minutes> min". Messages marked as needing no reply don't count. Each draft or message alerts once; a new message from the customer starts a new one. If it is still waiting later, the managers may get an alert too. Alerts come only in business hours; anything that waited overnight alerts at the start of the next working day. They never change the lead.
+- **Holidays.** Settings › Holidays shows the weekly offs and public holidays for the year; no follow-ups, reminders or alerts go out on those days. Titan Desk Admins change them there.
+
 ## Sidebar
 - Top menu (company name): **Apps ›** lists the other apps on the site you can open, then Toggle theme and Log out.
 - Sections (1.1.0): **Today**, **Calendar** · **Sell:** Inbox, Pipeline, Approvals · **Automate:** FlowForge (managers), WhatsApp, Knowledge · **Run:** Settings.
