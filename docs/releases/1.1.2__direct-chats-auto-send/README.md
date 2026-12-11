@@ -2,7 +2,7 @@
 
 Also known as: "Inbox WhatsApp messages without a lead" and "Needs a Titan Desk change: auto-send and retiring old drafts" (10 Dec 2026).
 
-Status: not released (built, reviewed and tested; PR #12 into `main` awaiting owner review).
+Status: merged to main 10 Dec 2026 (PR #12); deployment not confirmed.
 
 | File | What it is |
 |---|---|
