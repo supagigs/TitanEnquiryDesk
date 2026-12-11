@@ -312,6 +312,13 @@ class TestV113Alerts(IntegrationTestCase):
 		self.assertEqual(len(self.logs(l)), 1)
 		self.assertFalse(self.logs(r))
 
+	def test_our_reaction_is_not_a_reply(self):
+		# 3rd review (11 Dec 2026): a 👍 sent to the customer doesn't answer them
+		l = self.lead()
+		self.message(l, add_to_date(MON, minutes=-40))
+		self.message(l, add_to_date(MON, minutes=-20), out=True, content_type="reaction")
+		self.assertEqual(self.alert(MON, l), 1)
+
 	def test_ignored_message_gives_none(self):
 		l = self.lead()
 		self.message(l, add_to_date(MON, minutes=-40), ignored=True)

@@ -724,7 +724,7 @@ function Inbox(){const DL=filter==='Direct'?DIR.filter(d=>!wq||(d.wa+' '+d.num).
   <h3 style="margin-top:6px">Enquiry</h3><p class="enq">${esc(langOrig?l.enqOrig:l.enq)}</p>
   <dl>${f.map(k=>{const v=langOrig&&l.specOrig?.[k]?l.specOrig[k]:l.spec[k];return `<dt>${k}</dt><dd>${v?esc(v):'<span class="miss">Missing (AI will ask)</span>'}</dd>`}).join('')}</dl>
   <section class="idisp" aria-labelledby="dsp-h"><h3 id="dsp-h">Dispatch &amp; documents ${dOver.length?`<span class="pill bad">${dOver.length} overdue</span>`:''}</h3>
-   <div class="dd"><label for="dispd" class="mut">Dispatch date</label><input type="date" id="dispd" value="${l.disp}"></div>
+   <div class="dd"><label for="dispd" class="mut">Dispatch date</label><input type="date" id="dispd" value="${l.disp||''}"></div>
    <ul class="idocs" aria-label="Documents">${docsOf(l).map(s=>`<li class="${s.overdue?'od':''}"><span class="dn">${docL(s.doc,1)}</span><span class="mut">${s.due?'Due '+dayLbl(s.due):l.disp?'':'No dispatch date'}</span>
     ${s.sent?`<span class="pill ok" title="Sent ${whenFull(s.sent)}">Sent ${dayLbl(s.sent)}</span>`:s.overdue?'<span class="pill bad">Overdue</span>':'<span class="pill off">Not sent</span>'}${s.sent?'':`<button class="lnk" data-x="docopen" data-v="${s.doc}" aria-label="Send ${docL(s.doc,1)}">Send</button>`}
     ${s.sent?`<div class="dr">${s.recv?`<span class="pill ok">Received ${dayLbl(s.recv)}</span>`:''}${s.opened?`<span class="mut" title="Email opened ${whenFull(s.opened)}. Some mail apps open emails on their own, so this doesn't confirm receipt.">Email opened ${openedAt(s.opened)}</span>`:''}

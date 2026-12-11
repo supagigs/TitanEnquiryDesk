@@ -29,8 +29,8 @@ Date: 11 Dec 2026. Branch `release/1.1.3`; PR into `main` for the owner's review
 See [plan.md](plan.md).
 
 ## Reviews and tests
-- **Reviews:** two independent reviews; every finding is fixed (see [status.md](status.md)). The fixes from the second review are tested but have not been reviewed again.
-- **Tests:** 339 unit tests OK. All 11 end-to-end scripts pass. Prototype checks pass. Details are in [test-report.md](test-report.md).
+- **Reviews:** three independent reviews; every finding is fixed (see [status.md](status.md)). The fixes from the third review are tested but have not been reviewed again.
+- **Tests:** 344 unit tests OK. All 11 end-to-end scripts pass. Prototype checks pass. Details are in [test-report.md](test-report.md).
 
 ## Before deploying
 - **Migrate:** run `bench --site <site> migrate` on a staging copy first. The patches set the alert defaults and go-live time and add indexes.

@@ -174,12 +174,14 @@ def unanswered_messages(now, minutes, only=None):
 				and n.creation <= %(now)s and (n.creation > m.creation or (n.creation = m.creation and n.name > m.name)))
 			and not exists (select 1 from `tabWhatsApp Message` o where o.reference_doctype = 'CRM Lead'
 				and o.reference_name = m.reference_name and o.type = 'Outgoing' and ifnull(o.status, '') not in %(not_sent)s
+				and ifnull(o.content_type, '') != 'reaction'
 				and o.creation > m.creation and o.creation <= %(now)s)
 			and not exists (select 1 from `tabTitan Desk Event` e
 				join `tabWhatsApp Message` o on o.name = json_value(e.data, '$.message')
 				where e.lead = m.reference_name and e.event = 'Message out' and e.creation > m.creation and e.creation <= %(now)s
 					and o.reference_doctype = 'CRM Lead' and o.reference_name = m.reference_name and o.type = 'Outgoing'
-					and ifnull(o.status, '') not in %(not_sent)s and o.creation <= %(now)s)
+					and ifnull(o.status, '') not in %(not_sent)s and ifnull(o.content_type, '') != 'reaction'
+					and o.creation <= %(now)s)
 			and not exists (select 1 from `tabCommunication` c where c.reference_doctype = 'CRM Lead'
 				and c.reference_name = m.reference_name and c.communication_medium = 'Email' and c.sent_or_received = 'Sent'
 				and c.communication_type = 'Communication'

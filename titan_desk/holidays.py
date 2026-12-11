@@ -16,8 +16,11 @@ Saturdays, or a list copied from a company default that covers part of the year)
 
 import calendar
 import datetime as _dt
+import hashlib
+import json
 
 import frappe
+from frappe import _
 from frappe.utils import cint, formatdate, getdate, strip_html_tags
 
 from titan_desk import dispatch
@@ -26,6 +29,57 @@ from titan_desk.permissions import require_admin, require_desk_user, is_admin
 DAYS = dispatch.DAYS
 FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MAX_NAME = 140
+# Company default Holiday Lists that Titan Desk replaced (H1 / switch_year), oldest first: _new_list still copies their rows
+REPLACED_KEY = "titan_desk_replaced_holiday_lists"
+WAS_OFF_PREFIX = "titan_desk_holiday_was_off:"
+
+
+def _get_json_default(key):
+	try:
+		val = frappe.parse_json(frappe.db.get_default(key) or "[]")
+	except Exception:  # noqa: BLE001 (a hand-edited value: start again)
+		val = []
+	return [str(v) for v in val] if isinstance(val, list) else []
+
+
+def _set_json_default(key, values):
+	if values:
+		frappe.db.set_default(key, json.dumps(values))
+	else:
+		frappe.defaults.clear_default(key=key, parent="__default")
+
+
+def replaced_lists():
+	return _get_json_default(REPLACED_KEY)
+
+
+def _remember_replaced(name, new_name=None):
+	"""Remember a company default Holiday List that Titan Desk is about to replace (rare: set_default is fine)."""
+	if not name or name == new_name:
+		return
+	names = replaced_lists()
+	if name not in names:
+		_set_json_default(REPLACED_KEY, names + [name])
+
+
+def _set_company_default(company, name):
+	_remember_replaced(frappe.db.get_value("Company", company, "default_holiday_list"), name)
+	frappe.db.set_value("Company", company, "default_holiday_list", name)
+	frappe.clear_document_cache("Company", company)
+
+
+def _was_off_key(list_name):
+	key = f"{WAS_OFF_PREFIX}{list_name}"
+	return key if len(key) <= 140 else f"{WAS_OFF_PREFIX}{hashlib.sha1(list_name.encode()).hexdigest()}"
+
+
+def was_off_dates(list_name):
+	"""Dates whose weekly-off row add_holiday turned into a public holiday (remove_holiday puts the weekly off back)."""
+	return _get_json_default(_was_off_key(list_name))
+
+
+def _set_was_off(list_name, dates):
+	_set_json_default(_was_off_key(list_name), sorted(set(dates)))
 
 
 def _year(year):
@@ -77,12 +131,16 @@ def _offs(doc, year=None):
 	return _off_split(doc, year)[0]
 
 
+def _in_spans(d, spans):
+	return any(a <= d <= b for a, b in spans or ())
+
+
 def _add_weekly(doc, year, offs, skip=None):
 	"""One weekly-off row per date in the year on a weekday in `offs` (as ERPNext's "Add to Holidays", description = the
-	weekday's name), except dates that already have a row and dates inside `skip` = (from, to)."""
+	weekday's name), except dates that already have a row and dates inside any span in `skip` = [(from, to), ...]."""
 	taken = {getdate(r.holiday_date) for r in doc.holidays}
 	for d in _dates(year):
-		if skip and skip[0] <= d <= skip[1]:
+		if _in_spans(d, skip):
 			continue
 		if DAYS[d.weekday()] in offs and d not in taken:
 			doc.append("holidays", {"holiday_date": d, "description": FULL[d.weekday()], "weekly_off": 1, "is_half_day": 0})
@@ -97,38 +155,53 @@ def _fill_weekly(doc, year, offs):
 
 def _widen(doc, year):
 	"""An existing "<Company> <year>" list made elsewhere may not span the calendar year: widen its From/To to cover
-	1 Jan to 31 Dec (never narrowing, so its rows stay inside) before Titan Desk changes it."""
+	1 Jan to 31 Dec (never narrowing, so its rows stay inside) before Titan Desk changes it. The newly covered dates get
+	weekly-off rows for the list's weekly offs (weekdays with any weekly-off row, as dispatch.load_holiday_list), so e.g.
+	its Sundays stay off in the months it did not cover; dates in the old span are left as they are."""
 	start, end = _dt.date(year, 1, 1), _dt.date(year, 12, 31)
-	if not doc.from_date or getdate(doc.from_date) > start:
+	old_from = getdate(doc.from_date) if doc.get("from_date") else None
+	old_to = getdate(doc.to_date) if doc.get("to_date") else None
+	if old_from and old_to and old_from <= start and old_to >= end:
+		return
+	offs = {DAYS[getdate(r.holiday_date).weekday()] for r in doc.holidays if r.holiday_date and cint(r.weekly_off)}
+	if not old_from or old_from > start:
 		doc.from_date = start
-	if not doc.to_date or getdate(doc.to_date) < end:
+	if not old_to or old_to < end:
 		doc.to_date = end
+	old_span = [(old_from or _dt.date.min, old_to or _dt.date.max)] if (old_from or old_to) else []
+	if offs:
+		_add_weekly(doc, year, offs, skip=old_span)
 
 
 def _new_list(year, company):
-	"""An unsaved "<Company> <year>" list. It starts from what Titan Desk's timing uses for that year today, so creating it
-	changes nothing until the admin does: the company default Holiday List's rows that fall in the year, kept as they are,
-	and for the dates outside that list's From/To (all dates with no default list) weekly-off rows for the weekdays that
-	are not Titan Desk Settings › working days."""
+	"""An unsaved "<Company> <year>" list. It starts from the company default Holiday List and every default Titan Desk
+	replaced (H1 / switch_year, e.g. an April-to-March list whose Jan to Mar falls in the new year): each source's rows
+	that fall in the year, kept as they are, the current default first and then the replaced lists oldest first (a date
+	inside an earlier source's From/To is that source's, with or without a row); the dates outside every source's From/To
+	(all dates with no source) get weekly-off rows for the weekdays that are not Titan Desk Settings › working days."""
 	doc = frappe.new_doc("Holiday List")
 	doc.holiday_list_name = dispatch.year_list_name(year, company)
 	doc.from_date, doc.to_date = _dt.date(year, 1, 1), _dt.date(year, 12, 31)
-	src = frappe.db.get_value("Company", company, "default_holiday_list")
-	rows, skip = [], None
-	if src and frappe.db.exists("Holiday List", src):
+	sources = []
+	for src in [frappe.db.get_value("Company", company, "default_holiday_list"), *replaced_lists()]:
+		if src and src != doc.holiday_list_name and src not in sources and frappe.db.exists("Holiday List", src):
+			sources.append(src)
+	spans, seen = [], set()
+	for src in sources:
 		span = frappe.db.get_value("Holiday List", src, ["from_date", "to_date"], as_dict=True)
-		if span.from_date and span.to_date:
-			skip = (getdate(span.from_date), getdate(span.to_date))
 		rows = frappe.get_all("Holiday", filters={"parent": src, "parenttype": "Holiday List",
 			"holiday_date": ["between", [doc.from_date, doc.to_date]]}, fields=["holiday_date", "description", "weekly_off", "is_half_day"],
 			order_by="holiday_date asc", limit=0)
-	seen = set()
-	for r in rows:
-		if getdate(r.holiday_date) not in seen:
-			seen.add(getdate(r.holiday_date))
-			doc.append("holidays", {"holiday_date": r.holiday_date, "description": r.description, "weekly_off": cint(r.weekly_off),
+		for r in rows:
+			d = getdate(r.holiday_date)
+			if d in seen or _in_spans(d, spans):
+				continue
+			seen.add(d)
+			doc.append("holidays", {"holiday_date": d, "description": r.description, "weekly_off": cint(r.weekly_off),
 				"is_half_day": cint(r.is_half_day)})
-	_add_weekly(doc, year, [d for d in DAYS if d not in dispatch.settings_working_days()], skip=skip)
+		if span and span.from_date and span.to_date:
+			spans.append((getdate(span.from_date), getdate(span.to_date)))
+	_add_weekly(doc, year, [d for d in DAYS if d not in dispatch.settings_working_days()], skip=spans)
 	return doc
 
 
@@ -143,10 +216,11 @@ def _get_list(year, company, create=False):
 	try:
 		doc.insert(ignore_permissions=True)
 	except frappe.DuplicateEntryError:
-		# Another request made the same list a moment ago (two admins' first change at once): use theirs.
+		# Another request made the same list a moment ago (two admins' first change at once). Its row is invisible to
+		# this transaction (REPEATABLE READ), so ask the admin to reload rather than re-read.
 		frappe.db.rollback(save_point="titan_holiday_list")
 		frappe.local.message_log = []
-		return frappe.get_doc("Holiday List", name)
+		frappe.throw(_("Another admin just created the {0} holiday list: reload and try again.").format(year))
 	return doc
 
 
@@ -161,8 +235,7 @@ def _after_save(doc, year, company):
 	"""The current year's list is the company's default Holiday List (owner H1; other years: questions.md H), and Titan
 	Desk Settings › working days follow its weekly offs (_sync_settings acts for the current year only)."""
 	if year == getdate().year and frappe.db.get_value("Company", company, "default_holiday_list") != doc.name:
-		frappe.db.set_value("Company", company, "default_holiday_list", doc.name)
-		frappe.clear_document_cache("Company", company)
+		_set_company_default(company, doc.name)  # remembers the default it replaces (_new_list still copies its rows)
 	_sync_settings(_offs(doc, year), year)
 	dispatch.clear_holiday_cache()  # now and after the commit
 
@@ -231,6 +304,7 @@ def set_weekly_offs(year, days):
 	doc = _editable_list(y, company)
 	_fill_weekly(doc, y, offs)
 	doc.save(ignore_permissions=True)
+	_set_was_off(doc.name, [])  # the admin's explicit weekly offs now decide what a removed holiday falls back to
 	_after_save(doc, y, company)
 	return get_holidays(y)
 
@@ -258,6 +332,8 @@ def add_holiday(year, date, description):
 		frappe.throw(f"{formatdate(d, 'd MMM yyyy')} is already a holiday: {_text(row.description)}.")
 	if row:
 		row.weekly_off, row.description = 0, desc
+		# remember it was a weekly off (a partly-off weekday's date too), so removing the holiday puts it back
+		_set_was_off(doc.name, was_off_dates(doc.name) + [str(d)])
 	else:
 		doc.append("holidays", {"holiday_date": d, "description": desc, "weekly_off": 0, "is_half_day": 0})
 	doc.save(ignore_permissions=True)
@@ -271,17 +347,21 @@ def remove_holiday(year, date):
 	require_admin()
 	y, company = _year(year), _company()
 	d = getdate(date)
-	doc = _get_list(y, company)
-	if doc:
-		_widen(doc, y)
-	row = doc and next((r for r in doc.holidays if getdate(r.holiday_date) == d and not cint(r.weekly_off)), None)
+	if d.year != y:
+		frappe.throw(f"Choose a date in {y}.")
+	# the same list as add_holiday: a year with no list yet shows the company default's holidays (_new_list), so make it
+	doc = _editable_list(y, company)
+	row = next((r for r in doc.holidays if getdate(r.holiday_date) == d and not cint(r.weekly_off)), None)
 	if not row:
 		frappe.throw(f"There is no public holiday on {formatdate(d, 'd MMM yyyy')} in {y}.")
-	if DAYS[d.weekday()] in _offs(doc, y):
+	was_off = was_off_dates(doc.name)
+	if str(d) in was_off or DAYS[d.weekday()] in _offs(doc, y):
 		row.weekly_off, row.description, row.is_half_day = 1, FULL[d.weekday()], 0
 	else:
 		doc.remove(row)
 	doc.save(ignore_permissions=True)
+	if str(d) in was_off:
+		_set_was_off(doc.name, [x for x in was_off if x != str(d)])
 	_after_save(doc, y, company)
 	return get_holidays(y)
 
@@ -304,8 +384,7 @@ def switch_year(today=None):
 	span = frappe.db.get_value("Holiday List", current, ["from_date", "to_date"], as_dict=True) if current else None
 	if span and span.from_date and span.to_date and getdate(span.from_date) <= today <= getdate(span.to_date):
 		return doc.name  # the current default still covers today
-	frappe.db.set_value("Company", company, "default_holiday_list", doc.name)
-	frappe.clear_document_cache("Company", company)
+	_set_company_default(company, doc.name)  # remembers the replaced default (_new_list still copies its rows)
 	_sync_settings(_offs(doc, today.year), today.year)  # only acts for the current year
 	dispatch.clear_holiday_cache()
 	return doc.name

@@ -40,6 +40,7 @@ class TestV113Holidays(IntegrationTestCase):
 		cls.admin = make_user("v113.hol.admin@example.com", ["Titan Desk Admin"])
 		cls.mgr = make_user("v113.hol.mgr@example.com", ["Titan Sales Manager"])
 		cls._working = frappe.db.get_single_value("Titan Desk Settings", "working_days")
+		cls._replaced = frappe.db.get_default(H.REPLACED_KEY)
 		cls._hours = frappe.db.get_value("Titan Desk Settings", "Titan Desk Settings", ["business_hours_start", "business_hours_end"])
 		co = frappe.new_doc("Company")
 		co.update({"company_name": f"V113 HolCo {rnd()}", "abbr": f"H{rnd()}"[:5], "default_currency": "INR", "country": "India"})
@@ -58,6 +59,7 @@ class TestV113Holidays(IntegrationTestCase):
 		for name in frappe.get_all("Holiday List", filters={"name": ["like", f"{cls.company} %"]}, pluck="name"):
 			frappe.delete_doc("Holiday List", name, force=True, ignore_permissions=True)
 		frappe.db.delete("Company", {"name": cls.company})
+		cls.reset_defaults()
 		frappe.db.set_single_value("Titan Desk Settings", "working_days", cls._working)
 		frappe.db.set_single_value("Titan Desk Settings", "business_hours_start", cls._hours[0])
 		frappe.db.set_single_value("Titan Desk Settings", "business_hours_end", cls._hours[1])
@@ -66,7 +68,19 @@ class TestV113Holidays(IntegrationTestCase):
 		frappe.db.commit()
 		super().tearDownClass()
 
+	@classmethod
+	def reset_defaults(cls):
+		"""Put the replaced-lists default back as it was and drop the test company's was-off records."""
+		if cls._replaced:
+			frappe.db.set_default(H.REPLACED_KEY, cls._replaced)
+		else:
+			frappe.defaults.clear_default(key=H.REPLACED_KEY, parent="__default")
+		for key in frappe.get_all("DefaultValue", filters={"parent": "__default",
+				"defkey": ["like", f"{H.WAS_OFF_PREFIX}{cls.company}%"]}, pluck="defkey"):
+			frappe.defaults.clear_default(key=key, parent="__default")
+
 	def setUp(self):
+		self.reset_defaults()
 		frappe.set_user(self.admin)
 		frappe.db.set_single_value("Titan Desk Settings", "working_days", "Mon,Tue,Wed,Thu,Fri,Sat")
 		frappe.clear_document_cache("Titan Desk Settings", "Titan Desk Settings")
@@ -303,7 +317,7 @@ class TestV113Holidays(IntegrationTestCase):
 		self.assertEqual((r["weekly_offs"], [x["date"] for x in r["holidays"]]), (["Sun"], ["2031-08-15"]))
 		self.assertTrue(frappe.db.exists("Holiday", {"parent": name, "holiday_date": "2031-01-05", "weekly_off": 1}))
 
-	def test_concurrent_first_insert_reads_the_other_list(self):
+	def test_concurrent_first_insert_asks_to_reload(self):
 		name = f"{self.company} 2031"
 		H.set_weekly_offs(2031, ["Sun"])  # "the other request" made it
 		real = frappe.db.exists
@@ -311,10 +325,83 @@ class TestV113Holidays(IntegrationTestCase):
 		def exists(*args, **kwargs):  # this request looked before the other one committed
 			return None if args[:2] == ("Holiday List", name) else real(*args, **kwargs)
 
+		# its row is invisible under REPEATABLE READ, so no re-read: the admin is asked to reload
 		with patch.object(H.frappe.db, "exists", side_effect=exists):
-			doc = H._get_list(2031, self.company, create=True)
-		self.assertEqual(doc.name, name)
-		self.assertEqual(len(frappe.get_all("Holiday List", filters={"name": name})), 1)
+			self.assertRaisesRegex(frappe.ValidationError, "Another admin just created the 2031 holiday list: reload and try again",
+				H._get_list, 2031, self.company, create=True)
+		self.assertEqual(len(frappe.get_all("Holiday List", filters={"name": name})), 1, "rolled back to the savepoint only")
+		self.assertEqual(frappe.get_doc("Holiday List", name).holidays[0].weekly_off, 1)
+
+	# ---------------------------------------------------------------- review fixes (1.1.3)
+	def test_widen_adds_weekly_offs_for_the_newly_covered_dates_only(self):
+		# an April-to-December "<Co> 2031" made in ERPNext with Sundays off and one Sunday (13 Apr) left working
+		name = f"{self.company} 2031"
+		rows = [{"holiday_date": d, "description": "Sunday", "weekly_off": 1}
+			for d in H._dates(2031) if d.weekday() == 6 and d >= _dt.date(2031, 4, 1) and d != _dt.date(2031, 4, 13)]
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": name, "from_date": "2031-04-01", "to_date": "2031-12-31",
+			"holidays": rows}).insert(ignore_permissions=True)
+		H.add_holiday(2031, "2031-08-15", "Independence Day")  # widens the list
+		got = {str(x.holiday_date): (x.weekly_off, x.description) for x in self.rows(name)}
+		self.assertEqual((got.get("2031-01-05"), got.get("2031-03-30")), ((1, "Sunday"), (1, "Sunday")),
+			"Sundays in Jan to Mar stay off")
+		self.assertNotIn("2031-04-13", got, "a date in the old span is left as it was")
+		self.assertFalse(any(getdate(d).weekday() != 6 for d, (w, _x) in got.items() if w), "only the list's weekly offs")
+		hol = dispatch.holidays()
+		self.assertFalse(dispatch.is_business_day("2031-01-05", hol))
+		self.assertTrue(dispatch.is_business_day("2031-04-13", hol))
+
+	def test_remove_holiday_on_a_year_without_list_uses_the_copied_default(self):
+		src = f"{self.company} src{rnd()}"
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": src, "from_date": "2031-01-01", "to_date": "2031-12-31",
+			"holidays": [{"holiday_date": "2031-08-15", "description": "Independence Day", "weekly_off": 0}]}).insert(ignore_permissions=True)
+		frappe.db.set_value("Company", self.company, "default_holiday_list", src)
+		self.assertEqual([x["date"] for x in H.get_holidays(2031)["holidays"]], ["2031-08-15"], "shown from the default")
+		r = H.remove_holiday(2031, "2031-08-15")
+		self.assertEqual((r["exists"], r["holidays"]), (True, []))
+		self.assertFalse(frappe.db.exists("Holiday", {"parent": f"{self.company} 2031", "holiday_date": "2031-08-15"}))
+		self.assertTrue(frappe.db.exists("Holiday", {"parent": src, "holiday_date": "2031-08-15"}), "the default is untouched")
+		frappe.delete_doc("Holiday List", f"{self.company} 2031", force=True, ignore_permissions=True)
+		frappe.db.set_value("Company", self.company, "default_holiday_list", None)
+		frappe.delete_doc("Holiday List", src, force=True, ignore_permissions=True)
+
+	def test_new_year_list_copies_the_replaced_financial_year_default(self):
+		y = getdate().year
+		fy = f"{self.company} fy{rnd()}"
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": fy, "from_date": f"{y}-04-01", "to_date": f"{y + 1}-03-31",
+			"holidays": [{"holiday_date": f"{y}-08-15", "description": "Independence Day", "weekly_off": 0},
+				{"holiday_date": f"{y + 1}-01-26", "description": "Republic Day", "weekly_off": 0}]}).insert(ignore_permissions=True)
+		frappe.db.set_value("Company", self.company, "default_holiday_list", fy)
+		H.set_weekly_offs(y, ["Sun"])  # H1: "<Co> <y>" becomes the default and the FY list is remembered
+		self.assertEqual(frappe.db.get_value("Company", self.company, "default_holiday_list"), f"{self.company} {y}")
+		self.assertEqual(H.replaced_lists()[-1:], [fy])
+		H.set_weekly_offs(y, ["Sat", "Sun"])  # no second entry
+		self.assertEqual(H.replaced_lists().count(fy), 1)
+		name = H.switch_year(f"{y + 1}-01-01")  # the next year's list is made on 1 Jan
+		self.assertEqual(name, f"{self.company} {y + 1}")
+		rows = {str(x.holiday_date): (x.weekly_off, x.description) for x in self.rows(name)}
+		self.assertEqual(rows.get(f"{y + 1}-01-26"), (0, "Republic Day"), "the FY list's Jan to Mar holidays carry over")
+		self.assertIn(f"{self.company} {y}", H.replaced_lists(), "switch_year remembers the default it replaced")
+		frappe.db.set_value("Company", self.company, "default_holiday_list", None)
+		frappe.delete_doc("Holiday List", fy, force=True, ignore_permissions=True)
+
+	def test_add_then_remove_on_a_partly_off_date_restores_the_weekly_off(self):
+		# 2nd Saturdays off: Saturday is partly off, not a full weekly off
+		name = f"{self.company} 2031"
+		rows = [{"holiday_date": d, "description": FULLNAME[d.weekday()], "weekly_off": 1} for d in H._dates(2031)
+			if d.weekday() == 6 or (d.weekday() == 5 and (d.day - 1) // 7 == 1)]
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": name, "from_date": "2031-01-01", "to_date": "2031-12-31",
+			"holidays": rows}).insert(ignore_permissions=True)
+		H.add_holiday(2031, "2031-03-08", "Holi")  # a 2nd Saturday
+		self.assertEqual(H.was_off_dates(name), ["2031-03-08"])
+		r = H.remove_holiday(2031, "2031-03-08")
+		row = frappe.db.get_value("Holiday", {"parent": name, "holiday_date": "2031-03-08"}, ["weekly_off", "description"], as_dict=True)
+		self.assertEqual((row.weekly_off, row.description), (1, "Saturday"), "the 2nd Saturday is off again")
+		self.assertEqual((r["weekly_offs"], r["partial_offs"]), (["Sun"], ["Sat"]))
+		self.assertEqual(H.was_off_dates(name), [], "dropped from the record")
+		# a holiday on a working Saturday is simply removed
+		H.add_holiday(2031, "2031-03-15", "Other")
+		H.remove_holiday(2031, "2031-03-15")
+		self.assertFalse(frappe.db.exists("Holiday", {"parent": name, "holiday_date": "2031-03-15"}))
 
 	def test_current_year_change_syncs_settings_and_clears_cache_after_commit(self):
 		y = getdate().year

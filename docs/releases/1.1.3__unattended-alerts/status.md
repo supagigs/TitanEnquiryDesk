@@ -33,6 +33,14 @@
   - Settings working days kept in sync;
   - the card restyled to the owner's design;
   - no error when the site has no default company.
+- 14:45: third independent review of the parts not yet reviewed (holidays in full, the 1 January switch, the no-company state, the alert query, the card and the prototype): nothing critical. Fixed:
+  - **Medium:** widening an existing list to the calendar year now adds its weekly offs for the newly covered dates. Before, Sundays in January–March became working days.
+  - **Medium:** a year's first list also copies the holidays of a financial-year list Titan Desk replaced as company default, so 2027's January–March holidays aren't lost.
+  - **Medium-low:** removing a holiday on a year with no list yet works.
+  - two admins creating the same list at once get a clear "reload" message;
+  - removing a holiday on a "partly off" day puts that day's weekly off back;
+  - a reaction sent to the customer isn't a reply;
+  - a prototype field.
 - The owner asked whether the prototype has everything. It didn't: the 1.1.1 features and the bell were missing. Both were added and the prototype was republished.
 
 ## Built as described; the owner can change any of these
